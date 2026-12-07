@@ -74,10 +74,6 @@ pub(crate) struct Inner {
     /// True while this process owns the heartbeat (`Db::beat_heartbeat`): only the owner
     /// claims jobs, so a second core next to the app leaves the queue to it.
     pub(crate) owns_heartbeat: AtomicBool,
-    /// Held while a backup is written. It reads on its own connection, so "Delete everything"
-    /// takes it too: a copy still being made would keep the deleted data, and keep its vacuum
-    /// from emptying the write-ahead log.
-    pub(crate) backups: Mutex<()>,
     /// Cancellation tokens of the requests being answered.
     pub cancels: Mutex<HashMap<String, CancellationToken>>,
     /// Agent runs in flight (see `run_scope`).
@@ -91,6 +87,10 @@ pub(crate) struct Inner {
     pub calendar_cache: Mutex<Vec<crate::planning::CalendarEvent>>,
     /// Download of the local model in progress or last ended, and how to stop it.
     pub(crate) local_download: Mutex<Option<(crate::local_model::Download, CancellationToken)>>,
+    /// Held while a backup is written. It reads on its own connection, so "Delete everything"
+    /// takes it too: a copy still being made would keep the deleted data, and keep its vacuum
+    /// from emptying the write-ahead log.
+    pub(crate) backups: Mutex<()>,
     pub(super) meeting_locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     pub live_state: Mutex<LiveState>,
     pub live: Mutex<Option<LiveHandle>>,
@@ -396,13 +396,13 @@ impl Core {
                 hook_exe: opts.hook_exe,
                 jobs_notify: Notify::new(),
                 owns_heartbeat: AtomicBool::new(false),
-                backups: Mutex::new(()),
                 cancels: Mutex::new(HashMap::new()),
                 runs: Mutex::default(),
                 report_now: Mutex::new(Default::default()),
                 update: Mutex::new(crate::updates::initial_status()),
                 calendar_cache: Mutex::new(vec![]),
                 local_download: Mutex::new(None),
+                backups: Mutex::new(()),
                 meeting_locks: Mutex::new(HashMap::new()),
                 live_state: Mutex::new(LiveState::default()),
                 live: Mutex::new(None),
