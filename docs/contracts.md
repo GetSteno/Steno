@@ -928,7 +928,8 @@ type Channel = "me" | "them";
 type Meeting = { id: string; title: string | null; title_source: string | null;
   started_at: string; ended_at: string | null;
   status: "planned" | "live" | "ended" | "processing" | "done" | "error"; /* planned: scheduled, started_at = scheduled time */
-  confidential: boolean; agent_provider: string | null; correlation: "off" | "on_demand" | "auto";
+  confidential: boolean; agent_provider: string | null; agent_session_id: string | null /* unused by the interface */;
+  correlation: "off" | "on_demand" | "auto" | null /* null: no mode stored */;
   call_app: string | null /* id of the call's app (teams, slack…), null when started without a call */;
   project_id: number | null /* project of the meeting (at most one) */ };
 type MeetingSummary = Meeting & { correlated: boolean; open_actions: number;
@@ -1194,6 +1195,7 @@ type LocalModelStatus = { active: string; models: LocalModelEntry[]; helper: boo
 | `wake_test_record` | `seconds?: number` (1–30, default 5) | `{ text: string }` |
 | `doctor` | — | `DoctorItem[]` |
 | `delete_all_data` | — | `null` (deletes the meetings, projects, repositories, connectors, `backups/`, `runs/`, temporary audio, empties `logs/`, then `VACUUM` + `wal_checkpoint(TRUNCATE)`; settings kept; refused, before anything is deleted, while a meeting is being listened to: "stop listening before deleting everything"; error if another process keeps the WAL from being emptied) |
+| `set_unsaved_changes` | `on: boolean` | `null` (app, main window: its page has changes not saved yet, Settings; while it does, the window is not destroyed when left hidden; outside the app: nothing) |
 | `log_ui_error` | `message` | `null` (written to logs/steno.log) |
 | `get_permissions` | — | `{ microphone, system_audio, accessibility, calendar: "granted" \| "denied" \| "unknown", available: boolean, platform, sound_server, session, global_shortcuts, app_command }` (asks the sidecar for the state again; `available` = sidecar started; system fields, optional: `platform` `macos \| linux`, `sound_server` (« pipewire … », « pulseaudio 16.1 »…), `session` `x11 \| wayland`, `global_shortcuts` (registered global shortcuts), `app_command` (the app's command for desktop shortcuts, runtime key `app_shortcuts`)) |
 | `request_permission` | `kind: "microphone" \| "system_audio" \| "accessibility" \| "calendar"` | `null` (macOS prompt shown by the sidecar; no effect if already answered) |
