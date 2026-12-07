@@ -67,7 +67,7 @@ Issues #507 (local model), #506 (quota and backup agent). Decided by the maintai
 ## D-002 — Agents that can read the whole disk are allowed, with a warning
 
 - **Date**: 2026-12-07
-- **Status**: accepted
+- **Status**: implemented (#926)
 
 ### Context
 
