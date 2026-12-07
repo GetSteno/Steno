@@ -74,6 +74,10 @@ pub(crate) struct Inner {
     /// True while this process owns the heartbeat (`Db::beat_heartbeat`): only the owner
     /// claims jobs, so a second core next to the app leaves the queue to it.
     pub(crate) owns_heartbeat: AtomicBool,
+    /// Held while a backup is written. It reads on its own connection, so "Delete everything"
+    /// takes it too: a copy still being made would keep the deleted data, and keep its vacuum
+    /// from emptying the write-ahead log.
+    pub(crate) backups: Mutex<()>,
     /// Cancellation tokens of the requests being answered.
     pub cancels: Mutex<HashMap<String, CancellationToken>>,
     /// Agent runs in flight (see `run_scope`).
@@ -392,6 +396,7 @@ impl Core {
                 hook_exe: opts.hook_exe,
                 jobs_notify: Notify::new(),
                 owns_heartbeat: AtomicBool::new(false),
+                backups: Mutex::new(()),
                 cancels: Mutex::new(HashMap::new()),
                 runs: Mutex::default(),
                 report_now: Mutex::new(Default::default()),
@@ -513,6 +518,7 @@ impl Core {
     // ------------------------------------------------------------------ divers
 
     pub fn delete_all_data(&self) -> Result<()> {
+        let _no_backup = self.inner.backups.lock().unwrap_or_else(|e| e.into_inner());
         let sessions = self.inner.db.agent_sessions()?;
         let deleted = self.inner.db.delete_all()?;
         self.inner.stop_all_runs();
