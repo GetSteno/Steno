@@ -107,7 +107,7 @@ Issue #895, pull request #918. Decided by the maintainer.
 ## D-003 — Stopping ends the meeting, and the summary is written on request
 
 - **Date**: 2026-12-07
-- **Status**: accepted
+- **Status**: implemented (#930)
 - **Replaces**: `PLAN.md` §7.1 title and trigger ("end of meeting, always"), and in the table of
   voice commands of `PLAN.md`, "`stop` (stops listening and starts the report)"
 
