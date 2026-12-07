@@ -243,6 +243,41 @@ fn committed_main_ruleset_requires_the_aggregate_ci_check() {
 }
 
 #[test]
+fn release_builds_cannot_write_to_the_release() {
+    // Dependencies and their build scripts run in the build jobs: with a write or attestation
+    // token there, one could replace a draft's files or create the provenance that
+    // sign-release.sh trusts (#899). Only the job that checks out and builds nothing can.
+    let release = include_str!("../../../../.github/workflows/release.yml");
+    for job in ["macos", "linux", "handoff"] {
+        let body = workflow_job(release, job);
+        assert!(body.contains("    permissions:\n      contents: read\n"), "{job} is not read only:\n{body}");
+        assert!(!body.contains(": write") && !body.contains("github.token"), "{job} gets a write token:\n{body}");
+    }
+    for job in ["macos", "linux"] {
+        assert!(workflow_job(release, job).contains("persist-credentials: false"), "{job} keeps the checkout token");
+    }
+    let attach = workflow_job(release, "attach");
+    for forbidden in ["actions/checkout@", "cargo ", "make ", "npm ", "pip "] {
+        assert!(!attach.contains(forbidden), "the attach job builds or checks out ({forbidden}):\n{attach}");
+    }
+    // The dry run checks the hand-over exactly as the release does.
+    let collect = |job: &str| {
+        let body = workflow_job(release, job);
+        let start = body.find("      - uses: actions/download-artifact@").unwrap();
+        let end = body.find("| sha256sum --check --strict\n").unwrap();
+        body[start..end].to_string()
+    };
+    assert_eq!(collect("handoff"), collect("attach"));
+    assert!(release.contains("--require-hashes --only-binary=:all: -r .github/release-requirements.txt"), "unhashed pip install");
+    // What the packages are made of: Cargo.lock, nothing newer.
+    let makefile = include_str!("../../../../Makefile");
+    let builds: Vec<&str> = makefile.lines().filter(|l| l.contains("tauri build ") || l.contains("cargo build $(CARGO_PROFILE)")).collect();
+    assert_eq!(builds.len(), 4, "{builds:?}");
+    assert!(builds.iter().all(|l| l.contains("--locked")), "{builds:?}");
+    assert!(makefile.contains("cargo build --release -p steno-cli --locked"), "make cli");
+}
+
+#[test]
 fn releases_are_x_y_z_only() {
     // No pre-release channel (#245): a suffixed tag (v0.5.0-rc1) must not start a release that
     // the scripts and installers would then refuse, and every script accepts the same versions
@@ -306,6 +341,16 @@ fn ci_runs_the_installer_and_requires_every_job() {
         "{install}"
     );
     assert!(ci.contains(r"grep -qE '^(scripts/install\.sh|"), "the installer job no longer runs when install.sh changes");
+}
+
+#[test]
+fn ci_keeps_a_result_for_every_commit_on_main() {
+    // GitHub keeps one pending run per concurrency group and cancels the others: with a group
+    // per branch, merges close together left commits on main untested (#884).
+    let ci = include_str!("../../../../.github/workflows/ci.yml");
+    let concurrency = ci.split("\nconcurrency:\n").nth(1).unwrap().split("\n\n").next().unwrap();
+    assert!(concurrency.contains("group: ci-${{ github.event.pull_request.number || github.sha }}"), "{concurrency}");
+    assert!(concurrency.contains("cancel-in-progress: ${{ github.event_name == 'pull_request' }}"), "{concurrency}");
 }
 
 /// The `toolchain:` inputs of a workflow, with the job each one is in.
@@ -432,6 +477,21 @@ fn macos_ci_job_is_cached_and_builds_debug() {
     let makefile = include_str!("../../../../Makefile");
     for line in ["swift build -c $(PROFILE)", "cargo build $(CARGO_PROFILE) -p steno-llm", "$(if $(filter debug,$(PROFILE)),--debug,)"] {
         assert!(makefile.contains(line), "Makefile: {line} is gone");
+    }
+}
+
+#[test]
+fn ci_drops_the_sherpa_folder_a_restored_cache_emptied() {
+    // rust-cache keeps target/sherpa-onnx-prebuilt's folders without their files, which the
+    // build script of sherpa-onnx-sys takes for an unpacked library: a lockfile update that
+    // ran it again failed to link (#885). The jobs that link the Linux sidecar remove it first.
+    let ci = include_str!("../../../../.github/workflows/ci.yml");
+    for job in ["linux", "deb"] {
+        let body = workflow_job(ci, job);
+        let restored = body.find("uses: Swatinem/rust-cache@").expect(job);
+        let dropped = body.find("run: rm -rf target/sherpa-onnx-prebuilt\n").expect(job);
+        let built = ["run: make deps", "cargo test"].iter().filter_map(|c| body.find(c)).min().expect(job);
+        assert!(restored < dropped && dropped < built, "{job}: restore, then remove, then build:\n{body}");
     }
 }
 

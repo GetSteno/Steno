@@ -1,4 +1,4 @@
-use super::hook::{fail_closed, hook_main};
+use super::hook::{fail_closed, hook_main, within};
 use super::*;
 use serde_json::json;
 
@@ -266,6 +266,77 @@ fn options_that_run_or_write() {
     refused(&old, cwd, &["rg --pre=sh x", "find . -delete"]);
 }
 
+/// An option cannot be used to read outside the repositories: the value of any `--opt=value`
+/// is checked like an operand, and options that read a list of files to open are refused (the
+/// list may name any file, and its content is not checked).
+#[test]
+fn options_that_read_other_files() {
+    let d = tempfile::tempdir().unwrap();
+    let repo = d.path().join("repo");
+    std::fs::create_dir_all(repo.join("src")).unwrap();
+    std::fs::create_dir_all(d.path().join("outside")).unwrap();
+    std::fs::write(d.path().join("outside").join("a"), "x").unwrap();
+    std::fs::write(repo.join("list"), "/etc/passwd").unwrap();
+    std::fs::write(repo.join(".env"), "KEY=1").unwrap();
+    std::os::unix::fs::symlink(d.path().join("outside"), repo.join("link")).unwrap();
+    let mut p = pol(&repo);
+    p.exclude_globs = vec![".env*".into()];
+    refused(
+        &p,
+        &repo,
+        &[
+            // ugrep (`grep` under Claude Code) searches the files named in the list.
+            "grep --from=list root",
+            "grep --from list root",
+            "grep --from=- root",
+            "ls | grep --from=list root",
+            // bfs and GNU find take their starting points from the list.
+            "find -files0-from list",
+            // GNU wc and sort do the same, abbreviations included.
+            "wc --files0-from=list",
+            "wc --files=list",
+            "ls | sort --files0-from=list",
+            // BSD find: `-f <path>`, glued to its value or grouped with other flags.
+            "find -f../outside",
+            "find -sf../outside",
+            "find -xf/etc",
+            "find -flink",
+            "find -f ../outside",
+            // Any other long option with a path outside the repositories.
+            "ls | sort --random-source=/etc/passwd",
+            "grep --unlisted-option=/etc/passwd x",
+            "grep --unlisted-option=../outside/a x",
+            "grep --unlisted-option=link/a x",
+            "rg --unlisted-option=.env x",
+            // File name patterns that select excluded files.
+            "rg --glob=.env* KEY",
+            "rg --iglob=.ENV KEY",
+            "grep -r --include=.env KEY .",
+        ],
+    );
+    accepted(
+        &p,
+        &repo,
+        &[
+            "rg --files",
+            "rg --files src",
+            "rg --glob=/src x",
+            "rg --glob='!.env*' x",
+            "grep -r --exclude=.env x .",
+            "grep -r --include='*.rs' x src",
+            "rg --regexp=/api/v1 src",
+            "git log --grep=/api/v1",
+            "git log --author=Camille --since=2.weeks --pretty=format:%h/%s",
+            "git diff --word-diff-regex=..",
+            "rg --field-match-separator=/ x",
+            "rg --type=rust --color=never x",
+            "find . -type f -fstype apfs",
+            "find . -false",
+            "find -s src",
+        ],
+    );
+}
+
 #[test]
 fn git_branch_read_only() {
     let d = tempfile::tempdir().unwrap();
@@ -406,6 +477,14 @@ fn crochet_et_budget() {
     assert_eq!(hook_main(&d.path().join("absente.json"), &call), 2);
     assert_eq!(fail_closed(|| panic!("boum")), 2, "panic: denied");
     assert_eq!(fail_closed(|| 1), 2, "never a non-blocking code");
+    let long = std::time::Duration::from_secs(20);
+    assert_eq!(within(long, || 0), 0);
+    assert_eq!(within(long, || panic!("boum")), 2);
+    let stuck = || {
+        std::thread::sleep(std::time::Duration::from_secs(5));
+        0
+    };
+    assert_eq!(within(std::time::Duration::from_millis(20), stuck), 2, "too slow: denied");
 }
 
 #[test]

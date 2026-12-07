@@ -185,12 +185,15 @@ tag or the latest `main`.
 - The **audio models** are downloaded on first use, or ahead of time by `make install` and by
   the macOS installer (`steno-audio --prefetch-models`). No data is sent during this download.
   - macOS: from Hugging Face (`huggingface.co`, the `FluidInference/…` repositories listed in
-    `NOTICE.md`), through the FluidAudio library;
+    `NOTICE.md`), through the FluidAudio library. Integrity is left to FluidAudio: Sténo pins no
+    checksum. With the version Sténo builds with (0.18.5), the speaker identification model is
+    fetched at a fixed repository commit and the others from the `main` branch, over HTTPS; a
+    new download is checked for its size, not against a checksum;
   - Linux: from the GitHub releases of the sherpa-onnx project
     (`https://github.com/k2-fsa/sherpa-onnx/releases/download/…`), over HTTPS, with the usual
-    proxy environment variables (`HTTPS_PROXY`…). No checksum is pinned for these files: the
-    download relies on HTTPS and on that project's releases, and only checks that the expected
-    model files are there once unpacked.
+    proxy environment variables (`HTTPS_PROXY`…). The SHA-256 of each of the five downloads is
+    pinned in Sténo (`crates/steno-audio-linux/src/models.rs`): one that does not match is
+    refused and nothing of it is kept. Once installed, the files are not checked again.
 - **Calendar subscriptions** (Linux): the `.ics` addresses you list in
   `~/.local/share/Steno/calendars.txt` are fetched over HTTPS only (a plain `http://` entry is
   ignored), at most every 10 minutes, with the usual proxy environment variables; nothing else
@@ -280,10 +283,12 @@ agents, the limits on what they read and the tool-call budget are only stated in
   MCP tools (`*send*`, `*create*`, `*comment*`, `executeWrite`…) and those of a server you did
   not tick (exact name), options that run a program or write a file (`rg --pre`,
   `find -exec` / `-delete`, `sort -o`, `git grep -O`, `git branch -d`…) or follow symbolic
-  links (`rg -L`, `grep -R`, `find -L`…), shell expansions and
+  links (`rg -L`, `grep -R`, `find -L`…) or read a list of files to open (`grep --from`,
+  `wc --files0-from`…), shell expansions and
   redirections (`;`, `&`, `>`, `$`, `` ` ``, `(`…), and paths that leave the repositories once
-  symbolic links are resolved. Denial is exit code 2; an internal hook error also denies.
-  Without this hook, Claude Code is not started.
+  symbolic links are resolved. Denial is exit code 2; an internal hook error also denies, as
+  does a hook that cannot start or answer in time. The hook is what approves a call: no command
+  or connector tool is pre-approved. Without this hook, Claude Code is not started.
 - Files excluded in a repository's settings (`.env*`, `*.pem`…) are a filter on direct file
   reads (a file that is read, named in a command or matched by a `Glob` pattern), not a
   barrier: a recursive search or the Git history (`git log -p`, `git diff`) can still show
