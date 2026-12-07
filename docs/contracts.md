@@ -78,13 +78,16 @@ CREATE TABLE runtime (key TEXT PRIMARY KEY, value TEXT, updated_at TEXT);
 - `requests.status`: `queued | running | done | error | cancelled | refused`.
 - `runtime` key `app_heartbeat`: updated every 5 s by the app. The CLI considers that the app
   is running if the heartbeat is less than 15 s old; otherwise it runs the job itself.
+  A heartbeat whose process no longer exists is stale too, however recent (a crash).
   A heartbeat dated more than 5 s ahead of the clock (written while the clock was ahead) is
   stale.
   A single process owns the heartbeat: a core does not overwrite another process's fresh
   heartbeat (`steno serve` next to the app), takes it over once it is stale, and only
   marks it stopped on shutdown if it owns it. A core starting while another process's
   heartbeat is fresh leaves the meeting marked `live` alone (it belongs to that process);
-  otherwise it closes it (crash recovery).
+  otherwise it closes it (crash recovery). A core that left it alone closes it later, once it
+  owns the heartbeat and the other process is gone (never on a stale heartbeat alone: that
+  process may only be stalled), and once it records no meeting itself.
   Only the heartbeat owner runs the job queue: a core starting while another process's
   heartbeat is fresh (`steno serve` or `steno daemon` next to the app) neither puts the
   `running` jobs back to `pending` nor claims jobs; the jobs it queues (UI requests,
@@ -922,7 +925,8 @@ type Channel = "me" | "them";
 type Meeting = { id: string; title: string | null; title_source: string | null;
   started_at: string; ended_at: string | null;
   status: "planned" | "live" | "ended" | "processing" | "done" | "error"; /* planned: scheduled, started_at = scheduled time */
-  confidential: boolean; agent_provider: string | null; correlation: "off" | "on_demand" | "auto";
+  confidential: boolean; agent_provider: string | null; agent_session_id: string | null /* unused by the interface */;
+  correlation: "off" | "on_demand" | "auto" | null /* null: no mode stored */;
   call_app: string | null /* id of the call's app (teams, slack…), null when started without a call */;
   project_id: number | null /* project of the meeting (at most one) */ };
 type MeetingSummary = Meeting & { correlated: boolean; open_actions: number;
@@ -1188,6 +1192,7 @@ type LocalModelStatus = { active: string; models: LocalModelEntry[]; helper: boo
 | `wake_test_record` | `seconds?: number` (1–30, default 5) | `{ text: string }` |
 | `doctor` | — | `DoctorItem[]` |
 | `delete_all_data` | — | `null` (deletes the meetings, projects, repositories, connectors, `backups/`, `runs/`, temporary audio, empties `logs/`, then `VACUUM` + `wal_checkpoint(TRUNCATE)`; settings kept; refused, before anything is deleted, while a meeting is being listened to: "stop listening before deleting everything"; error if another process keeps the WAL from being emptied) |
+| `set_unsaved_changes` | `on: boolean` | `null` (app, main window: its page has changes not saved yet, Settings; while it does, the window is not destroyed when left hidden; outside the app: nothing) |
 | `log_ui_error` | `message` | `null` (written to logs/steno.log) |
 | `get_permissions` | — | `{ microphone, system_audio, accessibility, calendar: "granted" \| "denied" \| "unknown", available: boolean, platform, sound_server, session, global_shortcuts, app_command }` (asks the sidecar for the state again; `available` = sidecar started; system fields, optional: `platform` `macos \| linux`, `sound_server` (« pipewire … », « pulseaudio 16.1 »…), `session` `x11 \| wayland`, `global_shortcuts` (registered global shortcuts), `app_command` (the app's command for desktop shortcuts, runtime key `app_shortcuts`)) |
 | `request_permission` | `kind: "microphone" \| "system_audio" \| "accessibility" \| "calendar"` | `null` (macOS prompt shown by the sidecar; no effect if already answered) |
