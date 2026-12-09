@@ -69,7 +69,8 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
   about 11 MB per hour), asides cut out, kept on this computer only: never in an export, a
   `.steno` file, the MCP server or a summary, and never for a confidential meeting. "Delete the
   audio" on the meeting's page; it also goes with the meeting and with the transcript retention.
-  Tell the participants the meeting is recorded.
+  Sentences received in a merged `.steno` file have no audio. Tell the participants the meeting
+  is recorded.
 - **Voice commands**: "*Hey Sténo, search Datadog errors on ms-booking since yesterday*",
   recognized even mid-sentence, in French or English, or as an aside (hold ⌃⌥Space; on Linux,
   Ctrl+Alt+Space toggles). Short answer as a notification, full sourced answer in the app.

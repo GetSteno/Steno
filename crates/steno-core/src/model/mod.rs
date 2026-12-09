@@ -183,6 +183,10 @@ pub struct MeetingAudio {
     /// a sentence at `t` plays at `t` minus the cut time before it.
     pub cuts: Vec<[f64; 2]>,
     pub error: Option<String>,
+    /// Sentences the kept audio has nothing for (ids): those a merge added from a received `.steno`
+    /// file. Never played: the meeting's audio at their time is someone else's speech.
+    #[serde(default)]
+    pub no_audio: Vec<i64>,
 }
 
 impl MeetingAudio {
@@ -196,6 +200,7 @@ impl MeetingAudio {
             mime: None,
             cuts: vec![],
             error: None,
+            no_audio: vec![],
         }
     }
 }

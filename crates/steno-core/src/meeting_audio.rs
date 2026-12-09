@@ -452,6 +452,9 @@ impl Core {
     /// Whether the meeting keeps its audio, and the kept file's size, length and cuts.
     pub fn meeting_audio(&self, id: &str) -> Result<MeetingAudio> {
         let mut audio = self.inner.db.meeting_audio(id)?.map_or_else(|| MeetingAudio::off(id), |r| r.view());
+        if audio.state != "off" {
+            audio.no_audio = self.inner.db.segments_without_audio(id)?;
+        }
         // Stored as written (French), shown in the interface's language.
         audio.error = audio.error.map(|e| crate::i18n_messages::localize(self.inner.lang(), &e));
         Ok(audio)

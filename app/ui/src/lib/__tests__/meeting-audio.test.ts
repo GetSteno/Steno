@@ -1,7 +1,7 @@
 // Kept meeting audio (D-004): where a sentence plays in the cut audio, and the fake backend's rules
 // (off by default, never for a confidential meeting, gone with the meeting). Invented data only.
 import { describe, expect, it } from 'vitest';
-import { audioSize, audioTime, canPlay, clockTime, player, playFrom } from '../audioPlayer.svelte';
+import { audioSize, audioTime, canPlay, clockTime, hasNoAudio, player, playFrom } from '../audioPlayer.svelte';
 import { createMockBackend } from '../mock';
 import type { LiveState, Meeting, MeetingAudio, MeetingSummary, Settings } from '../types';
 
@@ -24,19 +24,30 @@ describe('kept meeting audio', () => {
   });
 
   it('plays only a sentence of the open meeting whose audio is kept, never an aside', () => {
-    const kept: MeetingAudio = { meeting_id: 'm1', state: 'kept', bytes: 1, duration_s: 60, mime: 'audio/mp4', cuts: [], error: null };
+    const kept: MeetingAudio = { meeting_id: 'm1', state: 'kept', bytes: 1, duration_s: 60, mime: 'audio/mp4', cuts: [], error: null, no_audio: [] };
     player.audio = kept;
     expect(canPlay('m1', 3)).toBe(true);
     expect(canPlay('m1', 3, true)).toBe(false);
     expect(canPlay('m1', null)).toBe(false);
     expect(canPlay('m2', 3)).toBe(false);
     player.audio = { ...kept, state: 'on' };
+    expect(hasNoAudio('m1', 7)).toBe(false);
     expect(canPlay('m1', 3)).toBe(false);
     playFrom(12);
     playFrom(14);
     expect(player.ask).toEqual({ t: 14, n: 2 });
     player.audio = null;
     player.ask = null;
+  });
+
+  it('never plays a sentence merged from a received file: the audio at its time is someone else', () => {
+    player.audio = { meeting_id: 'm1', state: 'kept', bytes: 1, duration_s: 60, mime: 'audio/mp4', cuts: [], error: null, no_audio: [7] };
+    expect(canPlay('m1', 3, false, 6)).toBe(true);
+    expect(canPlay('m1', 3, false, 7)).toBe(false);
+    expect(hasNoAudio('m1', 7)).toBe(true);
+    expect(hasNoAudio('m1', 6)).toBe(false);
+    expect(hasNoAudio('m2', 7)).toBe(false);
+    player.audio = null;
   });
 
   it('is off by default, refused for a confidential meeting, and kept at the end when on', async () => {

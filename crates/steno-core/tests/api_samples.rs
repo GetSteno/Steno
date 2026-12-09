@@ -910,6 +910,7 @@ fn samples() -> Value {
         mime: Some("audio/mp4".into()),
         cuts: vec![[612.5, 640.2]],
         error: None,
+        no_audio: vec![42],
     };
     let audio_failed = MeetingAudio {
         state: "failed".into(),

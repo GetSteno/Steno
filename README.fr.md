@@ -72,7 +72,8 @@ propose un message à coller dans le chat de l'appel. Détails dans
   heure), apartés coupés, conservée sur cet ordinateur seulement : jamais dans un export, un
   fichier `.steno`, le serveur MCP ou un compte rendu, et jamais pour une réunion confidentielle.
   « Supprimer l'audio » sur la page de la réunion ; il part aussi avec la réunion et avec la
-  durée de conservation des transcriptions. Prévenez les participants que la réunion est enregistrée.
+  durée de conservation des transcriptions. Les phrases reçues dans un fichier `.steno` fusionné
+  n'ont pas d'audio. Prévenez les participants que la réunion est enregistrée.
 - **Commandes vocales** : « *OK Sténo, cherche les erreurs Datadog sur ms-booking depuis
   hier* », reconnues même en pleine phrase, en français ou en anglais, ou en aparté (⌃⌥Espace maintenu ; sous Linux,
   Ctrl+Alt+Espace en bascule). Réponse courte en notification, réponse complète et sourcée

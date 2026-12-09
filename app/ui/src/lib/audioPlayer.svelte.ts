@@ -40,8 +40,16 @@ export function clockTime(seconds: number): string {
 export const player = $state<{ audio: MeetingAudio | null; ask: { t: number; n: number } | null }>({ audio: null, ask: null });
 
 /** Whether a sentence of the open meeting can be played (its audio is kept, not an aside). */
-export function canPlay(meetingId: string, t0: number | null, isPrivate = false): boolean {
-  return player.audio?.meeting_id === meetingId && player.audio.state === 'kept' && t0 != null && !isPrivate;
+export function canPlay(meetingId: string, t0: number | null, isPrivate = false, segmentId?: number): boolean {
+  return player.audio?.meeting_id === meetingId && player.audio.state === 'kept' && t0 != null && !isPrivate && !hasNoAudio(meetingId, segmentId);
+}
+
+/**
+ * A sentence of the open meeting, whose audio is kept, that the audio has nothing for: merged from
+ * a received `.steno` file. Playing the audio at its time would play someone else's speech.
+ */
+export function hasNoAudio(meetingId: string, segmentId: number | undefined): boolean {
+  return segmentId != null && player.audio?.meeting_id === meetingId && player.audio.state === 'kept' && player.audio.no_audio.includes(segmentId);
 }
 
 /** Plays the open meeting's audio from the moment `t0` of the recording. */

@@ -365,6 +365,8 @@ export type MeetingAudio = {
   /** Spans of the sentence clock cut from the file (asides). */
   cuts: [number, number][];
   error: string | null;
+  /** Sentences the audio has nothing for (merged from a received `.steno` file): never played. */
+  no_audio: number[];
 };
 
 export type LiveCall = { active: boolean; app: string | null; app_name: string | null; title: string | null };

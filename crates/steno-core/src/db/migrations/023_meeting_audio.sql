@@ -12,3 +12,7 @@ CREATE TABLE IF NOT EXISTS meeting_audio (
     error TEXT,
     updated_at TEXT NOT NULL
 );
+-- Sentences a merge added from a received `.steno` file (#562): the share id of the file they came
+-- from (NULL for every other one). Nobody recorded them on this computer, so the meeting's kept
+-- audio has nothing for them: they are never played (it would be someone else's speech).
+ALTER TABLE segments ADD COLUMN merged_from TEXT;

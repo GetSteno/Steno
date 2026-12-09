@@ -296,7 +296,9 @@ export function createMockBackend(): Backend {
   const appName = (id: string) => settings.audio.call_apps.find((a) => a.id === id)?.name ?? id;
   // Kept meeting audio (D-004), as the core keeps it: never for a confidential meeting.
   const keptAudio = new Map<string, MeetingAudio>();
-  const offAudio = (id: string): MeetingAudio => ({ meeting_id: id, state: 'off', bytes: 0, duration_s: 0, mime: null, cuts: [], error: null });
+  const offAudio = (id: string): MeetingAudio => ({ meeting_id: id, state: 'off', bytes: 0, duration_s: 0, mime: null, cuts: [], error: null, no_audio: [] });
+  // Sentences a merge added from a received file: never recorded here, so never played.
+  const mergedSegments = new Set<number>();
   const asideCuts = (store: MeetingStore): [number, number][] => {
     const spans = store.segments.filter((x) => x.private && x.t0 != null).map((x) => [Math.max(0, x.t0! - 0.3), (x.t1 ?? x.t0!) + 0.3] as [number, number]);
     spans.sort((a, b) => a[0] - b[0]);
@@ -313,12 +315,14 @@ export function createMockBackend(): Backend {
     const cuts = asideCuts(store);
     const end = Math.max(60, ...store.segments.map((x) => x.t1 ?? x.t0 ?? 0)) + 2;
     const duration = end - cuts.reduce((n, c) => n + (c[1] - c[0]), 0);
-    keptAudio.set(store.meeting.id, { meeting_id: store.meeting.id, state: 'kept', bytes: Math.round(duration * 3_200), duration_s: duration, mime: 'audio/wav', cuts, error: null });
+    keptAudio.set(store.meeting.id, { meeting_id: store.meeting.id, state: 'kept', bytes: Math.round(duration * 3_200), duration_s: duration, mime: 'audio/wav', cuts, error: null, no_audio: [] });
   };
   const audioOf = (id: string): MeetingAudio => {
     const m = meetings.find((x) => x.meeting.id === id);
     if (!m || m.meeting.confidential) keptAudio.delete(id);
-    return clone(keptAudio.get(id) ?? offAudio(id));
+    const a = clone(keptAudio.get(id) ?? offAudio(id));
+    if (a.state !== 'off') a.no_audio = (m?.segments ?? []).filter((x) => mergedSegments.has(x.id)).map((x) => x.id);
+    return a;
   };
   {
     // One meeting of the demo keeps its audio.
@@ -1022,7 +1026,9 @@ export function createMockBackend(): Backend {
     for (const x of file.segments) {
       if (said.has(textKey(x.text))) continue;
       said.add(textKey(x.text));
-      s.segments.push({ ...x, id: nextIds.seg(), meeting_id: s.meeting.id, seq: s.segments.length + 1, channel: 'them', private: false, is_echo: false, request_id: null });
+      const id = nextIds.seg();
+      mergedSegments.add(id);
+      s.segments.push({ ...x, id, meeting_id: s.meeting.id, seq: s.segments.length + 1, channel: 'them', private: false, is_echo: false, request_id: null });
       added++;
     }
     s.segments.sort((x, y) => x.ts.localeCompare(y.ts));

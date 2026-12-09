@@ -40,6 +40,7 @@ impl AudioRow {
             mime: self.file.as_ref().and(self.mime.clone()),
             cuts: self.cuts.clone(),
             error: self.error.clone(),
+            no_audio: vec![],
         }
     }
 }
@@ -85,6 +86,15 @@ impl Db {
             let n =
                 t.execute("INSERT OR IGNORE INTO meeting_audio (meeting_id, updated_at) VALUES (?1, ?2)", params![meeting_id, now_iso()])?;
             Ok(n > 0)
+        })
+    }
+
+    /// Sentences of `meeting_id` the kept audio has nothing for: those merged from a received
+    /// `.steno` file (D-004).
+    pub(crate) fn segments_without_audio(&self, meeting_id: &str) -> Result<Vec<i64>> {
+        self.with(|c| {
+            let mut st = c.prepare("SELECT id FROM segments WHERE meeting_id=?1 AND merged_from IS NOT NULL ORDER BY seq")?;
+            st.query_map([meeting_id], |r| r.get(0))?.collect::<rusqlite::Result<Vec<i64>>>()
         })
     }
 

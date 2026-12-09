@@ -1256,6 +1256,9 @@
       "error": null,
       "meeting_id": "m1",
       "mime": "audio/mp4",
+      "no_audio": [
+        42
+      ],
       "state": "kept"
     },
     {
@@ -1265,6 +1268,7 @@
       "error": "aucun encodeur audio trouvé (installez gstreamer1.0-tools, ffmpeg ou opus-tools)",
       "meeting_id": "m1",
       "mime": null,
+      "no_audio": [],
       "state": "failed"
     }
   ],
