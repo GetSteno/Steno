@@ -1094,7 +1094,7 @@ type MeetingAudio = { meeting_id: string;
   cuts: [number, number][] /* spans of the sentence clock cut from the file (asides): a sentence
     at t plays at t minus the cut time before it */; error: string | null;
   no_audio: number[] /* ids of the sentences the audio has nothing for (merged from a received
-    .steno file): never played */ };
+    .steno file, or outside the kept audio after a resume): never played */ };
 type Speaker = { label: string; display_name: string | null };
 type Note = { id: number; meeting_id: string; ts: string; text: string; source: "user" | "voice" | "shared";
   at_s: number | null; kind: "text" | "mark"; private: boolean };
@@ -1449,7 +1449,9 @@ for the meeting being listened to.
   passage ». Without an encoder, `state` is `failed` with the reason. The recording
   is kept until the audio is encoded, and while the meeting may still be resumed (then encoded
   again over the whole meeting); after that the usual audio retention applies. A meeting resumed
-  after its recording was deleted keeps the audio kept before.
+  after its recording was deleted keeps the audio kept before; when keeping is turned on only after
+  such a resume, the silence before it (`recorded-from`) is cut. Either way, the sentences outside
+  the kept audio are listed in `MeetingAudio.no_audio`, never played.
 - **Never** for a confidential meeting or project: `set_keep_audio(id, true)` is refused, a new
   confidential meeting does not take the default, and a meeting that becomes confidential (by
   itself, its title, its project) loses its row and its file at once. An encoding that ends after

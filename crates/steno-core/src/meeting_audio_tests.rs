@@ -338,3 +338,69 @@ fn macos_encodes_aac() {
     assert!(bytes.len() > 1_000 && bytes.len() < samples.len() * 2 / 4, "{} bytes", bytes.len());
     assert_eq!(&bytes[4..8], b"ftyp", "an MP4 container");
 }
+
+/// Ids of the meeting's sentences, by text.
+fn ids_of(core: &Core, id: &str, texts: &[&str]) -> Vec<i64> {
+    let segments = core.db().segments(id, true, false).unwrap();
+    texts.iter().map(|t| segments.iter().find(|s| s.text == *t).unwrap().id).collect()
+}
+
+/// Resumed after a stop with its recording there (held while it may be resumed): the recording
+/// goes on on the same timeline, and the next end keeps the whole meeting again: nothing of the
+/// first part is lost and the second part plays at its own time.
+#[test]
+fn a_resumed_meeting_keeps_both_parts() {
+    let core = core();
+    meeting_with_kept_audio(&core, "m-resumed", "2026-11-20T10:00:00+01:00");
+    add_sentence(&core, "m-resumed", 4.5, 5.5, "Le dragon a fini sa sieste", false);
+    let dir = crate::paths::cache_dir().join("m-resumed");
+    write_wav(&dir.join("me.wav"), &[100; 96_000]);
+    write_wav(&dir.join("them.wav"), &[20; 96_000]);
+    keep(&core.inner, "m-resumed");
+    let audio = core.meeting_audio("m-resumed").unwrap();
+    assert!((audio.duration_s - (6.0 - 1.1)).abs() < 1e-3, "{audio:?}");
+    assert!(audio.no_audio.is_empty(), "every spoken sentence plays: {audio:?}");
+    assert!((audio_time(4.5, &audio.cuts) - 3.4).abs() < 1e-3);
+}
+
+/// Keeping turned on only for the part after a resume, the earlier recording gone: the silence the
+/// recording holds before it is cut, the later sentences play at their time, and the earlier ones
+/// are marked as having no audio rather than playing something else.
+#[test]
+fn a_resume_without_the_earlier_recording_keeps_only_what_follows() {
+    let core = core();
+    add_meeting(&core, "m-resumed-alone", "2026-11-20T10:00:00+01:00", "done");
+    add_sentence(&core, "m-resumed-alone", 0.5, 1.5, "Le hibou compte les étoiles filantes", false);
+    add_sentence(&core, "m-resumed-alone", 2.5, 3.5, "La licorne a retrouvé son parapluie orange", false);
+    let dir = crate::paths::cache_dir().join("m-resumed-alone");
+    let mut samples = vec![0; 32_000];
+    samples.extend([300; 32_000]);
+    write_wav(&dir.join("me.wav"), &samples);
+    std::fs::write(dir.join("recorded-from"), "2").unwrap();
+    let audio = core.set_keep_audio("m-resumed-alone", true).unwrap();
+    assert_eq!(audio.state, "kept", "{audio:?}");
+    assert_eq!(audio.cuts, vec![[0.0, 2.0]]);
+    assert!((audio.duration_s - 2.0).abs() < 1e-9);
+    assert!((audio_time(2.5, &audio.cuts) - 0.5).abs() < 1e-9);
+    assert_eq!(audio.no_audio, ids_of(&core, "m-resumed-alone", &["Le hibou compte les étoiles filantes"]));
+    assert!(read_wav(&crate::paths::audio_dir().join(file_name("m-resumed-alone"))).iter().all(|s| *s == 300), "no silence kept");
+}
+
+/// Kept before, then resumed after its recording was deleted: the audio kept stays as it was, and
+/// the sentences said after its end have no audio.
+#[test]
+fn a_resume_after_the_recording_was_deleted_keeps_the_first_part() {
+    let core = core();
+    meeting_with_kept_audio(&core, "m-resumed-late", "2026-11-20T10:00:00+01:00");
+    let before = core.meeting_audio("m-resumed-late").unwrap();
+    add_sentence(&core, "m-resumed-late", 6.0, 7.0, "Le dragon a fini sa sieste", false);
+    let dir = crate::paths::cache_dir().join("m-resumed-late");
+    let mut samples = vec![0; 96_000];
+    samples.extend([300; 32_000]);
+    write_wav(&dir.join("me.wav"), &samples);
+    std::fs::write(dir.join("recorded-from"), "6").unwrap();
+    keep(&core.inner, "m-resumed-late");
+    let audio = core.meeting_audio("m-resumed-late").unwrap();
+    assert_eq!((audio.bytes, audio.duration_s), (before.bytes, before.duration_s));
+    assert_eq!(audio.no_audio, ids_of(&core, "m-resumed-late", &["Le dragon a fini sa sieste"]));
+}

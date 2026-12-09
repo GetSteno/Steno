@@ -84,7 +84,13 @@ pub(crate) fn aside_cuts(segments: &[Segment]) -> Vec<[f64; 2]> {
             (t0.is_finite() && t1.is_finite()).then(|| [(t0 - ASIDE_MARGIN_S).max(0.0), t1 + ASIDE_MARGIN_S])
         })
         .collect();
+    merge_spans(&mut spans)
+}
+
+/// `spans` in order, overlapping ones merged.
+fn merge_spans(spans: &mut Vec<[f64; 2]>) -> Vec<[f64; 2]> {
     spans.sort_by(|a, b| a[0].total_cmp(&b[0]));
+    let spans = std::mem::take(spans);
     let mut merged: Vec<[f64; 2]> = Vec::with_capacity(spans.len());
     for s in spans {
         match merged.last_mut() {
@@ -306,7 +312,14 @@ fn encode_meeting(inner: &Inner, meeting_id: &str) -> Result<bool> {
         tracing::info!(meeting = meeting_id, "recording incomplete after a resume: the kept audio stays as it was");
         return Ok(false);
     }
-    let cuts = aside_cuts(&inner.db.segments(meeting_id, true, true)?);
+    let mut cuts = aside_cuts(&inner.db.segments(meeting_id, true, true)?);
+    // Resumed after its recording was deleted, with keeping turned on only then: what comes before
+    // is silence in the recording (`recorded-from`), cut too; its sentences have no audio.
+    let from = crate::live::recording_starts_at(&dir);
+    if from > 0.0 {
+        cuts.push([0.0, from]);
+        cuts = merge_spans(&mut cuts);
+    }
     let mixed = dir.join("kept-mix.wav");
     let samples = mix(&dir, &cuts, &mixed);
     let samples = match samples {
@@ -452,12 +465,29 @@ impl Core {
     /// Whether the meeting keeps its audio, and the kept file's size, length and cuts.
     pub fn meeting_audio(&self, id: &str) -> Result<MeetingAudio> {
         let mut audio = self.inner.db.meeting_audio(id)?.map_or_else(|| MeetingAudio::off(id), |r| r.view());
-        if audio.state != "off" {
-            audio.no_audio = self.inner.db.segments_without_audio(id)?;
+        if audio.state == "kept" {
+            audio.no_audio = self.sentences_without_audio(id, &audio)?;
         }
         // Stored as written (French), shown in the interface's language.
         audio.error = audio.error.map(|e| crate::i18n_messages::localize(self.inner.lang(), &e));
         Ok(audio)
+    }
+
+    /// Sentences the kept audio has nothing for, in their order: those merged from a received `.steno`
+    /// file (someone else's recording), and those outside the audio (in the silence cut before a
+    /// resume whose earlier recording was gone, or after the end of the file when a resume could
+    /// not be added to it). Asides are never playable anyway.
+    fn sentences_without_audio(&self, id: &str, audio: &MeetingAudio) -> Result<Vec<i64>> {
+        let merged = self.inner.db.segments_without_audio(id)?;
+        let outside = |t0: f64| audio.cuts.iter().any(|c| c[0] <= t0 && t0 < c[1]) || audio_time(t0, &audio.cuts) >= audio.duration_s;
+        Ok(self
+            .inner
+            .db
+            .segments(id, true, false)?
+            .into_iter()
+            .filter(|s| merged.contains(&s.id) || (!s.private && s.t0.is_some_and(outside)))
+            .map(|s| s.id)
+            .collect())
     }
 
     /// Turns keeping the meeting's audio on or off (D-004). On: refused for a confidential meeting
