@@ -196,7 +196,9 @@ fn encode(wav: &Path, out: &Path) -> Result<()> {
 }
 
 /// Encodes with the platform's tools: `afconvert` (part of macOS) to AAC, or on Linux the first of
-/// GStreamer, `ffmpeg` and `opusenc` found, to Opus in Ogg.
+/// GStreamer, `ffmpeg` and `opusenc` found, to Opus in Ogg. Unit tests only call it on macOS
+/// (`macos_encodes_aac`).
+#[cfg(any(not(test), target_os = "macos"))]
 fn encode_with_system(wav: &Path, out: &Path) -> Result<()> {
     let attempts: Vec<(PathBuf, Vec<std::ffi::OsString>)> = if cfg!(target_os = "macos") {
         let args = ["-f", "m4af", "-d", "aac", "-b", "32000"].iter().map(Into::into).chain([wav.into(), out.into()]).collect();
