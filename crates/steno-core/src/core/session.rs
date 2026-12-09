@@ -38,10 +38,10 @@ impl Inner {
         self.post_meeting.lock().unwrap_or_else(|e| e.into_inner()).entry(meeting_id.to_string()).or_default().clone()
     }
 
-    /// The meeting is listened to again: stops what runs and drops its queued processing. What
-    /// runs is stopped first, so a failed deletion of the queued jobs still stops it (and those
-    /// jobs do nothing while the meeting is live).
+    /// The meeting is listened to again: drops its queued processing and stops what runs.
     pub(crate) fn supersede_post_meeting_work(&self, meeting_id: &str) -> Result<()> {
+        // What runs is stopped first, so a failed deletion of the queued jobs still stops it
+        // (and those jobs do nothing while the meeting is live).
         if let Some(token) = self.post_meeting.lock().unwrap_or_else(|e| e.into_inner()).remove(meeting_id) {
             token.cancel();
         }

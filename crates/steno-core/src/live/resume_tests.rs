@@ -184,40 +184,6 @@ async fn diarization_in_flight_queues_nothing() {
     assert_eq!(get(&core, &m.id).status, "live");
 }
 
-/// A confidential meeting stays so, and "confidential" ticked before listening again applies.
-#[tokio::test]
-async fn confidentiality_is_kept_or_added() {
-    let core = core();
-    let mut session = Session::new(core.inner.clone(), false);
-    let m = stopped(&mut session, "Revue Nova", 4.0).await;
-    session.next_confidential = true;
-    assert!(session.resume_meeting(&m.id).await.unwrap().confidential);
-    assert!(!session.next_confidential);
-    session.stop_by_user().await.unwrap();
-    assert!(session.resume_meeting(&m.id).await.unwrap().confidential);
-}
-
-/// With the recording gone (retention), the meeting resumes, and the sentences from before are not
-/// transcribed again from the silence that replaces them. With the recording there, it is appended
-/// to and all of it is transcribed again.
-#[tokio::test]
-async fn resuming_with_or_without_the_recording() {
-    for deleted in [true, false] {
-        let core = core();
-        let mut session = Session::new(core.inner.clone(), false);
-        let m = stopped(&mut session, "Revue Nova", 4.0).await;
-        let dir = crate::paths::cache_dir().join(&m.id);
-        if deleted {
-            let _ = std::fs::remove_dir_all(&dir);
-        } else {
-            crate::paths::create_private_dir(&dir).unwrap();
-            recording::prepare_resume(&dir, 4.0, "en").unwrap();
-        }
-        session.resume_meeting(&m.id).await.unwrap();
-        assert!((recording::recorded_from(&dir) - if deleted { 4.0 } else { 0.0 }).abs() < 1e-6, "deleted: {deleted}");
-    }
-}
-
 /// Once the capture runs, a database failure while clearing the resumable meeting or withdrawing
 /// the queued processing is not reported as a failed start: the meeting is live, the live state
 /// says so, and what was running for it is still stopped.
@@ -251,4 +217,38 @@ async fn database_failure_after_the_capture_started() {
     let other = session.create_meeting(Some("Point Atlas".into()), "user", None, None).await.unwrap();
     assert!(session.capturing);
     assert_eq!(core.live_state().meeting.map(|x| x.id), Some(other.id));
+}
+
+/// A confidential meeting stays so, and "confidential" ticked before listening again applies.
+#[tokio::test]
+async fn confidentiality_is_kept_or_added() {
+    let core = core();
+    let mut session = Session::new(core.inner.clone(), false);
+    let m = stopped(&mut session, "Revue Nova", 4.0).await;
+    session.next_confidential = true;
+    assert!(session.resume_meeting(&m.id).await.unwrap().confidential);
+    assert!(!session.next_confidential);
+    session.stop_by_user().await.unwrap();
+    assert!(session.resume_meeting(&m.id).await.unwrap().confidential);
+}
+
+/// With the recording gone (retention), the meeting resumes, and the sentences from before are not
+/// transcribed again from the silence that replaces them. With the recording there, it is appended
+/// to and all of it is transcribed again.
+#[tokio::test]
+async fn resuming_with_or_without_the_recording() {
+    for deleted in [true, false] {
+        let core = core();
+        let mut session = Session::new(core.inner.clone(), false);
+        let m = stopped(&mut session, "Revue Nova", 4.0).await;
+        let dir = crate::paths::cache_dir().join(&m.id);
+        if deleted {
+            let _ = std::fs::remove_dir_all(&dir);
+        } else {
+            crate::paths::create_private_dir(&dir).unwrap();
+            recording::prepare_resume(&dir, 4.0, "en").unwrap();
+        }
+        session.resume_meeting(&m.id).await.unwrap();
+        assert!((recording::recorded_from(&dir) - if deleted { 4.0 } else { 0.0 }).abs() < 1e-6, "deleted: {deleted}");
+    }
 }
