@@ -175,6 +175,9 @@ final class FileTranscriberTests: XCTestCase {
         XCTAssertEqual(MediaDecoder.classify(avError(.decoderNotFound)).code, .fileUnsupported)
         XCTAssertEqual(MediaDecoder.classify(avError(.contentIsProtected)), .protected)
         XCTAssertEqual(MediaDecoder.classify(avError(.decodeFailed)).code, .fileDamaged)
+        // -11800, AVFoundation's generic error (also a cut or corrupt MP3/M4A): damaged. Only FLAC
+        // found inside an Ogg file is said unsupported, from its codec, before reading.
+        XCTAssertEqual(MediaDecoder.classify(avError(.unknown)).code, .fileDamaged)
         XCTAssertEqual(MediaDecoder.classify(FileImportError.cancelled), .cancelled)
     }
 
