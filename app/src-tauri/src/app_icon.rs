@@ -5,7 +5,7 @@
 //! Sténo is not running, in the Finder and in notifications: an app cannot change it.
 
 use std::sync::Mutex;
-use tauri::{AppHandle, Manager};
+use tauri::AppHandle;
 
 /// The icon last applied, so that a settings change that keeps it does nothing.
 static APPLIED: Mutex<Option<String>> = Mutex::new(None);
@@ -43,7 +43,7 @@ pub(crate) fn apply(app: &AppHandle, id: &str) {
     #[cfg(target_os = "macos")]
     mac::set_dock_icon(variant(id).unwrap_or(include_bytes!("../icons/icon.png")));
     #[cfg(not(target_os = "macos"))]
-    for window in app.webview_windows().values() {
+    for window in tauri::Manager::webview_windows(app).values() {
         set_window_icon(app, window, id);
     }
     #[cfg(target_os = "macos")]
