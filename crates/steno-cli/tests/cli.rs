@@ -1917,7 +1917,14 @@ fn a_recording_is_imported_as_a_meeting() {
     let h = tempfile::Builder::new().prefix("steno-cli-recording-").tempdir().unwrap();
     let sidecar = format!("{} replay {} --speed 0", env!("CARGO_BIN_EXE_steno"), root().join("fixtures/daily-45min.jsonl").display());
     let import = |file: &Path, args: &[&str]| {
-        steno(h.path()).env("STENO_SIDECAR", &sidecar).args(["import", file.to_str().unwrap()]).args(args).output().unwrap()
+        // The meeting id carries the local time: a fixed zone, whatever the machine's (CI runs in UTC).
+        steno(h.path())
+            .env("STENO_SIDECAR", &sidecar)
+            .env("TZ", "Europe/Paris")
+            .args(["import", file.to_str().unwrap()])
+            .args(args)
+            .output()
+            .unwrap()
     };
     let recording = h.path().join("Atelier_Hublot.m4a");
     std::fs::write(&recording, b"le rejeu ne lit pas le son").unwrap();
