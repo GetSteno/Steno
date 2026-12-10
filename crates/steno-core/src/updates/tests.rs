@@ -101,6 +101,8 @@ fn outils_manquants() {
     assert!(e.contains("outils manquants") && e.contains("Rust: https://rustup.rs"), "{e}");
 }
 
+/// The `PATH` an update built from source runs with (macOS and Linux only).
+#[cfg(unix)]
 #[test]
 fn path_de_compilation() {
     let p = crate::paths::effective_path().to_string_lossy().into_owned();

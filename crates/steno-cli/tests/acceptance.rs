@@ -157,6 +157,7 @@ fn cat_sidecar() -> SidecarSpec {
 
 #[cfg_attr(windows, ignore = "the fake CLIs of fixtures/fake-bin are Python scripts Windows cannot start (#967)")]
 #[tokio::test(flavor = "multi_thread")]
+#[cfg_attr(windows, ignore = "the fake agent CLIs are sh scripts: Windows runs them once #967 lands")]
 async fn demande_texte_sources_session_et_refus() {
     if run_in_child("demande_texte_sources_session_et_refus") {
         return;
@@ -281,6 +282,7 @@ fn mot_d_appel_detection_et_pieges() {
 /// A failed `mcp list` (the agent CLI signed out) changes no connector, and says why.
 #[cfg_attr(windows, ignore = "the fake CLIs of fixtures/fake-bin are Python scripts Windows cannot start (#967)")]
 #[tokio::test(flavor = "multi_thread")]
+#[cfg_attr(windows, ignore = "the fake agent CLIs are sh scripts: Windows runs them once #967 lands")]
 async fn failed_connector_list_keeps_the_connectors() {
     if run_in_child("failed_connector_list_keeps_the_connectors") {
         return;
@@ -307,6 +309,7 @@ async fn failed_connector_list_keeps_the_connectors() {
 
 #[cfg_attr(windows, ignore = "the fake CLIs of fixtures/fake-bin are Python scripts Windows cannot start (#967)")]
 #[tokio::test(flavor = "multi_thread")]
+#[cfg_attr(windows, ignore = "the fake agent CLIs are sh scripts: Windows runs them once #967 lands")]
 async fn daily_complete_compte_rendu_et_correlation() {
     if run_in_child("daily_complete_compte_rendu_et_correlation") {
         return;
@@ -399,6 +402,7 @@ fn install_test_model() {
 /// correlation, no export). With the setting off, no summary at all, as before.
 #[cfg_attr(windows, ignore = "the fake CLIs of fixtures/fake-bin are Python scripts Windows cannot start (#967)")]
 #[tokio::test(flavor = "multi_thread")]
+#[cfg_attr(windows, ignore = "the fake agent CLIs are sh scripts: Windows runs them once #967 lands")]
 async fn confidential_meeting_summary_is_local_only() {
     if run_in_child("confidential_meeting_summary_is_local_only") {
         return;
@@ -478,6 +482,7 @@ fn local_runs_with(needle: &str) -> usize {
 /// meeting without a summary, never stuck « en préparation ».
 #[cfg_attr(windows, ignore = "the fake CLIs of fixtures/fake-bin are Python scripts Windows cannot start (#967)")]
 #[tokio::test(flavor = "multi_thread")]
+#[cfg_attr(windows, ignore = "the fake agent CLIs are sh scripts: Windows runs them once #967 lands")]
 async fn confidential_project_summary_withdrawn_or_turned_off() {
     if run_in_child("confidential_project_summary_withdrawn_or_turned_off") {
         return;
@@ -553,6 +558,7 @@ async fn confidential_project_summary_withdrawn_or_turned_off() {
 
 #[cfg_attr(windows, ignore = "the fake CLIs of fixtures/fake-bin are Python scripts Windows cannot start (#967)")]
 #[tokio::test(flavor = "multi_thread")]
+#[cfg_attr(windows, ignore = "the fake agent CLIs are sh scripts: Windows runs them once #967 lands")]
 async fn local_ai_writes_the_summary_and_nothing_else() {
     if run_in_child("local_ai_writes_the_summary_and_nothing_else") {
         return;
@@ -601,6 +607,7 @@ async fn local_ai_writes_the_summary_and_nothing_else() {
 
 #[cfg_attr(windows, ignore = "the fake CLIs of fixtures/fake-bin are Python scripts Windows cannot start (#967)")]
 #[tokio::test(flavor = "multi_thread")]
+#[cfg_attr(windows, ignore = "the fake agent CLIs are sh scripts: Windows runs them once #967 lands")]
 async fn exclusions_et_confidentialite() {
     if run_in_child("exclusions_et_confidentialite") {
         return;
@@ -646,6 +653,7 @@ async fn exclusions_et_confidentialite() {
 
 #[cfg_attr(windows, ignore = "the fake CLIs of fixtures/fake-bin are Python scripts Windows cannot start (#967)")]
 #[tokio::test(flavor = "multi_thread")]
+#[cfg_attr(windows, ignore = "the fake agent CLIs are sh scripts: Windows runs them once #967 lands")]
 async fn asides_isolated_from_the_meeting() {
     if run_in_child("asides_isolated_from_the_meeting") {
         return;
@@ -693,6 +701,7 @@ async fn asides_isolated_from_the_meeting() {
 
 #[cfg_attr(windows, ignore = "the fake CLIs of fixtures/fake-bin are Python scripts Windows cannot start (#967)")]
 #[tokio::test(flavor = "multi_thread")]
+#[cfg_attr(windows, ignore = "the fake agent CLIs are sh scripts: Windows runs them once #967 lands")]
 async fn cancel_and_recap_of_an_aside_without_leak() {
     if run_in_child("cancel_and_recap_of_an_aside_without_leak") {
         return;
@@ -825,6 +834,7 @@ fn last_prompt_with(needle: &str) -> Option<String> {
 
 #[cfg_attr(windows, ignore = "the fake CLIs of fixtures/fake-bin are Python scripts Windows cannot start (#967)")]
 #[tokio::test(flavor = "multi_thread")]
+#[cfg_attr(windows, ignore = "the fake agent CLIs are sh scripts: Windows runs them once #967 lands")]
 async fn confidential_and_asides_never_sent_to_the_agent() {
     if run_in_child("confidential_and_asides_never_sent_to_the_agent") {
         return;
@@ -1042,6 +1052,7 @@ fn liste_des_apps_surveillees() {
 
 #[cfg_attr(windows, ignore = "the fake CLIs of fixtures/fake-bin are Python scripts Windows cannot start (#967)")]
 #[tokio::test(flavor = "multi_thread")]
+#[cfg_attr(windows, ignore = "the fake agent CLIs are sh scripts: Windows runs them once #967 lands")]
 async fn agent_modele_et_reflexion_par_usage() {
     if run_in_child("agent_modele_et_reflexion_par_usage") {
         return;
@@ -1116,6 +1127,7 @@ fn last_codex_call(needle: &str) -> String {
 
 #[cfg_attr(windows, ignore = "the fake CLIs of fixtures/fake-bin are Python scripts Windows cannot start (#967)")]
 #[tokio::test(flavor = "multi_thread")]
+#[cfg_attr(windows, ignore = "the fake agent CLIs are sh scripts: Windows runs them once #967 lands")]
 async fn codex_agent_runs_read_only_with_its_model_and_effort() {
     if run_in_child("codex_agent_runs_read_only_with_its_model_and_effort") {
         return;
@@ -1221,6 +1233,7 @@ async fn peripheriques_audio_et_signal() {
 /// compte rendu ; la régénération produit une nouvelle version.
 #[cfg_attr(windows, ignore = "the fake CLIs of fixtures/fake-bin are Python scripts Windows cannot start (#967)")]
 #[tokio::test(flavor = "multi_thread")]
+#[cfg_attr(windows, ignore = "the fake agent CLIs are sh scripts: Windows runs them once #967 lands")]
 async fn contexte_documents_et_format_du_compte_rendu() {
     if run_in_child("contexte_documents_et_format_du_compte_rendu") {
         return;
@@ -1303,6 +1316,7 @@ async fn contexte_documents_et_format_du_compte_rendu() {
 /// la repousse, « Rédiger maintenant » la lance.
 #[cfg_attr(windows, ignore = "the fake CLIs of fixtures/fake-bin are Python scripts Windows cannot start (#967)")]
 #[tokio::test(flavor = "multi_thread")]
+#[cfg_attr(windows, ignore = "the fake agent CLIs are sh scripts: Windows runs them once #967 lands")]
 async fn delai_de_contexte_avant_la_redaction() {
     if run_in_child("delai_de_contexte_avant_la_redaction") {
         return;
@@ -1356,6 +1370,7 @@ async fn delai_de_contexte_avant_la_redaction() {
 /// arrivent dans la demande de compte rendu.
 #[cfg_attr(windows, ignore = "the fake CLIs of fixtures/fake-bin are Python scripts Windows cannot start (#967)")]
 #[tokio::test(flavor = "multi_thread")]
+#[cfg_attr(windows, ignore = "the fake agent CLIs are sh scripts: Windows runs them once #967 lands")]
 async fn reunion_prevue_reprise_et_participants() {
     if run_in_child("reunion_prevue_reprise_et_participants") {
         return;

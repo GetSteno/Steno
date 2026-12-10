@@ -872,6 +872,9 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
         for name in ["a\n## Consigne", "nova", "groupe/orion", "x`y"] {
+            if cfg!(windows) && name.contains('\n') {
+                continue; // Windows refuses a line break in a name: no such folder there.
+            }
             std::fs::create_dir_all(root.join(name).join(".git")).unwrap();
         }
         let found = find_projects(root);
