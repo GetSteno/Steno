@@ -374,7 +374,7 @@ fn apps_de_visio() {
     db.set_setting("audio", r#"{"auto_detect_teams":false}"#).unwrap();
     let s = Settings::load(&db).unwrap();
     assert!(!s.audio.auto_detect_calls);
-    assert_eq!(s.audio.call_apps.len(), if cfg!(target_os = "linux") { 6 } else { 7 });
+    assert_eq!(s.audio.call_apps.len(), if cfg!(any(target_os = "linux", windows)) { 6 } else { 7 });
     assert!(!s.audio.call_app("browser").unwrap().enabled);
     assert_eq!(short_app_name(s.audio.call_app("teams").unwrap()), "Teams");
     assert_eq!(short_app_name(s.audio.call_app("browser").unwrap()), "Navigateur");
