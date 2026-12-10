@@ -1282,6 +1282,18 @@ fn windows_installer_is_per_user_unsigned_and_bootstraps_webview2() {
     assert!(!text.contains("signCommand") && !text.contains("certificateThumbprint"), "D-005: unsigned preview");
     // The sidecars are bundled as `binaries/<name>-<triple>.exe`, from the main configuration.
     assert!(bundle.get("externalBin").is_none(), "the sidecars come from tauri.conf.json");
+    // The programs never go to the data folder (%LOCALAPPDATA%\Steno, `paths::home`): an
+    // uninstall or a failed update must not work there.
+    assert_eq!(windows["nsis"]["installerHooks"], "windows/installer-hooks.nsh");
+    let hooks = include_str!("../../../../app/src-tauri/windows/installer-hooks.nsh");
+    assert!(hooks.is_ascii());
+    assert!(hooks.contains("!macro NSIS_HOOK_PREINSTALL\n  ${If} $INSTDIR == \"$LOCALAPPDATA\\${PRODUCTNAME}\"\n"), "{hooks}");
+    assert!(hooks.contains("StrCpy $INSTDIR \"$LOCALAPPDATA\\Programs\\${PRODUCTNAME}\"\n    SetOutPath $INSTDIR\n"), "{hooks}");
+    let product: serde_json::Value = serde_json::from_str(include_str!("../../../../app/src-tauri/tauri.conf.json")).unwrap();
+    assert_eq!(product["productName"], "Steno", "PRODUCTNAME names the data folder the hook keeps the programs out of");
+    let release = include_str!("../../../../.github/workflows/release.yml");
+    let smoke = workflow_job(release, "windows");
+    assert!(smoke.contains("DIR=\"$LOCAL/Programs/Steno\"") && smoke.contains("the silent uninstall touched the data folder"), "{smoke}");
 }
 
 /// Runs `Assert-Release` of `scripts/install.ps1` (dot-sourced) on `work`, trying the ssh-keygen

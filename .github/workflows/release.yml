@@ -309,18 +309,32 @@ jobs:
           SETUP=(target/release/bundle/nsis/*-setup.exe)
           test "${#SETUP[@]}" = 1 && test -f "${SETUP[0]}" || { echo "::error::expected one NSIS installer, found: ${SETUP[*]}"; exit 1; }
           cp "${SETUP[0]}" "$FILE"
+          LOCAL="$(cygpath -u "$LOCALAPPDATA")"
+          # Sténo's data folder (paths.rs) with a user's file in it: no install, update or
+          # uninstall may touch it (app/src-tauri/windows/installer-hooks.nsh).
+          DATA="$LOCAL/Steno"
+          mkdir -p "$DATA/models"
+          echo "planted by the release smoke test" > "$DATA/models/keep-me.txt"
+          PLANTED=$(sha256sum "$DATA/models/keep-me.txt")
           # As install.ps1 and the in-app update run it: silent, per user, no administrator.
           "./$FILE" /S
-          DIR="$(cygpath -u "$LOCALAPPDATA")/Steno"
+          DIR="$LOCAL/Programs/Steno"
           for F in steno-app.exe steno-audio.exe steno-llm.exe steno.exe uninstall.exe LICENSE NOTICE.md; do
             test -f "$DIR/$F" || { echo "::error::$F is missing from the installed app ($DIR)"; exit 1; }
+            test ! -e "$DATA/$F" || { echo "::error::$F was installed into the data folder ($DATA)"; exit 1; }
           done
           "$DIR/steno-app.exe" --version && "$DIR/steno-audio.exe" --version && "$DIR/steno-llm.exe" --version
           "$DIR/steno.exe" --help >/dev/null
+          # Installing again over it (an update) keeps the folder.
+          "./$FILE" /S
+          test -f "$DIR/steno-app.exe" && test ! -e "$DATA/steno-app.exe" \
+            || { echo "::error::a second install did not go to $DIR"; exit 1; }
           # The uninstaller copies itself elsewhere and returns at once: wait for it.
           "$DIR/uninstall.exe" /S
           for _ in $(seq 60); do test -f "$DIR/steno-app.exe" || break; sleep 2; done
           test ! -f "$DIR/steno-app.exe" || { echo "::error::the silent uninstall left the app in place"; exit 1; }
+          echo "$PLANTED" | sha256sum --check --strict \
+            || { echo "::error::the silent uninstall touched the data folder ($DATA)"; exit 1; }
           echo "file=$FILE" >> "$GITHUB_OUTPUT"
           echo "sha256=$(sha256sum "$FILE" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - name: Hand the package over to the next job

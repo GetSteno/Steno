@@ -78,7 +78,8 @@ public API, every 6 hours) and offer to install it:
 ## Windows package (off for now)
 
 The workflow can also build `Steno-X.Y.Z-windows-x64-setup.exe`, a per-user NSIS installer
-(`app/src-tauri/tauri.windows.conf.json`; issue #971). Its `windows` job is **off**: it runs only
+(`app/src-tauri/tauri.windows.conf.json`; issue #971) that installs into
+`%LOCALAPPDATA%\Programs\Steno`, outside Sténo's data folder (`app/src-tauri/windows/installer-hooks.nsh`). Its `windows` job is **off**: it runs only
 when the repository variable `WINDOWS_RELEASE` is `true`. Releases go on without it meanwhile,
 exactly as described above. The installer carries **no Authenticode signature**
 (`docs/decisions.md`, D-005): like the other packages, it is attested and listed in the signed

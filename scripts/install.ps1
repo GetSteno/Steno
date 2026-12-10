@@ -243,11 +243,12 @@ function Install-Steno([string]$Wanted) {
         Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
     }
 
-    # Where it went: the installer records it (per user).
+    # Where it went: the installer records it, quoted (per user). By default
+    # %LOCALAPPDATA%\Programs\Steno, never the data folder (app/src-tauri/windows/installer-hooks.nsh).
     $dir = $null
     $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Steno'
-    if (Test-Path -LiteralPath $key) { $dir = (Get-Item -LiteralPath $key).GetValue('') }
-    if (-not $dir) { $dir = Join-Path $env:LOCALAPPDATA 'Steno' }
+    if (Test-Path -LiteralPath $key) { $dir = [string](Get-Item -LiteralPath $key).GetValue('InstallLocation') }
+    if ($dir) { $dir = $dir.Trim('"') } else { $dir = Join-Path $env:LOCALAPPDATA 'Programs\Steno' }
     # As install.sh: the speech models now, not at the first meeting. A failure is not fatal.
     $audio = Join-Path $dir 'steno-audio.exe'
     if (Test-Path -LiteralPath $audio -PathType Leaf) {
