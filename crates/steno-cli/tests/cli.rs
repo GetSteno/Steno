@@ -61,7 +61,7 @@ fn meeting_id(h: &Path) -> String {
 }
 
 #[test]
-#[cfg_attr(windows, ignore = "the fake agent CLIs are sh scripts: Windows runs them once #967 lands")]
+#[cfg_attr(windows, ignore = "the fake CLIs of fixtures/fake-bin are Python scripts Windows cannot start (#967)")]
 fn simulate_puis_liste() {
     let h = &home();
     let out = steno(h).args(["meetings", "--query", "Brindille"]).output().unwrap();
@@ -70,7 +70,7 @@ fn simulate_puis_liste() {
 }
 
 #[test]
-#[cfg_attr(windows, ignore = "the fake agent CLIs are sh scripts: Windows runs them once #967 lands")]
+#[cfg_attr(windows, ignore = "the fake CLIs of fixtures/fake-bin are Python scripts Windows cannot start (#967)")]
 fn serveur_mcp_lecture_seule() {
     let h = &home();
     let id = meeting_id(h);
@@ -127,7 +127,7 @@ fn serveur_mcp_lecture_seule() {
 }
 
 #[test]
-#[cfg_attr(windows, ignore = "the fake agent CLIs are sh scripts: Windows runs them once #967 lands")]
+#[cfg_attr(windows, ignore = "the fake CLIs of fixtures/fake-bin are Python scripts Windows cannot start (#967)")]
 fn export_markdown_sans_apartes() {
     let h = &home();
     let dir = h.join("export");
@@ -144,7 +144,7 @@ fn export_markdown_sans_apartes() {
 /// A meeting shared as a `.steno` file and imported on another install (another `STENO_HOME`): its
 /// summary and public transcript arrive, its asides never; importing it again changes nothing.
 #[test]
-#[cfg_attr(windows, ignore = "the fake agent CLIs are sh scripts: Windows runs them once #967 lands")]
+#[cfg_attr(windows, ignore = "the fake CLIs of fixtures/fake-bin are Python scripts Windows cannot start (#967)")]
 fn steno_file_to_another_install() {
     let h = &home();
     let id = meeting_id(h);
@@ -188,7 +188,7 @@ fn steno_file_to_another_install() {
 /// on another install: refused without the password file, with a missing one or with another
 /// password, imported with the right one.
 #[test]
-#[cfg_attr(windows, ignore = "the fake agent CLIs are sh scripts: Windows runs them once #967 lands")]
+#[cfg_attr(windows, ignore = "the fake CLIs of fixtures/fake-bin are Python scripts Windows cannot start (#967)")]
 fn protected_steno_file_to_another_install() {
     let h = &home();
     let id = meeting_id(h);
@@ -260,7 +260,7 @@ fn protected_steno_file_to_another_install() {
 /// its template and its meetings arrive, its confidential meeting never (named to the sender);
 /// imported again, its meetings go to the project it made, without being duplicated.
 #[test]
-#[cfg_attr(windows, ignore = "the fake agent CLIs are sh scripts: Windows runs them once #967 lands")]
+#[cfg_attr(windows, ignore = "the fake CLIs of fixtures/fake-bin are Python scripts Windows cannot start (#967)")]
 fn project_steno_file_to_another_install() {
     let h = &home();
     let id = meeting_id(h);
@@ -355,7 +355,7 @@ fn project_steno_file_to_another_install() {
 /// sentences it does not have join its transcript (the one on both sides once), a new summary is
 /// queued, and the same file is then that meeting; merged again, it adds nothing.
 #[test]
-#[cfg_attr(windows, ignore = "the fake agent CLIs are sh scripts: Windows runs them once #967 lands")]
+#[cfg_attr(windows, ignore = "the fake CLIs of fixtures/fake-bin are Python scripts Windows cannot start (#967)")]
 fn steno_file_merged_into_a_meeting_of_another_install() {
     let h = &home();
     let id = meeting_id(h);
@@ -477,7 +477,7 @@ fn only_file(dir: &Path, prefix: &str, suffix: &str) -> PathBuf {
 /// meeting is left out and named, what is already there is not imported twice, a password protects
 /// each file, a damaged file is named and the others are imported.
 #[test]
-#[cfg_attr(windows, ignore = "the fake agent CLIs are sh scripts: Windows runs them once #967 lands")]
+#[cfg_attr(windows, ignore = "the fake CLIs of fixtures/fake-bin are Python scripts Windows cannot start (#967)")]
 fn selection_archive_to_another_install() {
     let h = &home();
     let id = meeting_id(h);
@@ -818,7 +818,7 @@ fn newer_database_is_explained_in_the_user_language() {
 }
 
 #[test]
-#[cfg_attr(windows, ignore = "the fake agent CLIs are sh scripts: Windows runs them once #967 lands")]
+#[cfg_attr(windows, ignore = "the fake CLIs of fixtures/fake-bin are Python scripts Windows cannot start (#967)")]
 fn export_transcript_formats_without_asides() {
     let h = &home();
     let id = meeting_id(h);
@@ -1082,7 +1082,7 @@ fn ask_timeout_without_the_app_cancels_the_request() {
 }
 
 #[test]
-#[cfg_attr(windows, ignore = "the fake agent CLIs are sh scripts: Windows runs them once #967 lands")]
+#[cfg_attr(windows, ignore = "the fake CLIs of fixtures/fake-bin are Python scripts Windows cannot start (#967)")]
 fn ask_historique_sans_ia_puis_avec() {
     let h = &home();
     let out = steno(h).args(["ask", "--no-ai", "verrou de créneau"]).output().unwrap();
@@ -1096,7 +1096,7 @@ fn ask_historique_sans_ia_puis_avec() {
 /// `--no-ai` never reaches the agent, and `--meeting` is never dropped silently: both
 /// combinations that cannot be honoured are usage errors (code 2) before anything runs.
 #[test]
-#[cfg_attr(windows, ignore = "the fake agent CLIs are sh scripts: Windows runs them once #967 lands")]
+#[cfg_attr(windows, ignore = "the fake CLIs of fixtures/fake-bin are Python scripts Windows cannot start (#967)")]
 fn ask_refuses_options_it_cannot_honour() {
     let h = &home();
     let log = h.join("fake-claude-ask-options.log");
@@ -1115,7 +1115,7 @@ fn ask_refuses_options_it_cannot_honour() {
 }
 
 #[test]
-#[cfg_attr(windows, ignore = "the fake agent CLIs are sh scripts: Windows runs them once #967 lands")]
+#[cfg_attr(windows, ignore = "the fake CLIs of fixtures/fake-bin are Python scripts Windows cannot start (#967)")]
 fn crochet_de_politique() {
     let h = &home();
     let dir = h.join("pol");
@@ -1181,7 +1181,7 @@ fn toml_policy() -> serde_json::Value {
 }
 
 #[test]
-#[cfg_attr(windows, ignore = "the fake agent CLIs are sh scripts: Windows runs them once #967 lands")]
+#[cfg_attr(windows, ignore = "the fake CLIs of fixtures/fake-bin are Python scripts Windows cannot start (#967)")]
 fn reglages_d_equipe_sans_donnees_perso() {
     let h = &home();
     let out = steno(h).args(["settings", "export"]).output().unwrap();
@@ -1473,7 +1473,7 @@ fn init_asks_again_for_an_unknown_agent_and_expands_the_home_folder() {
 
 /// A correlation mode is read whatever its case, and an unknown one is refused and asked again.
 #[test]
-#[cfg_attr(windows, ignore = "the fake agent CLIs are sh scripts: Windows runs them once #967 lands")]
+#[cfg_attr(windows, ignore = "the fake CLIs of fixtures/fake-bin are Python scripts Windows cannot start (#967)")]
 fn init_asks_again_for_an_unknown_correlation_mode() {
     let base = std::env::temp_dir().join(format!("steno-cli-init-mode-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&base);
