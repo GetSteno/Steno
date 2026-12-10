@@ -524,7 +524,7 @@ pub mod tests {
         let path = std::env::var_os("PATH").unwrap_or_default();
         std::env::split_paths(&path)
             .chain(["/usr/bin", "/usr/local/bin", "/opt/homebrew/bin"].map(std::path::PathBuf::from))
-            .map(|dir| dir.join("ffmpeg"))
+            .map(|dir| dir.join(format!("ffmpeg{}", std::env::consts::EXE_SUFFIX)))
             .find(|p| p.is_file())
             .map(|p| p.to_string_lossy().into_owned())
     }
