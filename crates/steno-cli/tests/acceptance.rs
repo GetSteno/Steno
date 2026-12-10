@@ -652,7 +652,7 @@ async fn asides_isolated_from_the_meeting() {
     let mut rx = c.subscribe();
     let r2 = c.ask("où est le salaire de Marie ?", Some(&m.id), "hotkey").unwrap();
     assert_eq!(wait_request(&c, &r2.id).await.status, "done");
-    let last = last_call("fake-claude.log", &format!("/runs/{}/", m.id));
+    let last = last_call("fake-claude.log", &run_dir_needle(&m.id));
     assert!(last.contains("--no-session-persistence"), "aside without the meeting's session: {last}");
     assert!(!last.contains("--resume"), "{last}");
     assert_eq!(c.db().get_meeting(&m.id).unwrap().unwrap().agent_session_id, session, "meeting session untouched");
@@ -722,7 +722,7 @@ async fn cancel_and_recap_of_an_aside_without_leak() {
     let r = c.ask("récapitule", Some(&m.id), "hotkey").unwrap();
     assert_eq!(r.intent, "recap");
     assert_eq!(wait_request(&c, &r.id).await.status, "done");
-    let last = last_call("fake-claude.log", &format!("/runs/{}/", m.id));
+    let last = last_call("fake-claude.log", &run_dir_needle(&m.id));
     assert!(last.contains("--no-session-persistence"), "{last}");
     assert!(c.db().get_meeting(&m.id).unwrap().unwrap().agent_session_id.is_none(), "no session saved for the meeting");
     c.shutdown();
@@ -1008,10 +1008,10 @@ fn liste_des_apps_surveillees() {
     let mut audio = steno_core::settings::AudioSettings::default();
     let ids: Vec<String> = steno_core::live::watch_list(&audio).into_iter().map(|a| a.id).collect();
     // FaceTime n'existe que sur macOS.
-    let expected: &[&str] = if cfg!(target_os = "linux") {
-        &["teams", "slack", "zoom", "webex", "discord"]
-    } else {
+    let expected: &[&str] = if cfg!(target_os = "macos") {
         &["teams", "slack", "zoom", "webex", "discord", "facetime"]
+    } else {
+        &["teams", "slack", "zoom", "webex", "discord"]
     };
     assert_eq!(ids, expected, "navigateur désactivé par défaut");
     audio.call_apps.iter_mut().for_each(|a| a.enabled = a.id == "browser");
@@ -1079,6 +1079,12 @@ fn assert_prompt_in_file(joined: &str, needle: &str) {
     assert!(prompt.contains(needle) && !args.contains(needle), "{joined}");
     let path = args.split("dans le fichier ").nth(1).and_then(|r| r.split(" : ").next()).unwrap();
     assert!(!std::path::Path::new(path).exists(), "{path} is removed after the run");
+}
+
+/// `/runs/<meeting>/` with this system's separator: part of the paths a run passes to the agent.
+fn run_dir_needle(meeting: &str) -> String {
+    let sep = std::path::MAIN_SEPARATOR;
+    format!("{sep}runs{sep}{meeting}{sep}")
 }
 
 /// Last argument list (joined) logged in `file` by a fake agent CLI that contains `needle`.
