@@ -387,15 +387,15 @@ jobs:
   # workflow (the `changes` job), and on demand.
   # Covered: the UI (types, unit tests, production build) and the crates that build, pass clippy
   # and pass their tests on Windows: the protocol, the local AI helper, the core, the CLI, the
-  # shared audio crate (with and without its `speech` feature) and the app (clippy and build
-  # only, with the `.exe` sidecar placeholders that `bundle.externalBin` needs). Tests that drive
-  # a shell script (fake sidecars, release scripts) or check Unix behaviour (file modes,
-  # signals) are `cfg(unix)`. Not covered yet, each to be added here by the issue that makes it
-  # pass:
+  # shared audio crate (with and without its `speech` feature) and the app (built with the `.exe`
+  # sidecar placeholders that `bundle.externalBin` needs). Tests that drive a shell script (fake
+  # sidecars, release scripts) or check Unix behaviour (file modes, signals) are `cfg(unix)`.
+  # Not covered yet, each to be added here by the issue that makes it pass:
   # - the tests that run the fake agent CLIs (fixtures/fake-bin, sh scripts: most of the CLI's
   #   acceptance tests) are ignored on Windows, and the custom command's tests
   #   (agents::custom::tests, `sh -c`) skipped below, until #967 makes them run there.
-  # - steno-app's tests, and the app actually started (#968).
+  # - three steno-app tests that fail on Windows, skipped below (#968), and the app actually
+  #   started and used (#968).
   # - steno-audio-linux: the Linux sidecar, never shipped on Windows, where its manifest has
   #   unused dependencies. steno-audio-windows (#961) goes here.
   # The lint job runs cargo-deny for the Windows target too (deny.toml).
@@ -405,6 +405,8 @@ jobs:
     if: needs.changes.outputs.windows == 'true'
     runs-on: windows-latest
     timeout-minutes: 60
+    env:
+      PACKAGES: -p steno-protocol -p steno-llm -p steno-core -p steno-cli -p steno-audio-common -p steno-app
     defaults:
       run:
         shell: bash
@@ -423,9 +425,15 @@ jobs:
       # build's own target folder (target/crt-static, below) is kept with it.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          key: ${{ hashFiles('Cargo.toml', '.cargo/config.toml') }}
+          # `app-`: the job builds more than before (app, shared audio crate), which a cache hit
+          # on the old key would never save.
+          key: app-${{ hashFiles('Cargo.toml', '.cargo/config.toml') }}
+      # As in the linux job: rust-cache keeps target/sherpa-onnx-prebuilt's folders without their
+      # files, which sherpa-onnx-sys's build script would take for an unpacked library.
+      - name: Drop the sherpa-onnx folder the cache emptied
+        run: rm -rf target/sherpa-onnx-prebuilt
       # sherpa-onnx's prebuilt Windows libraries (`speech` feature): a 128 MB archive that its
-      # build script would download at each run (rust-cache drops it). Fetched once per
+      # build script downloads when it runs (first build, lockfile update). Fetched once per
       # sherpa-onnx version and handed to the build script (SHERPA_ONNX_ARCHIVE_DIR).
       - name: sherpa-onnx version
         id: sherpa
@@ -464,24 +472,27 @@ jobs:
       # `.exe` placeholders for `bundle.externalBin`, which tauri-build copies (Makefile).
       - name: Sidecar placeholders
         run: make sidecar-placeholder && ls -l app/src-tauri/binaries
+      # Every cargo command below names the same packages: a different set unifies the
+      # dependencies' features differently and rebuilds them.
       - name: clippy (protocol, local AI helper, core, CLI, shared audio crate, app)
-        run: cargo clippy -p steno-protocol -p steno-llm -p steno-core -p steno-cli -p steno-audio-common -p steno-app --all-targets --locked -- -D warnings
+        run: cargo clippy $PACKAGES --all-targets --locked -- -D warnings
       # As on Linux: updates::tests::real_version_tag_verified needs this published, signed tag.
       - name: Release tag for the update signature test
         run: git fetch --depth=1 --no-tags origin tag v0.2.2
-      - name: Build and test (protocol, local AI helper, shared audio crate, app)
-        run: |
-          cargo build -p steno-protocol -p steno-llm -p steno-audio-common -p steno-app --locked
-          cargo test -p steno-protocol -p steno-llm -p steno-audio-common --locked
-      - name: PROBE test app
-        continue-on-error: true
-        run: cargo test -p steno-app --locked
-      - name: Test (core, CLI)
+      - name: Build and test (protocol, local AI helper, core, CLI, shared audio crate, app)
         env:
           # The tests expect the default language, French, as Linux runners give it (`C.UTF-8`);
           # the Windows runner's locale is en-US, which Sténo now reads.
           LANGUAGE: fr
-        run: cargo test -p steno-core -p steno-cli --locked --no-fail-fast -- --skip agents::custom::tests
+        # Skipped: the custom command's tests (`sh -c`, #967, above) and three steno-app tests
+        # that fail on Windows (#968): `opened` keeps no file passed on the command line, and the
+        # startup error test expects a `/` path separator.
+        run: |
+          cargo build $PACKAGES --locked
+          cargo test $PACKAGES --locked --no-fail-fast -- --skip agents::custom::tests \
+            --skip opened::tests::only_existing_steno_files_are_kept \
+            --skip opened::tests::at_most_a_few_files_wait_without_repeats \
+            --skip tests::startup_error_message_has_cause_and_log
       # sherpa-onnx's prebuilt libraries use the static C runtime: the speech code is built with
       # `+crt-static` and an explicit `--target` (crates/steno-audio-common/src/lib.rs), in its
       # own target folder so that these flags do not rebuild everything above. Doctests are
