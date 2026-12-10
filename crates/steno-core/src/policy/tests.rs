@@ -1048,7 +1048,8 @@ fn wildcard_walk_is_bounded() {
     let reason = p.check_command("find ** ** -delete", d.path()).unwrap_err();
     assert!(reason.contains("option interdite"), "{reason}");
     let reason = p.check_command("cat * /etc/passwd", d.path()).unwrap_err();
-    assert!(reason.contains("hors des dépôts"), "{reason}");
+    // Windows refuses `/etc` sooner: a Git Bash folder, not a drive.
+    assert!(reason.contains("hors des dépôts") || (cfg!(windows) && reason.contains("Git Bash")), "{reason}");
     std::fs::remove_file(d.path().join("-x")).unwrap();
 
     // A word too long to be a path is refused as such, however it is built: no walk, no crash.

@@ -15,7 +15,7 @@ fn root() -> PathBuf {
 const TOKEN: &str = "cli-tests-0123456789abcdef0123456789";
 
 /// A `PATH` without any agent CLI. The home folder is set with both `HOME` (Unix) and
-/// `USERPROFILE` (Windows).
+/// `USERPROFILE` (Windows; `dirs::home_dir` still reads the profile folder from the system there).
 const NO_AGENT_PATH: &str = if cfg!(windows) { r"C:\Windows\System32" } else { "/usr/bin:/bin" };
 
 fn steno(home: &Path) -> Command {
@@ -1588,6 +1588,7 @@ fn daemon_stops_cleanly_on_stop_signals() {
 /// `steno skill uninstall` removes the skill that `steno skill install` copied, even when the
 /// agent that reads its folder is gone, and says so.
 #[test]
+#[cfg_attr(windows, ignore = "the skill folders are read from the user's profile, which a test cannot redirect on Windows")]
 fn skill_uninstall_removes_the_skill() {
     let base = std::env::temp_dir().join(format!("steno-cli-skill-uninstall-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&base);
@@ -1680,6 +1681,7 @@ fn init_and_errors_follow_the_interface_language() {
 /// With `profile.language = "en"`, `steno jobs` (its list and the `--run` summary) and `steno skill
 /// status` speak English; with `"fr"`, French (#352).
 #[test]
+#[cfg_attr(windows, ignore = "the skill folders are read from the user's profile, which a test cannot redirect on Windows")]
 fn jobs_and_skill_follow_the_interface_language() {
     let base = fresh_home("lang-jobs-skill");
     let (h, home) = (base.join("data"), base.join("home"));
