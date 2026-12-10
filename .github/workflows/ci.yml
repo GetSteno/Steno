@@ -395,9 +395,6 @@ jobs:
   # - the tests that run the fake agent CLIs (fixtures/fake-bin, sh scripts: most of the CLI's
   #   acceptance tests) are ignored on Windows, and the custom command's tests
   #   (agents::custom::tests, `sh -c`) skipped below, until #967 makes them run there.
-  # - the core's own unit-test target under clippy: helpers of the kept-audio tests are unused
-  #   on Windows until the kept audio is encoded there (#968). Its integration tests are linted,
-  #   and the unit tests run, with warnings allowed for that step only.
   # - steno-app's tests, and the app actually started (#968).
   # - steno-audio-linux: the Linux sidecar, never shipped on Windows, where its manifest has
   #   unused dependencies. steno-audio-windows (#961) goes here.
@@ -467,43 +464,32 @@ jobs:
       # `.exe` placeholders for `bundle.externalBin`, which tauri-build copies (Makefile).
       - name: Sidecar placeholders
         run: make sidecar-placeholder && ls -l app/src-tauri/binaries
-      - name: clippy (protocol, local AI helper, core, CLI)
-        run: |
-          cargo clippy -p steno-protocol -p steno-llm -p steno-cli --all-targets --locked -- -D warnings
-          cargo clippy -p steno-core --lib --bins --test '*' --locked -- -D warnings
-      - name: PROBE clippy core all targets
-        continue-on-error: true
-        run: cargo clippy -p steno-core --all-targets --locked -- -D warnings
-      - name: PROBE clippy audio-common and app
-        continue-on-error: true
-        run: cargo clippy -p steno-audio-common -p steno-app --all-targets --locked -- -D warnings
+      - name: clippy (protocol, local AI helper, core, CLI, shared audio crate, app)
+        run: cargo clippy -p steno-protocol -p steno-llm -p steno-core -p steno-cli -p steno-audio-common -p steno-app --all-targets --locked -- -D warnings
       # As on Linux: updates::tests::real_version_tag_verified needs this published, signed tag.
       - name: Release tag for the update signature test
         run: git fetch --depth=1 --no-tags origin tag v0.2.2
-      - name: Build and test (protocol, local AI helper)
+      - name: Build and test (protocol, local AI helper, shared audio crate, app)
         run: |
-          cargo build -p steno-protocol -p steno-llm --locked
-          cargo test -p steno-protocol -p steno-llm --locked
-      - name: PROBE build app
+          cargo build -p steno-protocol -p steno-llm -p steno-audio-common -p steno-app --locked
+          cargo test -p steno-protocol -p steno-llm -p steno-audio-common --locked
+      - name: PROBE test app
         continue-on-error: true
-        run: cargo build -p steno-app --locked
-      - name: PROBE test audio-common
-        continue-on-error: true
-        run: cargo test -p steno-audio-common --locked
+        run: cargo test -p steno-app --locked
       - name: Test (core, CLI)
         env:
-          CARGO_BUILD_WARNINGS: warn # the core's unit-test target, see above (#968)
           # The tests expect the default language, French, as Linux runners give it (`C.UTF-8`);
           # the Windows runner's locale is en-US, which Sténo now reads.
           LANGUAGE: fr
         run: cargo test -p steno-core -p steno-cli --locked --no-fail-fast -- --skip agents::custom::tests
       # sherpa-onnx's prebuilt libraries use the static C runtime: the speech code is built with
       # `+crt-static` and an explicit `--target` (crates/steno-audio-common/src/lib.rs), in its
-      # own target folder so that these flags do not rebuild everything above.
-      - name: PROBE shared audio crate with speech models (clippy, test)
-        continue-on-error: true
+      # own target folder so that these flags do not rebuild everything above. Doctests are
+      # built by rustdoc, which reads RUSTDOCFLAGS instead.
+      - name: Shared audio crate with speech models (clippy, test)
         env:
           RUSTFLAGS: -C target-feature=+crt-static
+          RUSTDOCFLAGS: -C target-feature=+crt-static
         run: |
           cargo clippy -p steno-audio-common --features speech --all-targets --target x86_64-pc-windows-msvc --target-dir target/crt-static --locked -- -D warnings
           cargo test -p steno-audio-common --features speech --target x86_64-pc-windows-msvc --target-dir target/crt-static --locked
