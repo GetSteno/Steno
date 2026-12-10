@@ -1017,7 +1017,9 @@ fn liste_des_apps_surveillees() {
     audio.call_apps.iter_mut().for_each(|a| a.enabled = a.id == "browser");
     let w = steno_core::live::watch_list(&audio);
     assert_eq!(w.len(), 1);
-    assert!(w[0].bundles.iter().any(|b| b == "com.google.Chrome"));
+    // Windows: executable names (`chrome.exe`); elsewhere the macOS bundle id is among them.
+    let chrome = if cfg!(windows) { "chrome.exe" } else { "com.google.Chrome" };
+    assert!(w[0].bundles.iter().any(|b| b == chrome), "{:?}", w[0].bundles);
     if cfg!(target_os = "linux") {
         // Linux : nom de l'exécutable (préfixe, sans casse) et identifiants Flatpak.
         assert!(w[0].bundles.iter().any(|b| b == "firefox"));
