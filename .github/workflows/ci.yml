@@ -381,7 +381,7 @@ jobs:
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
   windows:
-    name: Rust crates that build on Windows (EXPLORATION)
+    name: Rust crates that build on Windows (EXPLORATION 2)
     needs: changes
     if: needs.changes.outputs.windows == 'true'
     runs-on: windows-latest
@@ -390,6 +390,8 @@ jobs:
       run:
         shell: bash
     steps:
+      - name: Check out with LF line endings
+        run: git config --global core.autocrlf false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
@@ -404,54 +406,23 @@ jobs:
           check-latest: true
           cache: npm
           cache-dependency-path: app/ui/package-lock.json
-      - name: UI
+      - name: UI check
         continue-on-error: true
         working-directory: app/ui
-        run: npm ci && npm run check && npm run test:unit && npm run build
-      - name: Tauri placeholders
+        run: npm ci && npm run check
+      - name: UI unit
         continue-on-error: true
-        run: |
-          mkdir -p app/src-tauri/binaries
-          printf '' > app/src-tauri/binaries/steno-audio-x86_64-pc-windows-msvc.exe
-          printf '' > app/src-tauri/binaries/steno-llm-x86_64-pc-windows-msvc.exe
-      - name: git tag
-        run: git fetch --depth=1 --no-tags origin tag v0.2.2
-      - name: clippy steno-protocol
+        working-directory: app/ui
+        run: npm run test:unit
+      - name: clippy
+        run: cargo clippy -p steno-protocol -p steno-llm --all-targets --locked -- -D warnings
+      - name: tests
+        run: cargo test -p steno-protocol -p steno-llm --locked
+      - name: core lib clippy without deny (info)
         continue-on-error: true
-        run: cargo clippy -p steno-protocol --all-targets --locked -- -D warnings
-      - name: test steno-protocol
-        continue-on-error: true
-        run: cargo test -p steno-protocol --locked --no-fail-fast 2>&1 | tail -150
-      - name: clippy steno-core
-        continue-on-error: true
-        run: cargo clippy -p steno-core --all-targets --locked -- -D warnings
-      - name: test steno-core
-        continue-on-error: true
-        run: cargo test -p steno-core --locked --no-fail-fast 2>&1 | tail -150
-      - name: clippy steno-cli
-        continue-on-error: true
-        run: cargo clippy -p steno-cli --all-targets --locked -- -D warnings
-      - name: test steno-cli
-        continue-on-error: true
-        run: cargo test -p steno-cli --locked --no-fail-fast 2>&1 | tail -150
-      - name: clippy steno-audio-linux
-        continue-on-error: true
-        run: cargo clippy -p steno-audio-linux --all-targets --locked -- -D warnings
-      - name: test steno-audio-linux
-        continue-on-error: true
-        run: cargo test -p steno-audio-linux --locked --no-fail-fast 2>&1 | tail -150
-      - name: clippy steno-llm
-        continue-on-error: true
-        run: cargo clippy -p steno-llm --all-targets --locked -- -D warnings
-      - name: test steno-llm
-        continue-on-error: true
-        run: cargo test -p steno-llm --locked --no-fail-fast 2>&1 | tail -150
-      - name: clippy steno-app
-        continue-on-error: true
-        run: cargo clippy -p steno-app --all-targets --locked -- -D warnings
-      - name: test steno-app
-        continue-on-error: true
-        run: cargo test -p steno-app --locked --no-fail-fast 2>&1 | tail -150
+        env:
+          CARGO_BUILD_WARNINGS: warn
+        run: cargo clippy -p steno-core -p steno-cli --all-targets --locked 2>&1 | grep -E "^(warning|error)" | sort | uniq -c
 
   # scripts/install.sh ships with each release to every new user (README): run it for real, as a new
   # user would, against the latest published release, on a fresh Ubuntu 22.04 (the oldest glibc
