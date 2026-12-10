@@ -602,10 +602,20 @@ jobs:
           "./${SETUP[0]}" /S
           test -f "$DIR/steno-app.exe" && test "$(find "$DATA" -type f)" = "$DATA/models/keep-me.txt" \
             || { echo "::error::a second install did not go to $DIR only"; exit 1; }
+          # Nothing of Sténo may still run here (`--version` above must exit): a running program
+          # keeps its file locked and the uninstaller would leave it.
+          for _ in $(seq 15); do tasklist //FO CSV | grep -qi '"steno' || break; sleep 2; done
+          if tasklist //FO CSV | grep -i '"steno'; then
+            echo "::error::a Sténo process is still running before the uninstall"; exit 1
+          fi
           # The uninstaller copies itself elsewhere and returns at once: wait for it.
           "$DIR/uninstall.exe" /S
           for _ in $(seq 60); do test -f "$DIR/steno-app.exe" || break; sleep 2; done
-          test ! -f "$DIR/steno-app.exe" || { echo "::error::the silent uninstall left the app in place"; exit 1; }
+          if test -f "$DIR/steno-app.exe"; then
+            echo "Left in $DIR:"; ls -la "$DIR"
+            echo "Processes:"; tasklist //FO CSV | grep -iE '"(steno|un_|uninstall|au_)' || true
+            echo "::error::the silent uninstall left the app in place"; exit 1
+          fi
           echo "After the uninstall:"; ls -la "$DIR" 2>/dev/null || echo "$DIR removed"; find "$DATA"
           echo "$PLANTED" | sha256sum --check --strict \
             || { echo "::error::the silent uninstall touched the data folder ($DATA)"; exit 1; }
