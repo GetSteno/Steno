@@ -966,7 +966,13 @@ mod tests {
     async fn system_checks_run_off_the_async_runtime() {
         let core = Core::new(crate::db::Db::open_in_memory().unwrap(), Default::default()).unwrap();
         let items = run(&core, false).await;
-        let system = if cfg!(target_os = "macos") { "macOS" } else { "Système" };
+        let system = if cfg!(target_os = "macos") {
+            "macOS"
+        } else if cfg!(windows) {
+            "Windows"
+        } else {
+            "Système"
+        };
         assert!(items.iter().any(|i| i.name == system), "{items:?}");
         core.shutdown();
     }

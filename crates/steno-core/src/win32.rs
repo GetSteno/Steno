@@ -275,6 +275,10 @@ mod tests {
         assert!(me.starts_with("S-1-5-"), "{me}");
         let (flags, list) = entries(&dacl_sddl(&dir).unwrap());
         assert!(flags.contains('P'), "protected: {flags}");
+        // Windows writes a well-known account by its alias (`LA` for the built-in Administrator,
+        // which runs CI), any other by its SID.
+        let me = list.first().and_then(|e| e.rsplit(';').next()).unwrap_or_default().trim_end_matches(')').to_string();
+        assert!(me == current_user_sid().unwrap() || (me.len() == 2 && me.chars().all(|c| c.is_ascii_uppercase())), "{list:?}");
         assert_eq!(list, [format!("(A;OICI;FA;;;{me})"), "(A;OICI;FA;;;SY)".into(), "(A;OICI;FA;;;BA)".into()]);
         // Files written there inherit it: the same three entries only, marked inherited (`ID`).
         let file = dir.join("steno.db");
@@ -284,7 +288,7 @@ mod tests {
         // A folder whose list the user protected on purpose is left as it is.
         let own = d.path().join("own");
         std::fs::create_dir(&own).unwrap();
-        set_dacl(&wide(own.as_os_str()), &format!("D:P(A;OICI;FA;;;{me})")).unwrap();
+        set_dacl(&wide(own.as_os_str()), &format!("D:P(A;OICI;FA;;;{})", current_user_sid().unwrap())).unwrap();
         crate::paths::create_private_dir(&own).unwrap();
         assert_eq!(entries(&dacl_sddl(&own).unwrap()).1, [format!("(A;OICI;FA;;;{me})")]);
     }
