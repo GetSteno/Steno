@@ -421,8 +421,9 @@ jobs:
           toolchain: "1.100.1" # exact version, bumped on purpose: CONTRIBUTING.md
           components: clippy
       # Keeps the compiled dependencies and llama.cpp (built by steno-llm's build script with
-      # the runner's CMake, MSVC and LLVM): about 10 minutes from a cold cache. The speech
-      # build's own target folder (target/crt-static, below) is kept with it.
+      # the runner's CMake, MSVC and LLVM). The speech build's own target folder
+      # (target/crt-static, below) is kept with it. The job takes about 24 minutes from a cold
+      # cache, 10 from a warm one.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           # `app-`: the job builds more than before (app, shared audio crate), which a cache hit
