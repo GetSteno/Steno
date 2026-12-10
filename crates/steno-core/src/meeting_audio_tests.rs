@@ -318,6 +318,21 @@ fn absent_from_every_export() {
             assert!(!text.contains("audio") && !text.contains(".wav"), "{format}: {text}");
         }
     }
+    // The automatic export, plain and note-vault (#949): text files only, no audio linked or attached.
+    for vault in [false, true] {
+        let out = tempfile::tempdir().unwrap();
+        let style = crate::export::AutoExportStyle { vault, wikilinks: true, me: None };
+        crate::export::auto_export_as(core.db(), "m-export", out.path(), "fr", &style).unwrap().unwrap();
+        for entry in std::fs::read_dir(out.path()).unwrap() {
+            let path = entry.unwrap().path();
+            assert_eq!(path.extension().and_then(|e| e.to_str()), Some("md"), "{path:?}");
+            let text = std::fs::read_to_string(&path).unwrap();
+            assert!(
+                !text.contains("audio") && !text.contains(".m4a") && !text.contains(".ogg") && !text.contains("![["),
+                "vault {vault}: {text}"
+            );
+        }
+    }
     let detail = serde_json::to_string(&core.meeting_detail("m-export").unwrap().unwrap()).unwrap();
     assert!(!detail.contains("duration_s") && !detail.contains("m-export.wav"), "the meeting's data names no audio");
     assert!(!kept.is_empty());
@@ -403,4 +418,30 @@ fn a_resume_after_the_recording_was_deleted_keeps_the_first_part() {
     let audio = core.meeting_audio("m-resumed-late").unwrap();
     assert_eq!((audio.bytes, audio.duration_s), (before.bytes, before.duration_s));
     assert_eq!(audio.no_audio, ids_of(&core, "m-resumed-late", &["Le dragon a fini sa sieste"]));
+}
+
+/// An imported recording (#952) has no kept audio: its file stays where the user keeps it, and the
+/// import leaves no recording to keep. Keeping it is refused, and nothing is offered on its page.
+#[test]
+fn an_imported_recording_keeps_no_audio() {
+    let core = core();
+    let mut s = core.settings();
+    s.privacy.keep_meeting_audio = true;
+    core.save_settings(s).unwrap();
+    let id = core
+        .db()
+        .insert_imported_recording(&crate::db::ImportedRecording {
+            title: "Atelier des lutins".into(),
+            started_at: "2026-10-05T14:00:00+02:00[Europe/Paris]".parse().unwrap(),
+            duration: 12.5,
+            project_id: None,
+            confidential: false,
+            correlation: crate::model::CorrelationMode::Auto,
+            context: String::new(),
+            sentences: vec![(1.0, 4.0, "Eux-1".into(), "Le hibou compte les étoiles filantes".into())],
+        })
+        .unwrap();
+    assert_eq!(core.meeting_audio(&id).unwrap(), MeetingAudio::off(&id), "the default for new meetings is for listened ones");
+    assert!(core.set_keep_audio(&id, true).is_err());
+    assert_eq!(core.meeting_audio(&id).unwrap().state, "off");
 }
