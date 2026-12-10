@@ -250,7 +250,7 @@ jobs:
   windows:
     name: Windows installer (x64)
     needs: release
-    if: ${{ !cancelled() && vars.WINDOWS_RELEASE == 'true' && (needs.release.result == 'success' || github.event_name == 'pull_request') }}
+    if: ${{ !cancelled() && (vars.WINDOWS_RELEASE == 'true' || github.event_name == 'pull_request') && (needs.release.result == 'success' || github.event_name == 'pull_request') }}
     runs-on: windows-2025
     timeout-minutes: 90
     permissions:
