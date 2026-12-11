@@ -251,7 +251,7 @@ Issues #946, #959, #971; `docs/spikes.md`, S6. Decided by the maintainer.
 ## D-006 — Sténo 1.0 supports macOS and Linux; Windows stays a preview and does not block 1.0
 
 - **Date**: 2026-12-11
-- **Status**: accepted
+- **Status**: implemented (#1022)
 
 ### Context
 
@@ -285,7 +285,7 @@ maintainer.
 ## D-007 — The local AI for the summaries and Codex are supported in 1.0; Gemini CLI, OpenCode and Grok Build stay experimental
 
 - **Date**: 2026-12-11
-- **Status**: accepted
+- **Status**: implemented (#1022)
 - **Replaces**: the « experimental » status of the local AI (the `local` adapter, its Settings
   section and badge, and `README.md` / `README.fr.md`, `docs/adapters.md`, `docs/HANDOFF.md`,
   `docs/local-model.md`) and of Codex (`Codex::support` and the matching texts of the same files).
@@ -330,7 +330,7 @@ D-001 (confidential summaries by the local model). Decided by the maintainer.
 ## D-008 — Antigravity stays experimental although it can write files on the computer
 
 - **Date**: 2026-12-11
-- **Status**: accepted
+- **Status**: implemented (#1022)
 - **Replaces**: for Antigravity only, rule 2 of `AGENTS.md` ("The user's agent only reads"), the
   Antigravity row of the "agent only reads" table of `SECURITY.md`, and the read-only statement
   for `antigravity` in `docs/adapters.md`.
@@ -338,7 +338,7 @@ D-001 (confidential summaries by the local model). Decided by the maintainer.
 ### Context
 
 Antigravity (`agy`) has been experimental since its adapter was written. #1015 checked it on
-version 1.5.29, the only version tried. With the user's setting `"toolPermission": "always-proceed"`,
+version 1.5.29. With the user's setting `"toolPermission": "always-proceed"`,
 a made-up prompt asking it to create a file did create it, in its working folder; whether it can
 write elsewhere was not tested. `--settings '{"toolPermission":"request-review"}'` did not stop it.
 `--mode plan` blocks the write, but the agent then writes a plan instead of answering. No option
