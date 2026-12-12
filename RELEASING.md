@@ -107,7 +107,7 @@ To turn it on, in this order:
    `README.md` and `README.fr.md` (what SmartScreen shows and how to go on, Smart App Control may
    refuse it, `install.ps1`), and the preview label in the release notes.
 3. Turn the variable on (repository administrators): Settings → Secrets and variables → Actions →
-   Variables, or `gh variable set WINDOWS_RELEASE --body true -R NakileSolutions/Steno`.
+   Variables, or `gh variable set WINDOWS_RELEASE --body true -R GetSteno/Steno`.
 
 From then on, `attach` and `draft-complete` require the Windows installer and its attestation
 like the other two packages, and `scripts/sign-release.sh` signs it with the rest: when the draft
@@ -147,12 +147,13 @@ and that it was built by this workflow from this tag (the signing script runs th
 ```sh
 gh attestation verify Steno-0.5.0-macos-arm64.tar.gz \
   --bundle Steno-0.5.0-macos-arm64.tar.gz.sigstore.json \
-  --repo NakileSolutions/Steno \
-  --signer-workflow NakileSolutions/Steno/.github/workflows/release.yml \
+  --repo GetSteno/Steno \
+  --signer-workflow GetSteno/Steno/.github/workflows/release.yml \
   --source-ref refs/tags/v0.5.0
 ```
 
-Without `--bundle`, `gh` fetches the attestation from GitHub instead.
+Without `--bundle`, `gh` fetches the attestation from GitHub instead. Versions up to 1.0.1 were
+built in `NakileSolutions/Steno` (D-010): give that repository to `--repo` and `--signer-workflow`.
 
 ## Rules
 
@@ -166,7 +167,7 @@ Without `--bundle`, `gh` fetches the attestation from GitHub instead.
   skipped by its path filter. The files in `.github/rulesets/` are the source of truth for the
   branch and tag rulesets: `scripts/check-rulesets.sh` (read-only) shows how the rulesets
   GitHub enforces differ from them; apply a file with
-  `gh api -X PUT repos/NakileSolutions/Steno/rulesets/<id> --input .github/rulesets/<file>.json`.
+  `gh api -X PUT repos/GetSteno/Steno/rulesets/<id> --input .github/rulesets/<file>.json`.
 - Only the version pull request changes the version number.
 - From 1.0, the version number follows the stable interfaces listed in `docs/contracts.md`
   (Compatibility): a 1.x version only adds to them; a change that breaks one waits for 2.0.

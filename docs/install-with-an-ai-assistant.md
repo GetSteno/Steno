@@ -11,7 +11,7 @@ one step at a time.
 >
 > ```text
 > Help me install Sténo on my computer. Read this guide and follow it step by step:
-> https://raw.githubusercontent.com/NakileSolutions/Steno/main/docs/install-with-an-ai-assistant.md
+> https://raw.githubusercontent.com/GetSteno/Steno/main/docs/install-with-an-ai-assistant.md
 > ```
 
 ## Why there is more to it than installing an app
@@ -181,7 +181,7 @@ Do not go on to step 5 until the agent answers `OK`.
 ## Step 5: install Sténo
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/NakileSolutions/Steno/main/scripts/install.sh -o install.sh && sh install.sh
+curl -fsSL https://raw.githubusercontent.com/GetSteno/Steno/main/scripts/install.sh -o install.sh && sh install.sh
 ```
 
 This downloads the installer from GitHub (the shorter `https://getsteno.app/install` gives the
@@ -234,5 +234,5 @@ summary appear in the meeting's page.
 
 Run `steno doctor` again and read its advice: each line says what is missing and how to fix it.
 If the problem remains, the person can open an issue at
-<https://github.com/NakileSolutions/Steno/issues> with what `steno doctor` prints. Issues are public:
+<https://github.com/GetSteno/Steno/issues> with what `steno doctor` prints. Issues are public:
 have them remove anything personal (names, folder paths) before posting.

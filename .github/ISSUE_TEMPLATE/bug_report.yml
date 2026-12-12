@@ -9,7 +9,7 @@ body:
         meeting content, company, customer or colleague names, personal paths, keys or tokens,
         in the text, logs or screenshots.
 
-        A security problem? Do not open an issue: see [SECURITY.md](https://github.com/NakileSolutions/Steno/blob/main/SECURITY.md).
+        A security problem? Do not open an issue: see [SECURITY.md](https://github.com/GetSteno/Steno/blob/main/SECURITY.md).
   - type: textarea
     id: what
     attributes:
