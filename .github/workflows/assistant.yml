@@ -1,0 +1,129 @@
+name: Repository assistant
+
+# One comment written by Claude (.github/assistant/):
+#   - on a new issue or pull request from an outside contributor: a first response (what is
+#     missing from a bug report, likely duplicates, a first review of the diff);
+#   - on a comment from a maintainer that starts with `/assistant <request>`.
+# Maintainers' and bots' own issues and pull requests get nothing.
+#
+# Security, since anyone can open an issue or a pull request:
+#   - The model gets no tools. It reads the text the script gives it and writes one comment;
+#     code decides what it reads and where the comment goes, and checks the comment before
+#     posting it (assistant.py `sanitize`: no mentions, images or hidden HTML, links only to
+#     this repository).
+#   - Two jobs. `draft` holds the API key and a read-only token; `post` holds the token that
+#     may comment, and runs only the standard library: no third-party code ever sees it.
+#   - `pull_request_target` runs this file from main with access to secrets. The pull request's
+#     code is never checked out nor run: its diff is read as text through the API. Untrusted
+#     text never reaches a `run:` line through `${{ }}`: the script reads the event file.
+#   - The API key lives in the `assistant` environment, open to the main branch only, and
+#     belongs to a Claude Console workspace with a monthly spend limit.
+#   - Off unless the repository variable ASSISTANT_ENABLED is `true` (the kill switch).
+#     ASSISTANT_MODEL changes the model (default in assistant.py).
+on:
+  issues:
+    types: [opened]
+  pull_request_target:
+    types: [opened]
+  issue_comment:
+    types: [created]
+  workflow_dispatch:
+    inputs:
+      number:
+        description: Issue or pull request number (a first response, as if it had just been opened)
+        required: true
+        type: string
+      post:
+        description: Post the comment (otherwise it only appears in the run summary)
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: assistant-${{ github.event.issue.number || github.event.pull_request.number || inputs.number }}
+  cancel-in-progress: false
+
+jobs:
+  draft:
+    name: Draft the comment
+    if: >-
+      vars.ASSISTANT_ENABLED == 'true' && (
+        github.event_name == 'workflow_dispatch' ||
+        (github.event_name == 'issues' && github.event.issue.user.type == 'User' &&
+          !contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.issue.author_association)) ||
+        (github.event_name == 'pull_request_target' && github.event.pull_request.user.type == 'User' &&
+          !contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.pull_request.author_association)) ||
+        (github.event_name == 'issue_comment' && github.event.comment.user.type == 'User' &&
+          contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association) &&
+          startsWith(github.event.comment.body, '/assistant'))
+      )
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: assistant
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    outputs:
+      comment: ${{ steps.draft.outputs.comment }}
+      task: ${{ steps.draft.outputs.task }}
+    steps:
+      # main's script and guidelines only, never the pull request's head.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: |
+            .github/assistant
+            CONTRIBUTING.md
+          sparse-checkout-cone-mode: false
+      - name: Read the issue or pull request
+        id: context
+        run: python3 .github/assistant/assistant.py context --out "$RUNNER_TEMP/context.json"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DISPATCH_NUMBER: ${{ inputs.number }}
+      # Hash-pinned wheels only: no source build, no unpinned dependency.
+      - name: Anthropic SDK
+        if: steps.context.outputs.ready == 'true'
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet --require-hashes --only-binary=:all: --no-deps \
+            -r .github/assistant/requirements.txt
+      # The only step with the API key; it gets no GitHub token.
+      - name: Ask Claude
+        id: draft
+        if: steps.context.outputs.ready == 'true'
+        run: |
+          "$RUNNER_TEMP/venv/bin/python" .github/assistant/assistant.py draft \
+            --context "$RUNNER_TEMP/context.json" --out "$RUNNER_TEMP/comment.md"
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          ASSISTANT_MODEL: ${{ vars.ASSISTANT_MODEL }}
+
+  post:
+    name: Post the comment
+    needs: draft
+    if: needs.draft.outputs.comment != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: .github/assistant
+          sparse-checkout-cone-mode: false
+      - name: Check and post
+        run: python3 .github/assistant/assistant.py post
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMENT_B64: ${{ needs.draft.outputs.comment }}
+          ASSISTANT_TASK: ${{ needs.draft.outputs.task }}
+          DISPATCH_NUMBER: ${{ inputs.number }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && !inputs.post }}
