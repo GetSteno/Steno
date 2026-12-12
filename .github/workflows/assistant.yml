@@ -11,13 +11,17 @@ name: Repository assistant
 #     code decides what it reads and where the comment goes, and checks the comment before
 #     posting it (assistant.py `sanitize`: no mentions, images or hidden HTML, links only to
 #     this repository).
-#   - Two jobs. `draft` holds the API key and a read-only token; `post` holds the token that
-#     may comment, and runs only the standard library: no third-party code ever sees it.
+#   - No API key: `draft` proves its identity to Anthropic with a short-lived GitHub OIDC token
+#     (Workload Identity Federation). The federation rule, set in the Claude Console, accepts only
+#     this file's `draft` job, on main, in the `assistant` environment (see the PR that added it).
+#   - Two jobs. `draft` may get that token and holds a read-only GitHub token; `post` holds the
+#     token that may comment, and runs only the standard library: no third-party code sees it.
 #   - `pull_request_target` runs this file from main with access to secrets. The pull request's
 #     code is never checked out nor run: its diff is read as text through the API. Untrusted
 #     text never reaches a `run:` line through `${{ }}`: the script reads the event file.
-#   - The API key lives in the `assistant` environment, open to the main branch only, and
-#     belongs to a Claude Console workspace with a monthly spend limit.
+#   - The `assistant` environment is open to the main branch only; its variables hold the
+#     federation IDs (ANTHROPIC_FEDERATION_RULE_ID, ANTHROPIC_ORGANIZATION_ID, optionally
+#     ANTHROPIC_WORKSPACE_ID), which are not secrets. The workspace has a monthly spend limit.
 #   - Off unless the repository variable ASSISTANT_ENABLED is `true` (the kill switch).
 #     ASSISTANT_MODEL changes the model (default in assistant.py).
 on:
@@ -65,6 +69,7 @@ jobs:
       contents: read
       issues: read
       pull-requests: read
+      id-token: write # the OIDC token exchanged for a short-lived Anthropic token
     outputs:
       comment: ${{ steps.draft.outputs.comment }}
       task: ${{ steps.draft.outputs.task }}
@@ -91,15 +96,28 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/venv"
           "$RUNNER_TEMP/venv/bin/pip" install --quiet --require-hashes --only-binary=:all: --no-deps \
             -r .github/assistant/requirements.txt
-      # The only step with the API key; it gets no GitHub token.
+      # GitHub's identity token for this job (sub: repo:GetSteno/Steno:environment:assistant),
+      # valid about 5 minutes and accepted once by Anthropic.
+      - name: GitHub identity token
+        if: steps.context.outputs.ready == 'true'
+        run: |
+          curl -sS --fail -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=https://api.anthropic.com" \
+            | jq -r .value > "$RUNNER_TEMP/gha-jwt"
+      # The only step that talks to Anthropic; it gets no GitHub token. The SDK exchanges the
+      # identity token itself (ANTHROPIC_FEDERATION_RULE_ID and the variables below).
       - name: Ask Claude
         id: draft
         if: steps.context.outputs.ready == 'true'
         run: |
+          [ -n "$ANTHROPIC_WORKSPACE_ID" ] || unset ANTHROPIC_WORKSPACE_ID # only for a multi-workspace rule
           "$RUNNER_TEMP/venv/bin/python" .github/assistant/assistant.py draft \
             --context "$RUNNER_TEMP/context.json" --out "$RUNNER_TEMP/comment.md"
         env:
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          ANTHROPIC_FEDERATION_RULE_ID: ${{ vars.ANTHROPIC_FEDERATION_RULE_ID }}
+          ANTHROPIC_ORGANIZATION_ID: ${{ vars.ANTHROPIC_ORGANIZATION_ID }}
+          ANTHROPIC_WORKSPACE_ID: ${{ vars.ANTHROPIC_WORKSPACE_ID }}
+          ANTHROPIC_IDENTITY_TOKEN_FILE: ${{ runner.temp }}/gha-jwt
           ASSISTANT_MODEL: ${{ vars.ASSISTANT_MODEL }}
 
   post:

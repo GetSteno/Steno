@@ -6,7 +6,7 @@ outside contributors, and on a maintainer's `/assistant <request>` comment. Used
 Three commands, each run in its own process with only the credentials it needs:
 
     assistant.py context --out context.json   # reads GitHub (GH_TOKEN, read-only); standard library
-    assistant.py draft --context context.json --out comment.md   # calls Claude (ANTHROPIC_API_KEY)
+    assistant.py draft --context context.json --out comment.md   # calls Claude (federated identity)
     assistant.py post --comment comment.md     # comments on GitHub (GH_TOKEN); standard library
 
 The model gets no tools: it reads the text it is given and writes one comment. Code, not the
@@ -211,7 +211,10 @@ def draft(ctx: dict, model: str) -> str:
     """The comment Claude writes, or "" when it has nothing to say or declined."""
     import anthropic  # only this command needs the SDK
 
-    client = anthropic.Anthropic(timeout=600.0, max_retries=2)  # key from ANTHROPIC_API_KEY
+    # Credentials from the environment: Workload Identity Federation in the workflow (the
+    # ANTHROPIC_FEDERATION_* variables). The Anthropic token lasts about 10 minutes and the GitHub
+    # token behind it can be exchanged once, so the call and its retry must fit in that time.
+    client = anthropic.Anthropic(timeout=240.0, max_retries=1)
     extra = {"betas": ["server-side-fallback-2026-07-01"], "fallbacks": "default"} if model in FALLBACK_MODELS else {}
     try:
         response = client.beta.messages.create(
@@ -222,10 +225,14 @@ def draft(ctx: dict, model: str) -> str:
             output_config={"effort": EFFORT},
             **extra,
         )
+    except anthropic.WorkloadIdentityError as e:  # the GitHub token was refused in exchange
+        sys.exit(f"Anthropic API: federated sign-in failed: {e}\n"
+                 "(the Console's workload identity history gives the reason)")
     except anthropic.AuthenticationError:
-        sys.exit("Anthropic API: invalid key (secret ANTHROPIC_API_KEY of the `assistant` environment)")
+        sys.exit("Anthropic API: authentication failed (federation rule and variables of the `assistant` environment;\n"
+                 "the Console's workload identity history gives the reason)")
     except anthropic.PermissionDeniedError:
-        sys.exit("Anthropic API: the key may not use this model, or the spend limit is reached")
+        sys.exit("Anthropic API: permission denied (the rule's scope or workspace, this model, or the spend limit)")
     except anthropic.NotFoundError:
         sys.exit(f"Anthropic API: unknown model {model!r} (variable ASSISTANT_MODEL)")
     except anthropic.RateLimitError:
