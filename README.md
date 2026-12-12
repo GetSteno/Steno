@@ -293,7 +293,7 @@ walk you through it: paste this message into it.
 
 ```text
 Help me install Sténo on my computer. Read this guide and follow it step by step:
-https://raw.githubusercontent.com/NakileSolutions/Steno/main/docs/install-with-an-ai-assistant.md
+https://raw.githubusercontent.com/GetSteno/Steno/main/docs/install-with-an-ai-assistant.md
 ```
 
 The guide ([docs/install-with-an-ai-assistant.md](docs/install-with-an-ai-assistant.md)) tells
@@ -317,7 +317,7 @@ curl -fsSL https://getsteno.app/install -o install.sh && sh install.sh
 ```
 
 `https://getsteno.app/install` redirects to the `install.sh` attached to the latest release
-(<https://github.com/NakileSolutions/Steno/releases/latest/download/install.sh>, which you can use directly).
+(<https://github.com/GetSteno/Steno/releases/latest/download/install.sh>, which you can use directly).
 It is [`scripts/install.sh`](scripts/install.sh) as in the release's signed tag, listed in its
 signed `SHA256SUMS`: read it before running it if you like. A given version:
 `sh install.sh 0.4.1`.
@@ -361,7 +361,7 @@ how to install it.
    in the dialogs macOS shows.
 
 If the machine has no prebuilt package (Intel Mac, arm64 Linux, another distribution), build
-from source instead: `git clone https://github.com/NakileSolutions/Steno.git steno && cd steno`,
+from source instead: `git clone https://github.com/GetSteno/Steno.git steno && cd steno`,
 then `make deps` (Linux only) and `make install`. `make install` checks its prerequisites first
 and says how to install any that are missing.
 
@@ -379,7 +379,7 @@ and says how to install any that are missing.
 ### macOS
 
 ```bash
-git clone https://github.com/NakileSolutions/Steno.git steno && cd steno
+git clone https://github.com/GetSteno/Steno.git steno && cd steno
 make install     # builds the audio sidecar, the UI and the app, signs locally,
                  # installs /Applications/Steno.app and the CLI ~/.local/bin/steno,
                  # downloads the audio models
@@ -401,7 +401,7 @@ agent; readable repositories; connectors; wake word and voice test. Command-line
 ### Linux (Debian, Ubuntu)
 
 ```bash
-git clone https://github.com/NakileSolutions/Steno.git steno && cd steno
+git clone https://github.com/GetSteno/Steno.git steno && cd steno
 make deps        # build packages (once, asks for sudo)
 make install     # builds the audio sidecar, the UI and the app, installs into ~/.local
                  # (app, "Sténo" desktop entry, CLI ~/.local/bin/steno),
@@ -757,8 +757,8 @@ Releasing a version: [`RELEASING.md`](RELEASING.md).
 
 ## Contributors
 
-<a href="https://github.com/NakileSolutions/Steno/graphs/contributors">
-  <img src="https://raw.githubusercontent.com/NakileSolutions/Steno/assets/contributors.svg" alt="Sténo contributors" />
+<a href="https://github.com/GetSteno/Steno/graphs/contributors">
+  <img src="https://raw.githubusercontent.com/GetSteno/Steno/assets/contributors.svg" alt="Sténo contributors" />
 </a>
 
 ## License

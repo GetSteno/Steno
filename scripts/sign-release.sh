@@ -23,7 +23,7 @@
 # sha256sum. Works on macOS and Linux.
 set -eu
 
-REPO=NakileSolutions/Steno
+REPO=GetSteno/Steno
 NAMESPACE=steno-release
 
 say() { printf '%s\n' "$*"; }

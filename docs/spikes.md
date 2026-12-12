@@ -290,7 +290,7 @@ Rough total for step 2: **about 3½ to 5 months of one developer**, plus the sig
 
 Standalone bench built from the Linux sidecar's model code (same files, SHA-256 pins and
 settings: CPU, `threads = min(4, ncpu)`), run on GitHub runners
-([run](https://github.com/NakileSolutions/Steno/actions/runs/48521420223); the bench lived on a
+([run](https://github.com/GetSteno/Steno/actions/runs/48521420223); the bench lived on a
 throwaway branch, since deleted). Input: 241.5 s of French synthetic speech (two voices) read from
 the made-up `fixtures/daily-45min.jsonl`, 85 utterances. Real-time factor (RTF) = processing time
 / audio duration; lower is faster. One run per figure; WER is a rough normalised word error rate

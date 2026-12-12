@@ -4,14 +4,14 @@
 # is any. Read-only: it never changes a ruleset. Needs jq and gh, signed in with read access to
 # the repository's rulesets.
 #
-#   scripts/check-rulesets.sh                  # NakileSolutions/Steno
+#   scripts/check-rulesets.sh                  # GetSteno/Steno
 #   scripts/check-rulesets.sh owner/repo
 #
 # To apply a committed file (maintainer, after review):
 #   gh api -X PUT repos/<owner/repo>/rulesets/<id> --input .github/rulesets/<file>.json
 set -eu
 
-REPO=${1:-NakileSolutions/Steno}
+REPO=${1:-GetSteno/Steno}
 DIR="$(cd "$(dirname "$0")/.." && pwd)/.github/rulesets"
 
 command -v jq >/dev/null || { echo "jq is missing." >&2; exit 2; }

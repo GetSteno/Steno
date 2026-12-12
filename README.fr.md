@@ -319,7 +319,7 @@ application, laissez cette application vous guider : collez-lui ce message.
 
 ```text
 Aide-moi à installer Sténo sur mon ordinateur. Lis ce guide et suis-le étape par étape :
-https://raw.githubusercontent.com/NakileSolutions/Steno/main/docs/install-with-an-ai-assistant.md
+https://raw.githubusercontent.com/GetSteno/Steno/main/docs/install-with-an-ai-assistant.md
 ```
 
 Le guide ([docs/install-with-an-ai-assistant.md](docs/install-with-an-ai-assistant.md), en
@@ -344,7 +344,7 @@ curl -fsSL https://getsteno.app/install -o install.sh && sh install.sh
 ```
 
 `https://getsteno.app/install` redirige vers le `install.sh` joint à la dernière version publiée
-(<https://github.com/NakileSolutions/Steno/releases/latest/download/install.sh>, utilisable directement).
+(<https://github.com/GetSteno/Steno/releases/latest/download/install.sh>, utilisable directement).
 C'est [`scripts/install.sh`](scripts/install.sh) tel qu'au tag signé de la version, listé dans
 son `SHA256SUMS` signé : lisez-le avant de le lancer si vous le souhaitez. Une version précise :
 `sh install.sh 0.4.1`.
@@ -390,7 +390,7 @@ qui manque et comment l'installer.
    accorder, dans les fenêtres affichées par macOS.
 
 S'il n'y a pas de paquet précompilé pour la machine (Mac Intel, Linux arm64, autre
-distribution), compilez depuis les sources : `git clone https://github.com/NakileSolutions/Steno.git steno && cd steno`,
+distribution), compilez depuis les sources : `git clone https://github.com/GetSteno/Steno.git steno && cd steno`,
 puis `make deps` (Linux seulement) et `make install`. `make install` vérifie d'abord ses
 prérequis et dit comment installer ceux qui manquent.
 
@@ -408,7 +408,7 @@ prérequis et dit comment installer ceux qui manquent.
 ### macOS
 
 ```bash
-git clone https://github.com/NakileSolutions/Steno.git steno && cd steno
+git clone https://github.com/GetSteno/Steno.git steno && cd steno
 make install     # compile le sidecar audio, l'interface et l'app, signature locale,
                  # installe /Applications/Steno.app et la CLI ~/.local/bin/steno,
                  # télécharge les modèles audio
@@ -430,7 +430,7 @@ moment : `steno doctor`.
 ### Linux (Debian, Ubuntu)
 
 ```bash
-git clone https://github.com/NakileSolutions/Steno.git steno && cd steno
+git clone https://github.com/GetSteno/Steno.git steno && cd steno
 make deps        # paquets de compilation (une fois, demande sudo)
 make install     # compile le sidecar audio, l'interface et l'app, installe dans ~/.local
                  # (app, raccourci de bureau « Sténo », CLI ~/.local/bin/steno),
@@ -814,8 +814,8 @@ Codex…) : [`AGENTS.md`](AGENTS.md). Chaque participant respecte le
 
 ## Contributeurs
 
-<a href="https://github.com/NakileSolutions/Steno/graphs/contributors">
-  <img src="https://raw.githubusercontent.com/NakileSolutions/Steno/assets/contributors.svg" alt="Contributeurs de Sténo" />
+<a href="https://github.com/GetSteno/Steno/graphs/contributors">
+  <img src="https://raw.githubusercontent.com/GetSteno/Steno/assets/contributors.svg" alt="Contributeurs de Sténo" />
 </a>
 
 ## Licence

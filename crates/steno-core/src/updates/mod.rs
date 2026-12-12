@@ -42,10 +42,10 @@ use std::time::Duration;
 
 /// Public repository whose releases are followed.
 pub(crate) const REPO: &str = "GetSteno/Steno";
-/// Where Sténo was published up to 1.0.1 (`docs/decisions.md`, D-010). It stays frozen at 1.0.1,
-/// the version that moves installs to [`REPO`]: older apps find that version there, an app that
-/// cannot reach [`REPO`] yet still checks it, and a source clone that fetches from it is moved to
-/// [`REPO`] at its next update.
+/// Where Sténo was published up to 1.0.1 (`docs/decisions.md`, D-010 and D-011). It stays frozen
+/// at 1.0.2, a copy of the release that moves installs to [`REPO`]: older apps find that version
+/// there, an app that cannot reach [`REPO`] still checks it, and a source clone that fetches from
+/// it is moved to [`REPO`] at its next update.
 pub(crate) const LEGACY_REPO: &str = "NakileSolutions/Steno";
 /// Version de ce binaire.
 pub(crate) const CURRENT: &str = env!("CARGO_PKG_VERSION");
