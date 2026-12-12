@@ -486,7 +486,7 @@ by the maintainer.
 ## D-010 — Sténo moves to the GetSteno organization; NakileSolutions/Steno stays frozen at 1.0.1
 
 - **Date**: 2026-12-12
-- **Status**: accepted
+- **Status**: implemented (#1051, #1052); point 3 replaced by D-011
 - **Replaces**: `NakileSolutions/Steno` as the repository the app follows for updates
   (`crates/steno-core/src/updates/`, `scripts/install.sh`, `scripts/install.ps1`), and the
   repository named in `README.md`, `README.fr.md`, `SECURITY.md`, `RELEASING.md` and the issue
@@ -531,3 +531,41 @@ see a new version. A source install also checks that its clone's `origin` is tha
 ### Related
 
 D-009. Decided by the maintainer.
+
+---
+
+## D-011 — The recreated NakileSolutions/Steno holds version 1.0.2, not 1.0.1
+
+- **Date**: 2026-12-12
+- **Status**: accepted
+- **Replaces**: point 3 of D-010 (the recreated `NakileSolutions/Steno` holds the tags and the
+  1.0.1 release).
+
+### Context
+
+After the transfer, the recreated `NakileSolutions/Steno` refuses every tag that had an
+immutable release at that address (« Cannot create ref due to creations being restricted »):
+GitHub keeps those names so that a deleted and recreated repository cannot serve other files
+under them. All releases up to 1.0.1 were immutable, so `v1.0.1` cannot exist there again, while
+a tag that never had a release there is accepted.
+
+### Decision
+
+1. The recreated `NakileSolutions/Steno` holds `main` up to version 1.0.2, the tag `v1.0.2` and a
+   copy of the 1.0.2 release of `GetSteno/Steno` (the same signed files), then is archived. It
+   holds no other tag.
+2. Version 1.0.2 is released from `GetSteno/Steno` as usual. Like 1.0.1, it follows
+   `GetSteno/Steno`.
+3. Apps up to 1.0.0 find 1.0.2 there, by either install method, and move to `GetSteno/Steno`
+   from it. Apps already on 1.0.1 get 1.0.2 from `GetSteno/Steno`.
+
+### Consequences
+
+- Until the copy of 1.0.2 is published, apps up to 1.0.0 find no release in
+  `NakileSolutions/Steno` and offer no update; they show no error.
+- `RELEASING.md` (Rules) names 1.0.2 as the release never to delete there.
+
+### Related
+
+D-010. Taken while carrying out the move the maintainer asked for (« occupe toi de la migration
+complète avec ce plan je te donne carte blanche »).
