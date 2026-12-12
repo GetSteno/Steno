@@ -537,7 +537,7 @@ D-009. Decided by the maintainer.
 ## D-011 — The recreated NakileSolutions/Steno holds version 1.0.2, not 1.0.1
 
 - **Date**: 2026-12-12
-- **Status**: accepted
+- **Status**: implemented (#1059, #1060)
 - **Replaces**: point 3 of D-010 (the recreated `NakileSolutions/Steno` holds the tags and the
   1.0.1 release).
 
