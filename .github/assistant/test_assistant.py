@@ -2,6 +2,7 @@
 
     python3 -m unittest discover -s .github/assistant
 """
+import re
 import unittest
 
 import assistant as a
@@ -230,6 +231,27 @@ class UserMessage(unittest.TestCase):
         )
         self.assertIn("The description was cut", msg)
         self.assertIn("your review covers part of the change", msg)
+
+
+class Verdict(unittest.TestCase):
+    def test_off_topic_and_no_comment_post_nothing(self):
+        self.assertEqual(a.verdict("NO_COMMENT"), "")
+        self.assertEqual(a.verdict("  NO_COMMENT\n"), "")
+        self.assertEqual(a.verdict("OFF_TOPIC: an advert for a VPN."), "")
+        self.assertEqual(a.verdict("OFF_TOPIC:"), "")
+
+    def test_a_comment_is_kept(self):
+        self.assertEqual(a.verdict("\nThanks for the report.\n"), "Thanks for the report.")
+        # Only the whole answer is a verdict: a comment that quotes one is a comment.
+        self.assertEqual(a.verdict("Thanks.\n\nOFF_TOPIC: no"), "Thanks.\n\nOFF_TOPIC: no")
+
+
+class Checklist(unittest.TestCase):
+    def test_the_paths_it_names_exist(self):
+        system = (a.HERE / "system.md").read_text()
+        for path in re.findall(r"`((?:\.github|scripts|crates|agent)/[^`*]*|deny\.toml|AGENTS\.md)`", system):
+            with self.subTest(path=path):
+                self.assertTrue((a.ROOT / path).exists(), f"system.md names {path}, which does not exist")
 
 
 if __name__ == "__main__":

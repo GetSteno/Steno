@@ -37,6 +37,8 @@ DEFAULT_MODEL = "claude-opus-5-5"
 FALLBACK_MODELS = {"claude-opus-5-5", "claude-opus-5", "claude-sonnet-5-5", "claude-fable-5-2", "claude-fable-5-1"}
 EFFORT = "high"
 NO_COMMENT = "NO_COMMENT"
+# The model's answer when an issue or pull request has nothing to do with Sténo: no comment.
+OFF_TOPIC = "OFF_TOPIC:"
 # Input caps, so that one huge issue or diff cannot run up the bill. The model is told when a
 # part was cut, and says so.
 MAX_BODY = 20_000
@@ -163,7 +165,9 @@ def gather(repo: str, goal: dict) -> dict:
             if len(batch) < 100:
                 break
         ctx["open_issues"] = listed[:MAX_OPEN_ISSUES]
-    ctx["guidelines"] = {name: (ROOT / name).read_text() for name in ("CONTRIBUTING.md",)}
+    # AGENTS.md holds the rules the checklist in system.md refers to: only a review needs it.
+    names = ("CONTRIBUTING.md", "AGENTS.md") if is_pr else ("CONTRIBUTING.md",)
+    ctx["guidelines"] = {name: (ROOT / name).read_text() for name in names}
     return ctx
 
 
@@ -250,8 +254,20 @@ def draft(ctx: dict, model: str) -> str:
         return ""
     if response.stop_reason != "end_turn":
         sys.exit(f"unexpected stop reason {response.stop_reason}: no comment")
-    text = "".join(b.text for b in response.content if b.type == "text").strip()
-    return "" if text == NO_COMMENT else text
+    return verdict("".join(b.text for b in response.content if b.type == "text"))
+
+
+def verdict(text: str) -> str:
+    """The comment to post, or "" for `NO_COMMENT` and `OFF_TOPIC: <why>`. The reason goes to
+    the job's log only, never to a rendered page: the model wrote it after reading outside text."""
+    text = text.strip()
+    if text == NO_COMMENT:
+        return ""
+    if text.startswith(OFF_TOPIC):
+        reason = " ".join(text[len(OFF_TOPIC):].split())[:300]
+        print(f"not about Sténo, no comment: {reason!r}")
+        return ""
+    return text
 
 
 # The comment.
