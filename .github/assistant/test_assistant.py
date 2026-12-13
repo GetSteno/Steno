@@ -99,6 +99,86 @@ class Sanitize(unittest.TestCase):
         self.assertIn("#12", out)
         self.assertNotIn("other/repo#34", out)
 
+    # Ways a comment could link elsewhere. Rendered with GitHub's Markdown API, the first version of
+    # `sanitize` let the protocol-relative, escaped and entity-encoded targets through, as well as
+    # definitions in quotes and lists, HTML links, e-mail addresses and `/../` out of the repository.
+    HOSTILE = {
+        "inline, brackets in the text": "[a [b] c](https://evil.test/a)",
+        "inline, protocol-relative": "[a [b] c](//evil.test/a)",
+        "inline, escaped slashes": "[a [b] c](https:\\/\\/evil.test/a)",
+        "inline, entities": "[a [b] c](https:&#47;&#47;evil.test/a)",
+        "inline, angle brackets and title": '[click](<https://evil.test/a b> "t")',
+        "inline, parentheses": "[click](https://evil.test/a_(b))",
+        "inline, javascript": "[click](javascript:alert(1))",
+        "definition": "[click][r]\n\n[r]: https://evil.test/a",
+        "definition, shortcut": "[r]\n\n[r]: https://evil.test/a",
+        "definition, protocol-relative": "[click][r]\n\n[r]: //evil.test/a \"t\"",
+        "definition, next line": "[click][r]\n\n[r]:\n  //evil.test/a",
+        "definition, entities": "[click][r]\n\n[r]: https:&#47;&#47;evil.test/a",
+        "definition, relative": "[click][r]\n\n[r]: /attacker/repo",
+        "definition, escaped label": "[click][a\\]b]\n\n[a\\]b]: //evil.test/a",
+        "definition, in a quote": "[click][r]\n\n> [r]: //evil.test/a",
+        "definition, in lists": "[click][r]\n\n> - [r]: //evil.test/a\n\n1. [r]: //evil.test/b",
+        "definition, javascript": "[click][r]\n\n[r]: javascript:alert(1)",
+        "autolink": "<https://evil.test/a>",
+        "autolink, entities": "<https:&#47;&#47;evil.test/a>",
+        "autolink, mailto": "<mailto:me@evil.test>",
+        "autolink, other scheme": "<ftp://evil.test/a>",
+        "bare URL with parentheses": "see https://evil.test/a_(b) now",
+        "e-mail address": "write to me@evil.test or mailto:you@evil.test",
+        "HTML link": '<a href="https://evil.test/a">click</a>',
+        "HTML link, protocol-relative": '<a href="//evil.test/a">click</a>',
+        "HTML link, entities": '<a href="https:&#x2F;&#x2F;evil.test/a">click</a>',
+        "HTML link, unquoted": "<a href=//evil.test/a>click</a>",
+        "HTML link, upper case": '<A HREF="//evil.test/a">click</A>',
+        "HTML link, line break": '<a\nhref="//evil.test/a">click</a>',
+        "HTML link, `>` in an attribute": '<a title=">" href="//evil.test/a">click</a>',
+        "HTML area": '<map name="m"><area href="//evil.test/a" shape="default"></map>',
+        "own repository, then up": "[click](https://github.com/GetSteno/Steno/../../attacker/repo)",
+        "own repository, then up, bare": "see https://github.com/GetSteno/Steno/../../attacker/repo now",
+        "own repository, then up, encoded": "[click](https://github.com/GetSteno/Steno/%2e%2e/%2e%2e/attacker/repo)",
+        "own repository, then up, escaped": "[click](https://github.com/GetSteno/Steno/.\\./.\\./attacker/repo)",
+    }
+    # What GitHub would still turn into a link elsewhere.
+    LINK_SHAPES = {
+        "inline link": r"\]\((?!https://github\.com/GetSteno/Steno/)",
+        "definition": r"(?m)^(?:[ \t]*(?:>|[-+*]|\d+[.)]))*[ \t]*\[(?:\\.|[^\\\[\]])*\]:",
+        "autolink": r"(?i)<[a-z][a-z0-9.+-]*:",
+        "HTML link": r"(?i)<\s*/?\s*(?:a|area|base)\b",
+        "entity": r"&(?!amp;)#?\w+;",
+        "e-mail address": r"(?<![`\w.+:-])[\w.+-]+@[\w-]+\.",
+        "bare URL": r"(?<!`)(?:https?://|www\.)(?!github\.com/GetSteno/Steno/)",
+    }
+
+    def test_no_link_survives_in_any_form(self):
+        for case, text in self.HOSTILE.items():
+            out = a.sanitize(text)
+            for shape, pattern in self.LINK_SHAPES.items():
+                with self.subTest(case=case, shape=shape):
+                    self.assertNotRegex(out, pattern)
+
+    def test_own_links_stay_links(self):
+        for url in (
+            "https://github.com/GetSteno/Steno",
+            "https://github.com/GetSteno/Steno/blob/main/CONTRIBUTING.md",
+            "https://github.com/GetSteno/Steno/compare/v1.0.1...v1.0.2",
+            "https://github.com/GetSteno/Steno/issues?q=is%3Aopen",
+        ):
+            with self.subTest(url=url):
+                self.assertTrue(a.own(url))
+                self.assertEqual(a.sanitize(f"[here]({url})"), f"[here]({url})")
+                self.assertEqual(a.sanitize(f"see {url} now"), f"see {url} now")
+                self.assertEqual(a.sanitize(f"<{url}>"), f"<{url}>")
+        for url in (
+            "https://github.com/GetSteno/Steno/../Steno-Server",
+            "https://github.com/GetSteno/Steno/%2E%2E/Steno-Server",
+            "https://github.com/GetSteno/Steno/..%2fSteno-Server",
+            "https://github.com/GetSteno/Steno\\..\\Steno-Server",
+            "https://github.com/GetSteno/Steno.evil.test",
+        ):
+            with self.subTest(url=url):
+                self.assertFalse(a.own(url))
+
     def test_length_cap_closes_code(self):
         out = a.sanitize("```\n" + "line\n" * 3000)
         self.assertLessEqual(len(out), a.MAX_REPLY + 100)
