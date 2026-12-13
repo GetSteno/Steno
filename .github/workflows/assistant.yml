@@ -22,7 +22,9 @@ name: Repository assistant
 #   - The `assistant` environment is open to the main branch only; its variables hold the
 #     federation IDs (ANTHROPIC_FEDERATION_RULE_ID, ANTHROPIC_ORGANIZATION_ID, optionally
 #     ANTHROPIC_WORKSPACE_ID), which are not secrets. The workspace has a monthly spend limit.
-#   - Off unless the repository variable ASSISTANT_ENABLED is `true` (the kill switch).
+#   - Off unless the repository variable ASSISTANT_ENABLED is `true` (the kill switch). A manual
+#     run (Run workflow) works either way, so it can be tried before being turned on: only
+#     people with write access can start one, and it posts only when asked to.
 #     ASSISTANT_MODEL changes the model (default in assistant.py).
 on:
   issues:
@@ -52,8 +54,7 @@ jobs:
   draft:
     name: Draft the comment
     if: >-
-      vars.ASSISTANT_ENABLED == 'true' && (
-        github.event_name == 'workflow_dispatch' ||
+      github.event_name == 'workflow_dispatch' || (vars.ASSISTANT_ENABLED == 'true' && (
         (github.event_name == 'issues' && github.event.issue.user.type == 'User' &&
           !contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.issue.author_association)) ||
         (github.event_name == 'pull_request_target' && github.event.pull_request.user.type == 'User' &&
@@ -61,7 +62,7 @@ jobs:
         (github.event_name == 'issue_comment' && github.event.comment.user.type == 'User' &&
           contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association) &&
           startsWith(github.event.comment.body, '/assistant'))
-      )
+      ))
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment: assistant
