@@ -15,3 +15,6 @@ node_modules/
 /app/ui/test-results/
 /app/ui/playwright-report/
 CLAUDE.local.md
+
+# Python bytecode (scripts/, .github/assistant/)
+__pycache__/

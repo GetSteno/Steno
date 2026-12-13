@@ -590,6 +590,7 @@ fn every_workflow_job_has_a_timeout() {
         ("release.yml", include_str!("../../../../.github/workflows/release.yml")),
         ("contributors.yml", include_str!("../../../../.github/workflows/contributors.yml")),
         ("advisories.yml", include_str!("../../../../.github/workflows/advisories.yml")),
+        ("assistant.yml", include_str!("../../../../.github/workflows/assistant.yml")),
     ];
     // A new workflow is checked too: listed above, or this fails.
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.github/workflows");

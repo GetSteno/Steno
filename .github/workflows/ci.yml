@@ -148,6 +148,9 @@ jobs:
               *) echo "$f: unexpected shebang"; exit 1 ;;
             esac
           done
+      # The repository assistant's script (.github/workflows/assistant.yml): standard library only.
+      - name: Repository assistant (unit tests)
+        run: python3 -m unittest discover -s .github/assistant
       - name: UI build (the Tauri app embeds app/ui/dist)
         working-directory: app/ui
         run: npm ci && npm run build

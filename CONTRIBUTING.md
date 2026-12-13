@@ -76,6 +76,10 @@ is a separate decision (`rust-version` and the MSRV job together).
   by its path filter. The branch does not have to be up to date with `main` to merge; merge
   or rebase on `main` when your pull request conflicts with it.
 - The maintainer reviews and merges.
+- An automated assistant (Claude, `.github/workflows/assistant.yml`) may post a first
+  response on a new issue or pull request: what a bug report is missing, possible duplicates, a
+  first review of the diff. It only reads the text of the issue or pull request (never runs its
+  code) and decides nothing: the maintainer does.
 
 ## Security
 
