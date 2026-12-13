@@ -258,22 +258,42 @@ def draft(ctx: dict, model: str) -> str:
 
 LINK = re.compile(r"(?<!`)(?:https?://|www\.)[^\s<>()\[\]`]+", re.I)
 MD_LINK = re.compile(r"\[([^\]]*)\]\(\s*<?([^)\s>]*)>?[^)]*\)")
-OWN = re.compile(r"(?:https?://)?(?:www\.)?github\.com/GetSteno/Steno(?:[/?#]\S*)?$", re.I)
+# What MD_LINK misses (a link text with brackets, say): any `](` left whose target is not ours.
+INLINE_LINK = re.compile(r"\](?=\(\s*<?([^)\s>]*))")
+# A link reference definition (`[label]: target`), also inside a quote or a list item.
+REF_DEF = re.compile(r"^((?:[ \t]*(?:>|(?:[-+*]|\d{1,9}[.)])(?=[ \t])))*[ \t]*\[(?:\\.|[^\\\[\]])*\])(?=:)", re.M)
+# `<scheme:…>`: a link whatever the scheme, even one LINK does not recognize.
+AUTOLINK = re.compile(r"<([a-z][a-z0-9.+-]{1,31}:[^\s<>]*)>", re.I)
+EMAIL = re.compile(r"(?<![\w.+`/:-])(?:(?:mailto|xmpp):)?[\w.+-]+@[\w-]+(?:\.[\w-]+)+", re.I)
+ENTITY = re.compile(r"&(?=#\d+;|#x[0-9a-f]+;|[a-z][a-z0-9]*;)", re.I)
+OWN = re.compile(r"(?:https?://)?(?:www\.)?github\.com/GetSteno/Steno(?:[/?#][^\s\\]*)?$", re.I)
+# `/../`, also percent-encoded, would leave the repository once the browser resolves the path.
+OUT_OF_PATH = re.compile(r"/(?:\.|%2e){1,2}(?:[/?#]|$)|%2f|%5c", re.I)
+
+
+def own(url: str) -> bool:
+    """Whether a link target stays in this repository."""
+    return bool(OWN.match(url)) and not OUT_OF_PATH.search(re.split(r"[?#]", url, maxsplit=1)[0])
 
 
 def sanitize(text: str) -> str:
     """The comment as it may be published: whatever the model was led to write, it pings no one,
     shows no image, hides nothing, and links nowhere but this repository."""
     t = text.strip()
+    t = ENTITY.sub("&amp;", t)  # `&#47;` and the like would spell a link the checks below miss
     t = re.sub(r"<!--.*?(?:-->|$)", "", t, flags=re.S)  # hidden HTML comments
-    t = re.sub(r"<\s*/?\s*(?:img|picture|source|video|audio|iframe|object|embed|svg|style|script|link|meta|form|input)\b[^>]*>", "", t, flags=re.I)
+    t = re.sub(r"<\s*/?\s*(?:a|area|base|img|picture|source|video|audio|iframe|object|embed|svg|style|script|link|meta|form|input)\b[^>]*>", "", t, flags=re.I)
     t = re.sub(r"!\[([^\]]*)\]\([^)]*\)", r"\1", t)  # Markdown images: keep the alt text
     t = re.sub(r"!\[([^\]]*)\]\[[^\]]*\]", r"\1", t)
     t = re.sub(r"(?<![\w`])@(?=[A-Za-z0-9])", "@" + ZWSP, t)  # mentions of users and teams
     t = re.sub(r"\b([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)#(?=\d)", r"\1#" + ZWSP, t)  # other repositories' issues
     # Links elsewhere become plain text in a code span: visible, not clickable.
-    t = MD_LINK.sub(lambda m: m.group(0) if OWN.match(m.group(2)) else f"{m.group(1)} (`{m.group(2)}`)", t)
-    t = LINK.sub(lambda m: m.group(0) if OWN.match(m.group(0)) else f"`{m.group(0)}`", t)
+    t = AUTOLINK.sub(lambda m: m.group(0) if own(m.group(1)) else f"`{m.group(1)}`", t)
+    t = MD_LINK.sub(lambda m: m.group(0) if own(m.group(2)) else f"{m.group(1)} (`{m.group(2)}`)", t)
+    t = LINK.sub(lambda m: m.group(0) if own(m.group(0)) else f"`{m.group(0)}`", t)
+    t = EMAIL.sub(lambda m: f"`{m.group(0)}`", t)
+    t = INLINE_LINK.sub(lambda m: "]" if own(m.group(1)) else "]" + ZWSP, t)
+    t = REF_DEF.sub(lambda m: m.group(1) + ZWSP, t)  # no longer a definition, so `[label]` links nowhere
     if len(t) > MAX_REPLY:
         t = t[: t.rfind("\n", 0, MAX_REPLY)] if "\n" in t[:MAX_REPLY] else t[:MAX_REPLY]
         if t.count("```") % 2:
