@@ -1644,3 +1644,80 @@ fn chapters_of_a_file_are_checked() {
         "invalid Sténo file: chapter outside the transcript"
     );
 }
+
+/// The sender's tags (#1034) travel with the meeting: added to the recipient's meeting on import and
+/// on update, never removing the recipient's own; a file written before tags were shared, or without
+/// any, imports with none; a file's tags are cleaned, never a reason to refuse it.
+#[test]
+fn tags_round_trip_and_only_ever_add() {
+    let sender = core_of("Camille Durand");
+    sample(&sender);
+    sender.set_meeting_tags(ID, &["Recrutement".into(), "à relire".into()]).unwrap();
+    let first = written_at(&sender.export_meeting_file(ID, true, None).unwrap(), "2020-01-01T12:00:00Z");
+    let entry = unzip(&first).into_iter().find(|(name, _)| name.starts_with("meetings/")).unwrap().1;
+    let json: serde_json::Value = serde_json::from_str(&entry).unwrap();
+    assert_eq!(json["tags"], serde_json::json!(["à relire", "Recrutement"]));
+    assert_eq!(read(&first).unwrap().meetings[0].tags, ["à relire", "Recrutement"]);
+
+    let recipient = core_of("Hugo Petit");
+    recipient.db().insert_meeting(&meeting("2026-11-20-0900-daily", "Daily", "done")).unwrap();
+    recipient.set_meeting_tags("2026-11-20-0900-daily", &["RECRUTEMENT".into()]).unwrap();
+    let id = recipient.import_meeting_file(&first, None, &ImportOptions::default()).unwrap().meeting_id;
+    // The recipient's spelling of a tag it already uses.
+    assert_eq!(recipient.db().meeting_tags(&id).unwrap(), ["à relire", "RECRUTEMENT"]);
+
+    // The recipient removes one and adds its own; the sender adds another.
+    recipient.set_meeting_tags(&id, &["RECRUTEMENT".into(), "Équipe Nova".into()]).unwrap();
+    sender.set_meeting_tags(ID, &["Recrutement".into(), "à relire".into(), "Q4".into()]).unwrap();
+    let newer = written_at(&sender.export_meeting_file(ID, true, None).unwrap(), "2020-01-02T12:00:00Z");
+    let updated = recipient.import_meeting_file(&newer, None, &ImportOptions { update: true, ..Default::default() }).unwrap();
+    assert_eq!(updated.status, ImportStatus::Updated);
+    assert_eq!(recipient.db().meeting_tags(&id).unwrap(), ["à relire", "Équipe Nova", "Q4", "RECRUTEMENT"], "only added");
+
+    // Written before tags were shared: none.
+    let old = edited(&first, |name, json| {
+        if name.starts_with("meetings/") {
+            json.as_object_mut().unwrap().remove("tags");
+        }
+    });
+    let blank = core_of("Inès Garnier");
+    let id = blank.import_meeting_file(&old, None, &ImportOptions::default()).unwrap().meeting_id;
+    assert!(blank.db().meeting_tags(&id).unwrap().is_empty());
+    // A meeting without tags writes none.
+    sender.set_meeting_tags(ID, &[]).unwrap();
+    let entry =
+        unzip(&sender.export_meeting_file(ID, false, None).unwrap()).into_iter().find(|(n, _)| n.starts_with("meetings/")).unwrap().1;
+    assert!(!entry.contains("\"tags\""), "{entry}");
+}
+
+#[test]
+fn a_file_s_tags_are_cleaned_and_bounded() {
+    let file = small_file();
+    let with = |tags: serde_json::Value| {
+        edited(&file, |name, json| {
+            if name.starts_with("meetings/") {
+                json["tags"] = tags.clone();
+            }
+        })
+    };
+    let mut hostile = vec![
+        serde_json::json!("#Revue\u{1b}[2J"),
+        serde_json::json!("revue[2j"),
+        serde_json::json!("x".repeat(41)),
+        serde_json::json!("  "),
+        serde_json::json!("Ligne\ncassée"),
+    ];
+    hostile.extend((0..40).map(|i| serde_json::json!(format!("t{i:02}"))));
+    let read_tags = read(&with(serde_json::Value::Array(hostile))).unwrap().meetings[0].tags.clone();
+    assert_eq!(read_tags.len(), 30);
+    assert_eq!(&read_tags[..3], ["Revue [2J", "revue[2j", "Ligne cassée"]);
+    let recipient = core();
+    let id =
+        recipient.import_meeting_file(&with(serde_json::json!(["#Revue", "revue", "Équipe"])), None, &ImportOptions::default()).unwrap();
+    assert_eq!(recipient.db().meeting_tags(&id.meeting_id).unwrap(), ["Équipe", "Revue"]);
+    // Not a list of strings, or too long a list: refused.
+    assert!(read(&with(serde_json::json!("Revue"))).is_err());
+    assert!(read(&with(serde_json::json!([1]))).is_err());
+    let too_many: Vec<String> = (0..=1000).map(|i| format!("t{i}")).collect();
+    assert!(read(&with(serde_json::json!(too_many))).is_err());
+}

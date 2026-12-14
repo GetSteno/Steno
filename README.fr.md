@@ -281,6 +281,15 @@ propose un message à coller dans le chat de l'appel. Détails dans
   laissé de côté quand ses réunions seraient supprimées. Même chose en ligne de commande : `steno
   export-selection --meetings <id>… | --projects <id>… --out <dossier> [--transcript]
   [--password-file <fichier>]`, `steno import <fichier>.zip`, `steno meetings delete <id>… [--yes]`.
+- **Étiquettes** : donnez à une réunion vos propres étiquettes (« recrutement », « à relire »…)
+  sous son titre, ou ajoutez et retirez-en une sur chaque réunion sélectionnée avec le bouton
+  étiquette de la barre de sélection de la liste Réunions ; les étiquettes déjà utilisées sont suggérées pendant la saisie, et la
+  casse ne fait pas deux étiquettes. La liste Réunions (Filtres) et la Recherche n'affichent que les
+  réunions qui portent une étiquette. Les étiquettes vont dans l'en-tête `tags` du coffre de notes,
+  dans le fichier `.steno` d'une réunion (l'importer ajoute les étiquettes de l'expéditeur, que vous
+  pouvez retirer) et dans `search_meetings` de `steno mcp` (un filtre `tag`). Vous seul les tapez :
+  l'IA n'en propose jamais. Une réunion confidentielle garde ses étiquettes sur cet ordinateur et
+  reste hors de `steno mcp` et des exports, comme avant.
 - **Historique** : recherche plein texte, décisions et actions, questions en langage naturel,
   et serveur MCP `steno mcp` (lecture seule) pour vos agents, qui expose aussi les projets (état,
   actions en attente avec leur vérification, décisions valables) et vos extraits, et filtre chaque
@@ -683,7 +692,7 @@ consentement sont partagés quand le fichier les contient. Toutes les règles :
   sont jamais touchés.
   **Format coffre de notes** (Obsidian et équivalents, désactivé par défaut, au même endroit) : des
   noms lisibles qui gardent un identifiant court, `2026-12-04 Comité hebdo [a1b2c3].md` ; un en-tête
-  YAML (`date`, `project`, `participants`, `tags`, `duration` en minutes, `steno_id`) ; des liens
+  YAML (`date`, `project`, `participants`, `tags` avec les étiquettes de la réunion, `duration` en minutes, `steno_id`) ; des liens
   `[[…]]` facultatifs vers le projet et les participants ; les actions en cases à cocher
   (`- [ ] qui: quoi (échéance)`, `- [x]` une fois faites) ; une décision qui en remplace une
   précédente le dit. Renommer une réunion ou son projet réécrit le fichier sous son nouveau nom ;

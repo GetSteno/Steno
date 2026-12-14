@@ -42,8 +42,9 @@ fn tools() -> Value {
     let LIMIT = json!({"type": "integer", "minimum": 1, "maximum": MAX_LIST_PAGE, "description": format!("éléments par page ({LIST_PAGE} par défaut)")});
     const TS: &str = "horodatage RFC 3339 avec décalage, par exemple 2026-11-26T10:40:00+01:00 (le décalage du started_at de la réunion)";
     json!([
-        {"name": "search_meetings", "description": "Recherche plein texte dans les transcriptions et comptes rendus des réunions. Renvoie les réunions et des extraits.",
-         "inputSchema": s(json!({"query": {"type": "string"}, "from": {"type": "string", "description": "date ISO (incluse)"}, "to": {"type": "string", "description": "date ISO (incluse)"}, "project": PROJECT}), &["query"]),
+        {"name": "search_meetings", "description": "Recherche plein texte dans les transcriptions et comptes rendus des réunions. Renvoie les réunions (avec leurs étiquettes) et des extraits.",
+         "inputSchema": s(json!({"query": {"type": "string"}, "from": {"type": "string", "description": "date ISO (incluse)"}, "to": {"type": "string", "description": "date ISO (incluse)"}, "project": PROJECT,
+             "tag": {"type": "string", "description": "seulement les réunions portant cette étiquette, posée par l'utilisateur (sans tenir compte de la casse)"}}), &["query"]),
          "annotations": {"readOnlyHint": true}},
         {"name": "get_meeting", "description": "Détails d'une réunion : titre, dates, intervenants, notes, demandes, décisions, actions.",
          "inputSchema": s(json!({"id": {"type": "string"}}), &["id"]), "annotations": {"readOnlyHint": true}},
@@ -193,8 +194,9 @@ pub(crate) fn call_tool(db: &Db, name: &str, a: &Value) -> Result<Value> {
             let q = arg(a, "query").unwrap_or("");
             // Without a word to look for, the text filter would be dropped and the latest meetings
             // would read as matches: refuse, unless a date or project filter asks for a listing.
-            if !has_search_terms(q) && arg(a, "from").is_none() && arg(a, "to").is_none() && project.is_none() {
-                anyhow::bail!("query has no word to search for: give a word, or a date (from, to) or project filter");
+            let tag = arg(a, "tag").filter(|t| !t.trim().is_empty());
+            if !has_search_terms(q) && arg(a, "from").is_none() && arg(a, "to").is_none() && project.is_none() && tag.is_none() {
+                anyhow::bail!("query has no word to search for: give a word, or a date (from, to), project or tag filter");
             }
             // Confidential meetings are removed before the 20-result limit: they never hide
             // older public meetings.
@@ -204,12 +206,13 @@ pub(crate) fn call_tool(db: &Db, name: &str, a: &Value) -> Result<Value> {
                 to: arg(a, "to").map(String::from),
                 limit: Some(500),
                 project_id: project,
+                tag: tag.map(String::from),
                 ..Default::default()
             })?;
-            let hits = db.search_public_in(q, 30, project)?;
+            let hits = db.search_public_filtered(q, 30, project, tag)?;
             json!({
                 "meetings": meetings.iter().filter(|m| !m.meeting.confidential).take(20).map(|m| json!({
-                    "id": m.meeting.id, "title": m.meeting.title, "started_at": m.meeting.started_at, "snippet": m.snippet
+                    "id": m.meeting.id, "title": m.meeting.title, "started_at": m.meeting.started_at, "snippet": m.snippet, "tags": m.tags
                 })).collect::<Vec<_>>(),
                 "hits": hits
             })
@@ -940,6 +943,39 @@ mod tests {
         assert!(d.contains("décision Daily ORION") && !d.contains("Point libre"), "{d}");
         let a = call("list_actions", json!({"project": orion})).unwrap().to_string();
         assert!(a.contains("action Daily ORION") && !a.contains("action Point libre"), "{a}");
+    }
+
+    /// `search_meetings` takes a `tag` filter (#1034), compared without case, alone or with a query;
+    /// a confidential meeting stays out whatever its tags, and `get_meeting` gives a public one's.
+    #[test]
+    fn tag_filter_on_search_meetings() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Db::open(&dir.path().join("steno.db")).unwrap();
+        let core = steno_core::core::Core::new(db.clone(), Default::default()).unwrap();
+        for (id, title, confidential) in [("a", "Entretien Nova", false), ("b", "Daily ORION", false), ("c", "Point paie", true)] {
+            db.insert_meeting(&steno_core::model::Meeting { confidential, ..meeting(id, title) }).unwrap();
+            db.save_report(id, &format!("# {title}\n\nBrindille"), None, None, false).unwrap();
+        }
+        core.set_meeting_tags("a", &["Recrutement".into(), "à relire".into()]).unwrap();
+        core.set_meeting_tags("c", &["recrutement".into()]).unwrap();
+        let call = |args: Value| call_tool(&db, "search_meetings", &args).unwrap();
+        let ids = |v: &Value| v["meetings"].as_array().unwrap().iter().map(|m| m["id"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+        let hit_ids =
+            |v: &Value| v["hits"].as_array().unwrap().iter().map(|h| h["meeting_id"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+
+        let all = call(json!({"query": "Brindille"}));
+        assert_eq!(ids(&all), ["b", "a"]);
+        let tagged = call(json!({"query": "Brindille", "tag": "RECRUTEMENT"}));
+        assert_eq!(ids(&tagged), ["a"], "{tagged}");
+        assert_eq!(hit_ids(&tagged), ["a"], "{tagged}");
+        assert_eq!(tagged["meetings"][0]["tags"], json!(["à relire", "Recrutement"]));
+        // A tag alone lists its meetings, as a date or project filter does.
+        assert_eq!(ids(&call(json!({"query": "", "tag": "#à relire"}))), ["a"]);
+        assert!(ids(&call(json!({"query": "Brindille", "tag": "inconnue"}))).is_empty());
+        assert!(!call(json!({"query": "Brindille", "tag": "recrutement"})).to_string().contains("Point paie"));
+        let a = call_tool(&db, "get_meeting", &json!({"id": "a"})).unwrap();
+        assert_eq!(a["tags"], json!(["à relire", "Recrutement"]));
+        assert_eq!(call_tool(&db, "get_meeting", &json!({"id": "c"})).unwrap_err().to_string(), "réunion introuvable");
     }
 
     /// Extracts are read-only through MCP, with the project filter: no aside sentence, and a

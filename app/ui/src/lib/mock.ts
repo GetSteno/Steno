@@ -18,6 +18,7 @@ import {
   seedHistoryRequests, seedLocalModels, seedMeetings, seedModels, seedRepos, type MeetingStore, MOCK_BUILTIN_TEMPLATES,
 } from './mock-data';
 import { detectWake, fold } from './wake';
+import { MAX_TAG_CHARS, cleanTag, sortTags, tagKey } from './tags';
 import { effortLabel, normalizeAgentSettings } from './agents';
 import { isLinux, isWindows } from './platform';
 
@@ -320,6 +321,25 @@ export function createMockBackend(): Backend {
       emitLive();
     }
     return out;
+  };
+  // Tags (#1034), as the core keeps them: cleaned, once per meeting whatever their case, one spelling everywhere.
+  const typedTags = (list: unknown): string[] => {
+    const out: string[] = [];
+    for (const raw of Array.isArray(list) ? list : []) {
+      const tag = cleanTag(String(raw));
+      if (!tag) continue;
+      if (tag.length > MAX_TAG_CHARS) throw `Étiquette trop longue (plus de ${MAX_TAG_CHARS} caractères).`;
+      if (!out.some((t) => tagKey(t) === tagKey(tag))) out.push(tag);
+    }
+    return out;
+  };
+  const spelled = (tag: string) => meetings.flatMap((m) => m.tags ?? []).find((t) => tagKey(t) === tagKey(tag)) ?? tag;
+  const addTags = (s: MeetingStore, tags: string[]) => {
+    const own = s.tags ?? [];
+    const added = tags.filter((t) => !own.some((o) => tagKey(o) === tagKey(t))).map(spelled);
+    if (own.length + added.length > 30) throw 'Trop d’étiquettes sur une réunion (plus de 30).';
+    s.tags = [...own, ...added];
+    return added.length > 0;
   };
   const bulkProjects = (ids: unknown, deleteMeetings: boolean, remove: boolean): BulkOutcome<number> => {
     const out: BulkOutcome<number> = { deleted: [], skipped: [], meetings: 0 };
@@ -755,6 +775,7 @@ export function createMockBackend(): Backend {
       open_actions: s.actions.filter((a) => a.status === 'open').length,
       segment_count: s.segments.length,
       snippet,
+      ...(s.tags?.length ? { tags: sortTags(s.tags) } : {}),
     };
   }
 
@@ -1354,6 +1375,8 @@ export function createMockBackend(): Backend {
       if (f.planned !== undefined) list = list.filter((s) => (s.meeting.status === 'planned') === f.planned);
       if (f.projectId) list = list.filter((s) => s.meeting.project_id === f.projectId);
       else if (f.noProject) list = list.filter((s) => !s.meeting.project_id);
+      const tag = cleanTag(f.tag ?? '');
+      if (tag) list = list.filter((s) => (s.tags ?? []).some((t) => tagKey(t) === tagKey(tag)));
       // Like the core: newest first, ties by id, so the pages asked with `offset` do not overlap.
       list.sort((x, y) => y.meeting.started_at.localeCompare(x.meeting.started_at) || y.meeting.id.localeCompare(x.meeting.id));
       const off = f.offset ?? 0;
@@ -1367,6 +1390,7 @@ export function createMockBackend(): Backend {
         report_versions: s.reports.map((r) => ({ version: r.version, generated_at: r.generated_at, correlated: r.correlated, edited: r.edited })),
         refs: s.refs, decisions: s.decisions, actions: s.actions.map(actionWithMeeting), drafts: s.drafts,
         ...(imports.has(s.meeting.id) ? { import: imports.get(s.meeting.id) } : {}),
+        ...(s.tags?.length ? { tags: sortTags(s.tags) } : {}),
       };
       return clone(detail);
     },
@@ -1406,6 +1430,47 @@ export function createMockBackend(): Backend {
       emit('steno://meetings', null);
       emitLive();
       return null;
+    },
+    set_meeting_tags: (a) => {
+      const s = find(a.id as string);
+      const tags = typedTags(a.tags);
+      if (tags.length > 30) throw 'Trop d’étiquettes sur une réunion (plus de 30).';
+      const before = s.tags;
+      s.tags = [];
+      try {
+        addTags(s, tags);
+      } catch (e) {
+        s.tags = before;
+        throw e;
+      }
+      emit('steno://meetings', null);
+      return sortTags(s.tags);
+    },
+    tag_meetings: (a) => {
+      const ids = bulkIds<string>(a.ids, (x) => typeof x === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(x));
+      const remove = typedTags(a.remove).map(tagKey);
+      const add = typedTags(a.add).filter((t) => !remove.includes(tagKey(t)));
+      const stores = ids.map((id) => meetings.find((m) => m.meeting.id === id)).filter((m): m is MeetingStore => !!m);
+      if (stores.some((m) => (m.tags ?? []).filter((t) => !remove.includes(tagKey(t))).length + add.filter((t) => !(m.tags ?? []).some((o) => tagKey(o) === tagKey(t))).length > 30))
+        throw 'Trop d’étiquettes sur une réunion (plus de 30).';
+      let changed = 0;
+      for (const m of stores) {
+        const before = m.tags?.length ?? 0;
+        m.tags = (m.tags ?? []).filter((t) => !remove.includes(tagKey(t)));
+        if (addTags(m, add) || m.tags.length !== before) changed++;
+      }
+      if (changed) emit('steno://meetings', null);
+      return changed;
+    },
+    list_tags: () => {
+      const counts = new Map<string, { tag: string; meetings: number }>();
+      for (const m of meetings) for (const t of m.tags ?? []) {
+        const c = counts.get(tagKey(t)) ?? { tag: t, meetings: 0 };
+        c.meetings++;
+        counts.set(tagKey(t), c);
+      }
+      const order = sortTags([...counts.values()].map((c) => c.tag));
+      return order.map((t) => counts.get(tagKey(t))!);
     },
     set_confidential: (a) => {
       const m = find(a.id as string).meeting;
@@ -1930,7 +1995,9 @@ export function createMockBackend(): Backend {
       if (!q) return [];
       const fq = fold(q);
       const hits: SearchHit[] = [];
-      for (const s of meetings.filter((m) => !a.projectId || m.meeting.project_id === Number(a.projectId))) {
+      const tag = cleanTag(String(a.tag ?? ''));
+      const tagged = (s?: MeetingStore) => !tag || (s?.tags ?? []).some((t) => tagKey(t) === tagKey(tag));
+      for (const s of meetings.filter((m) => (!a.projectId || m.meeting.project_id === Number(a.projectId)) && tagged(m))) {
         for (const seg of s.segments) {
           if (!seg.private && !seg.is_echo && fold(seg.text).includes(fq))
             hits.push({ meeting_id: s.meeting.id, title: s.meeting.title, started_at: s.meeting.started_at, kind: 'segment', snippet: seg.text, ts: seg.ts, segment_id: seg.id });
@@ -1950,6 +2017,7 @@ export function createMockBackend(): Backend {
       // The user's extracts, by title or comment (never sent to the agent).
       for (const e of extracts.map(extractView)) {
         if (!e?.title || !fold(e.title).includes(fq) || (a.projectId && e.project_id !== Number(a.projectId))) continue;
+        if (!tagged(meetings.find((m) => m.meeting.id === e.meeting_id))) continue;
         const first = e.sentences[0];
         hits.push({ meeting_id: e.meeting_id, title: e.meeting_title, started_at: e.meeting_started_at, kind: 'extract', snippet: e.title, ts: first?.ts ?? null, segment_id: first?.segment_id ?? null, extract_id: e.id });
       }

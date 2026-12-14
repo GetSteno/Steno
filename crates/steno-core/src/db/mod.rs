@@ -21,6 +21,7 @@ mod search;
 mod segments;
 mod shares;
 mod sources;
+mod tags;
 #[cfg(test)]
 mod tests;
 
@@ -76,6 +77,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("migrations/025_segment_edits.sql"),
     include_str!("migrations/026_report_edits.sql"),
     include_str!("migrations/028_chapters.sql"),
+    include_str!("migrations/029_meeting_tags.sql"),
 ];
 
 fn migrations() -> Migrations<'static> {

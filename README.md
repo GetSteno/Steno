@@ -254,6 +254,14 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
   from the command line: `steno export-selection --meetings <id>… | --projects <id>… --out <dir>
   [--transcript] [--password-file <file>]`, `steno import <file>.zip`, `steno meetings delete <id>…
   [--yes]`.
+- **Tags**: give a meeting your own tags ("hiring", "to review"…) under its title, or add and
+  remove one on every selected meeting with the tag button of the Meetings list's selection bar; tags already used are
+  suggested while you type, and case does not make two tags. The Meetings list (Filters) and the
+  Search page show only the meetings with a tag. Tags go in the note vault's `tags` header, in a
+  meeting's `.steno` file (importing it adds the sender's tags, which you can remove), and in `steno
+  mcp`'s `search_meetings` (a `tag` filter). Only you type them: the AI never proposes any. A
+  confidential meeting keeps its tags on this computer and stays out of `steno mcp` and the exports
+  as before.
 - **History**: full-text search, decisions and actions, natural-language questions, and a
   read-only MCP server (`steno mcp`) for your agents, which also exposes projects (status, open
   actions with their checks, standing decisions) and your extracts, and filters every tool by
@@ -630,7 +638,7 @@ The interface language and the consent message are shared when the file has them
   project) or deleted loses that file; other files in the folder are never touched.
   **Note vault format** (Obsidian and similar, off by default, in the same place): readable names
   that keep a short id, `2026-12-04 Weekly committee [a1b2c3].md`; a YAML header (`date`,
-  `project`, `participants`, `tags`, `duration` in minutes, `steno_id`); optional `[[wikilinks]]`
+  `project`, `participants`, `tags` with the meeting's own tags, `duration` in minutes, `steno_id`); optional `[[wikilinks]]`
   to the project and the participants; actions as tasks (`- [ ] who: what (due)`, `- [x]` once
   done); a decision that replaces an earlier one says so. Renaming a meeting or its project
   rewrites the file under its new name; a confidential or deleted meeting loses its file, found by

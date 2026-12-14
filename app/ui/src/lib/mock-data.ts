@@ -21,6 +21,8 @@ export type MeetingStore = {
   chapters?: { id: number; segment_id: number; title: string }[];
   /** Extracts the summary suggests, not kept nor dismissed yet (issue #1030). */
   suggestions?: { id: number; title: string; segment_ids: number[] }[];
+  /** The user's tags (#1034). */
+  tags?: string[];
 };
 
 // ---------- Dates ----------
@@ -345,6 +347,7 @@ function huddle(): MeetingStore {
       { id: nextIds.action(), meeting_id: id, owner: 'Inès', text: 'Ouvrir un ticket chez le fournisseur des cadenas', due: iso(dayAt(1, 18, 0)).slice(0, 10), status: 'done' },
     ],
     drafts: [],
+    tags: ['incident'],
   };
 }
 
@@ -433,6 +436,7 @@ function incident(): MeetingStore {
       { id: nextIds.action(), meeting_id: id, owner: 'Karim', text: 'Prévenir les clients concernés', due: iso(dayAt(5, 18, 0)).slice(0, 10), status: 'done' },
     ],
     drafts: [],
+    tags: ['incident', 'à relire'],
   };
 }
 

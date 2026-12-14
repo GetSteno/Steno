@@ -3,7 +3,7 @@
   import { onMount, untrack } from 'svelte';
   import { api, onEvent, onResync } from '../lib/api';
   import { router, href, setQuery } from '../lib/router.svelte';
-  import type { Request, SearchHit } from '../lib/types';
+  import type { Request, SearchHit, TagCount } from '../lib/types';
   import { cleanSnippet, debounce, highlight, requestAnnouncement, shortDate, time, dayLabel } from '../lib/format';
   import { prefs } from '../lib/prefs.svelte';
   import { toastError } from '../lib/ui.svelte';
@@ -17,6 +17,9 @@
   // Project filter (`?project=<id>`): the search, and a question to the AI, stay in its meetings.
   let projectId = $state(router.route.query.project ?? '');
   const scope = $derived(projectId ? Number(projectId) : undefined);
+  // Tag filter (`?tag=<tag>`, #1034): only the meetings that carry it.
+  let tag = $state(router.route.query.tag ?? '');
+  let tagList = $state<TagCount[]>([]);
   let hits = $state<SearchHit[]>([]);
   let searched = $state('');
   let aiReq = $state<Request | null>(null);
@@ -32,14 +35,14 @@
     if (router.route.path !== '/search') return;
     const my = ++seq;
     const q = query.trim();
-    setQuery({ q: q || null, project: projectId || null });
+    setQuery({ q: q || null, project: projectId || null, tag: tag || null });
     if (!q) {
       hits = [];
       searched = '';
       return;
     }
     try {
-      const h = await api.search(q, scope);
+      const h = await api.search(q, scope, tag || undefined);
       if (my !== seq) return;
       hits = h;
       searched = q;
@@ -66,6 +69,10 @@
 
   onMount(() => {
     if (!projects.loaded) loadProjects();
+    api.listTags().then(
+      (l) => (tagList = l ?? []),
+      () => {},
+    );
     if (query) run();
     input?.focus();
     const uns = [
@@ -164,6 +171,13 @@
         <select class="input projsel" bind:value={projectId} onchange={run} aria-label={t('Projet')}>
           <option value="">{t('Tous les projets')}</option>
           {#each projects.list as p (p.id)}<option value={String(p.id)}>{p.name}</option>{/each}
+        </select>
+      {/if}
+      {#if tagList.length || tag}
+        <select class="input projsel" bind:value={tag} onchange={run} aria-label={t('Étiquette')}>
+          <option value="">{t('Toutes les étiquettes')}</option>
+          {#if tag && !tagList.some((x) => x.tag.toLowerCase() === tag.toLowerCase())}<option value={tag}>{tag}</option>{/if}
+          {#each tagList as x (x.tag)}<option value={x.tag}>{x.tag}</option>{/each}
         </select>
       {/if}
       <AgentGate align="end">

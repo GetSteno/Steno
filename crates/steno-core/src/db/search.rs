@@ -50,9 +50,16 @@ impl Db {
     /// [`Db::search`] limited to one project's meetings (`None`: all of them). The user's own
     /// search also finds their extracts by title or comment (`extract` hits, last).
     pub fn search_in(&self, query: &str, limit: i64, project_id: Option<i64>) -> Result<Vec<SearchHit>> {
+        self.search_filtered(query, limit, project_id, None)
+    }
+
+    /// [`Db::search_in`] also limited to the meetings with the tag `tag` (compared without case;
+    /// `None` or empty: all of them).
+    pub fn search_filtered(&self, query: &str, limit: i64, project_id: Option<i64>, tag: Option<&str>) -> Result<Vec<SearchHit>> {
         let Some(q) = fts_query(query) else { return Ok(vec![]) };
-        let mut hits = self.search_fts(&q, limit, true, project_id)?;
-        hits.extend(self.search_extracts(query, limit, project_id)?);
+        let tag = tag.and_then(crate::inbound::tags::filter_key);
+        let mut hits = self.search_fts(&q, limit, true, project_id, tag.as_deref())?;
+        hits.extend(self.search_extracts(query, limit, project_id, tag.as_deref())?);
         Ok(hits)
     }
 
@@ -63,8 +70,15 @@ impl Db {
 
     /// [`Db::search_public`] limited to one project's meetings (`None`: all of them).
     pub fn search_public_in(&self, query: &str, limit: i64, project_id: Option<i64>) -> Result<Vec<SearchHit>> {
+        self.search_public_filtered(query, limit, project_id, None)
+    }
+
+    /// [`Db::search_public_in`] also limited to the meetings with the tag `tag` (compared without
+    /// case; `None` or empty: all of them).
+    pub fn search_public_filtered(&self, query: &str, limit: i64, project_id: Option<i64>, tag: Option<&str>) -> Result<Vec<SearchHit>> {
         let Some(q) = fts_query(query) else { return Ok(vec![]) };
-        self.search_fts(&q, limit, false, project_id)
+        let tag = tag.and_then(crate::inbound::tags::filter_key);
+        self.search_fts(&q, limit, false, project_id, tag.as_deref())
     }
 
     /// "At least one word" search for natural-language questions. The excerpts go to the AI
@@ -76,20 +90,28 @@ impl Db {
     /// [`Db::search_relevant`] in the meetings the request may draw from.
     pub fn search_relevant_in(&self, question: &str, limit: i64, scope: RequestScope) -> Result<Vec<SearchHit>> {
         let Some(q) = fts_query_any(question) else { return Ok(vec![]) };
-        self.search_fts(&q, limit, false, scope.project_id())
+        self.search_fts(&q, limit, false, scope.project_id(), None)
     }
 
-    fn search_fts(&self, q: &str, limit: i64, include_confidential: bool, project_id: Option<i64>) -> Result<Vec<SearchHit>> {
+    /// `tag`: the key of the tag the meetings must have (`None`: any meeting).
+    fn search_fts(
+        &self,
+        q: &str,
+        limit: i64,
+        include_confidential: bool,
+        project_id: Option<i64>,
+        tag: Option<&str>,
+    ) -> Result<Vec<SearchHit>> {
         self.with(|c| {
             let mut out = vec![];
             let mut st = c.prepare(
                 "SELECT s.meeting_id, m.title, m.started_at, snippet(segments_fts, 0, '', '', '…', 16), s.ts, s.id \
                  FROM segments_fts JOIN segments s ON s.id = segments_fts.rowid JOIN meetings m ON m.id = s.meeting_id \
                  WHERE segments_fts MATCH ?1 AND s.private = 0 AND s.is_echo = 0 AND (?3 OR m.confidential = 0) \
-                   AND (?4 IS NULL OR m.project_id = ?4) \
+                   AND (?4 IS NULL OR m.project_id = ?4) AND (?5 IS NULL OR EXISTS (SELECT 1 FROM meeting_tags g WHERE g.meeting_id = m.id AND g.tag_key = ?5)) \
                  ORDER BY bm25(segments_fts) LIMIT ?2",
             )?;
-            let rows = st.query_map(params![q, limit, include_confidential, project_id], |r| {
+            let rows = st.query_map(params![q, limit, include_confidential, project_id, tag], |r| {
                 Ok(SearchHit {
                     meeting_id: r.get(0)?,
                     title: r.get(1)?,
@@ -109,10 +131,10 @@ impl Db {
                 "SELECT n.meeting_id, m.title, m.started_at, snippet(notes_fts, 0, '', '', '…', 16), n.ts \
                  FROM notes_fts JOIN notes n ON n.id = notes_fts.rowid JOIN meetings m ON m.id = n.meeting_id \
                  WHERE notes_fts MATCH ?1 AND n.private = 0 AND (?3 OR m.confidential = 0) \
-                   AND (?4 IS NULL OR m.project_id = ?4) \
+                   AND (?4 IS NULL OR m.project_id = ?4) AND (?5 IS NULL OR EXISTS (SELECT 1 FROM meeting_tags g WHERE g.meeting_id = m.id AND g.tag_key = ?5)) \
                  ORDER BY bm25(notes_fts) LIMIT ?2",
             )?;
-            let rows = st.query_map(params![q, limit, include_confidential, project_id], |r| {
+            let rows = st.query_map(params![q, limit, include_confidential, project_id, tag], |r| {
                 Ok(SearchHit {
                     meeting_id: r.get(0)?,
                     title: r.get(1)?,
@@ -131,9 +153,10 @@ impl Db {
                 "SELECT r.meeting_id, m.title, m.started_at, snippet(reports_fts, 0, '', '', '…', 16) \
                  FROM reports_fts JOIN reports r ON r.rowid = reports_fts.rowid JOIN meetings m ON m.id = r.meeting_id \
                  WHERE reports_fts MATCH ?1 AND (?3 OR m.confidential = 0) AND (?4 IS NULL OR m.project_id = ?4) \
+                   AND (?5 IS NULL OR EXISTS (SELECT 1 FROM meeting_tags g WHERE g.meeting_id = m.id AND g.tag_key = ?5)) \
                  ORDER BY bm25(reports_fts) LIMIT ?2",
             )?;
-            let rows = st.query_map(params![q, limit, include_confidential, project_id], |r| {
+            let rows = st.query_map(params![q, limit, include_confidential, project_id, tag], |r| {
                 Ok(SearchHit {
                     meeting_id: r.get(0)?,
                     title: r.get(1)?,

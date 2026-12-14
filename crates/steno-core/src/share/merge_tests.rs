@@ -516,3 +516,15 @@ fn merged_sentences_have_no_kept_audio() {
     assert_eq!(silent, ["Hugo prépare la note de version pour jeudi.", "On garde la sortie au 15 décembre, sans exception."]);
     assert_eq!(segments.len() - silent.len(), 3, "the recipient's own sentences stay playable");
 }
+
+/// A merged file adds its tags (#1034) to the meeting, as an import does: the meeting's own stay.
+#[test]
+fn a_merged_file_adds_its_tags() {
+    let sender = sender();
+    sender.set_meeting_tags(ID, &["Revue Q4".into(), "nova".into()]).unwrap();
+    let file = file_of(&sender, "2026-11-25T08:00:00Z");
+    let recipient = recipient();
+    recipient.set_meeting_tags(TARGET, &["Nova".into()]).unwrap();
+    recipient.merge_meeting_file(&file, None, TARGET).unwrap();
+    assert_eq!(recipient.db().meeting_tags(TARGET).unwrap(), ["Nova", "Revue Q4"]);
+}

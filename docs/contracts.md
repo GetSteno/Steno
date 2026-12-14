@@ -345,8 +345,9 @@ Migrations after `001_init.sql` (the schema above):
 | `025_segment_edits.sql` | `segments.original_text TEXT`: a sentence corrected by hand (#1025, `edit_segment`) keeps there the text it was transcribed with (`NULL`: never corrected, or restored). `segments.text` stays what everything reads (search and its full-text index, extracts, exports, `.steno` files, the MCP server, a summary written again); the sentence's times, speaker and aside mark never change. The end-of-meeting re-transcription leaves a corrected sentence alone; a newer `.steno` file of an imported meeting keeps the correction on a sentence the file still gives as it was transcribed (same `ts`, same text). |
 | `026_report_edits.sql` | A summary edited by hand (#1026, `edit_report`): `edited INTEGER NOT NULL DEFAULT 0` on `report_versions` and on `reports` (the current version). An edit is a new version, marked `edited = 1`, with the agent and correlation of the version it changes and the date of the edit; the same text adds nothing. `restore_report_version` adds a copy of an earlier version as the newest one, with its text, agent, date, correlation and `edited` mark. What everything reads is the current text: exports, the copy for chat and mail, the vault export, `.steno` files, `steno mcp`, a correlation and the project status. A `.steno` file does not carry the mark. The decisions and actions are not changed by an edit (first step). |
 | `028_chapters.sql` | Chapters of a meeting's transcript and suggested extracts (#1030), written by the summary job with the summary, in the same transaction. `chapters(id INTEGER PRIMARY KEY, meeting_id NOT NULL REFERENCES meetings(id) ON DELETE CASCADE, segment_id NOT NULL REFERENCES segments(id) ON DELETE CASCADE, title TEXT NOT NULL)`, indexes on `meeting_id` and `segment_id`: a topic the summary found, starting at a sentence (one chapter per sentence at most). `extract_suggestions(id INTEGER PRIMARY KEY, meeting_id NOT NULL REFERENCES meetings(id) ON DELETE CASCADE, title TEXT NOT NULL)`, index on `meeting_id`, and `extract_suggestion_segments(suggestion_id REFERENCES extract_suggestions(id) ON DELETE CASCADE, segment_id REFERENCES segments(id) ON DELETE CASCADE, PRIMARY KEY (suggestion_id, segment_id))`, index on `segment_id`: an extract suggested for a moment behind a decision or an action, which only becomes a row of `extracts` when the user keeps it (`keep_extract_suggestion`; dismissed, it is deleted). Both belong to the summary that wrote them: a summary written again (by the agent, or brought by a newer `.steno` file) replaces them; editing the summary by hand, restoring an earlier version or a correlation keeps them. Only sentences of the meeting that are neither an aside nor an echo are saved, and what is read leaves out a sentence that became one. A deleted sentence takes its chapter with it and leaves the suggestions it was in; a transcript rewritten with new sentence ids (a newer `.steno` file) brings the file's chapters, or none. A confidential meeting has no suggestion (none is saved for it, and making a meeting confidential deletes them) and only the chapters of a summary the local AI wrote (making a meeting confidential deletes its chapters). |
+| `029_meeting_tags.sql` | Tags on meetings (#1034): `meeting_tags(meeting_id NOT NULL REFERENCES meetings(id) ON DELETE CASCADE, tag NOT NULL, tag_key NOT NULL, PRIMARY KEY (meeting_id, tag_key)) WITHOUT ROWID`, index `meeting_tags(tag_key)`. Free labels typed by the user (`set_meeting_tags`, `tag_meetings`), never proposed by an AI; `tag`: as shown, `tag_key`: its lowercase form, what tags are compared by (a meeting has a tag once whatever its case; a tag typed again takes the spelling it already has elsewhere). At most 30 tags of 40 characters on a meeting. A filter of the meetings list, the search and `steno mcp` (`search_meetings`), written in the note-vault export's `tags` header and carried by `.steno` files. A confidential meeting keeps its tags on the computer: like the meeting, they stay out of `steno mcp`, exports and `.steno` files. "Delete everything" empties it. |
 
-The three tables of `003` and `005`, `meeting_shares` (`017`), `meeting_merges` (`019`), `meeting_audio` (`023`), `extracts` (`024`), `chapters` and `extract_suggestions` (`028`) are children of `meetings` with `ON DELETE CASCADE` (`extract_segments` of `extracts` and of `segments`, `chapters` of `segments`, `extract_suggestion_segments` of `extract_suggestions` and of `segments`); `project_shares` (`018`) is a child of `projects` with `ON DELETE CASCADE`.
+The three tables of `003` and `005`, `meeting_shares` (`017`), `meeting_merges` (`019`), `meeting_audio` (`023`), `extracts` (`024`), `chapters` and `extract_suggestions` (`028`) are children of `meetings` with `ON DELETE CASCADE` (`extract_segments` of `extracts` and of `segments`, `chapters` of `segments`, `extract_suggestion_segments` of `extract_suggestions` and of `segments`); `project_shares` (`018`) is a child of `projects` with `ON DELETE CASCADE`; so is `meeting_tags` (`029`) of `meetings`.
 
 ---
 
@@ -1040,7 +1041,9 @@ Structure (default values):
   (or a folder), ` (2)`, ` (3)`… goes before the short id. The file starts with a YAML header:
   `date` (`YYYY-MM-DD`), `project` (if any), `participants` (people who spoke outside the asides:
   the names given to speakers, `profile.name` for « Moi »; the named speakers when the
-  transcript is gone), `tags` (`steno` and the project's slug), `duration` (minutes, when the end
+  transcript is gone), `tags` (`steno`, the project's slug, then the meeting's own tags (#1034) as a
+  vault takes them: white space becomes `-`, characters other than letters, digits, `_`, `-` and `/`
+  are left out, a tag left empty or with only digits is dropped, a repeat too; written quoted), `duration` (minutes, when the end
   is known) and `steno_id` (the meeting id). Actions are tasks, `- [ ] who: what (due)`, `- [x]`
   once done, in place of the summary's own Actions list; decisions say the earlier decision they
   replace, or that a later meeting replaced them (never quoting a confidential meeting). Headings
@@ -1202,7 +1205,10 @@ type Meeting = { id: string; title: string | null; title_source: string | null;
   call_app: string | null /* id of the call's app (teams, slack…), null when started without a call */;
   project_id: number | null /* project of the meeting (at most one) */ };
 type MeetingSummary = Meeting & { correlated: boolean; open_actions: number;
-  segment_count: number; snippet: string | null };
+  segment_count: number; snippet: string | null;
+  tags?: string[] /* the user's tags (#1034), in reading order (case, accents and punctuation aside); absent when none */ };
+// A tag used on meetings, with how many meetings have it (`list_tags`).
+type TagCount = { tag: string; meetings: number };
 type Segment = { id: number; meeting_id: string; seq: number; ts: string; t0: number | null; t1: number | null;
   channel: Channel; speaker: string; text: string; private: boolean; is_echo: boolean; request_id: string | null;
   original_text: string | null /* corrected by hand: the text it was transcribed with (edit_segment) */ };
@@ -1265,7 +1271,8 @@ type Draft = { id: number; kind: string; target: string | null; body: string; cr
 type MeetingDetail = { meeting: Meeting; speakers: Speaker[]; notes: Note[]; requests: Request[];
   report: Report | null; report_versions: ReportVersion[]; refs: ReportRef[];
   decisions: Decision[]; actions: Action[]; drafts: Draft[];
-  import?: MeetingImport | null /* imported from a `.steno` file; absent for the user's own meetings */ };
+  import?: MeetingImport | null /* imported from a `.steno` file; absent for the user's own meetings */;
+  tags?: string[] /* as in MeetingSummary */ };
 type MeetingImport = { from: string | null /* sender's name, when the file gives one */; imported_at: string;
   exported_at: string /* when the file was written (its revision), RFC 3339 UTC */ };
 // What a `.steno` file holds, of either kind (`inspect_meeting_file`): nothing is written.
@@ -1433,13 +1440,16 @@ type RecordingImport = { id: string; file_name: string; title: string;
 | `ask_history` | `query: string, projectId?: number` | `Request`. With `projectId`: only that project's meetings are searched, its base context and status are added, its agent answers (`Request.project_id`); refused for a confidential project |
 | `cancel_request` | `id: string` | `null` |
 | `recent_requests` | `limit: number` | `Request[]` |
-| `list_meetings` | `filter: { query?, from?, to?, correlated?: boolean, openActions?: boolean, planned?: boolean, projectId?: number, noProject?: boolean, limit?, offset? }` (`planned: false`: leaves out the planned meetings, whatever their date, so the sidebar's « Récentes » lists the meetings held and the live one; `planned: true`: only them; `noProject`: meetings without a project; ignored with `projectId`; `limit` defaults to 200, at most 5000) | `MeetingSummary[]`, newest first (`started_at`, then `id`, both descending), so pages asked with `offset` never overlap |
+| `list_meetings` | `filter: { query?, from?, to?, correlated?: boolean, openActions?: boolean, planned?: boolean, projectId?: number, noProject?: boolean, tag?: string, limit?, offset? }` (`tag`: meetings with that tag, compared without case, a leading `#` and extra spaces ignored, empty: no filter; `planned: false`: leaves out the planned meetings, whatever their date, so the sidebar's « Récentes » lists the meetings held and the live one; `planned: true`: only them; `noProject`: meetings without a project; ignored with `projectId`; `limit` defaults to 200, at most 5000) | `MeetingSummary[]`, newest first (`started_at`, then `id`, both descending), so pages asked with `offset` never overlap |
 | `get_meeting` | `id` | `MeetingDetail` |
 | `get_transcript` | `id, includePrivate: boolean` | `Segment[]` |
 | `get_report_version` | `id, version: number` | `Report` |
 | `edit_report` | `id: string, markdown: string` | `Report`: the summary's text as the user wrote it (at most 2 MiB, cleaned as a multi-line text; empty refused: « le compte rendu est vide »). It is a new version marked `edited`, from the current one's agent and correlation, next to the versions regeneration keeps; the same text adds nothing. No AI is asked, so a confidential meeting may be edited. Refused while the meeting is being listened to (`live`), and when it has no summary yet. Event `steno://report`; the automatic exports are queued again and, for a meeting of a project whose status is followed, the status is written again, as after a new summary. The decisions and actions are not changed (first step, issue #1026) |
 | `restore_report_version` | `id: string, version: number` | `Report`: makes an earlier version the current one again, as a copy added as the newest version with its text, agent, date, correlation and `edited` mark, so every version stays in the history; the same text as the current one adds nothing; `version introuvable` for an unknown number. Same refusals and effects as `edit_report` |
 | `rename_meeting` | `id, title` | `null` (an empty title is refused; unknown meeting: "meeting not found") |
+| `set_meeting_tags` | `id, tags: string[]` | `string[]`: the meeting's tags as saved (#1034), replacing its previous ones. Each tag on one line, white space collapsed, a leading `#` removed; empty ones and repeats (compared without case) left out; a tag already used on another meeting takes the spelling it has there. Refused: a tag of more than 40 characters, more than 30 tags, an unknown meeting. Emits `steno://meetings`; the meeting's note-vault export is written again (its `tags` header) |
+| `tag_meetings` | `ids: string[], add?: string[], remove?: string[]` | `number`: meetings whose tags changed. Adds `add` to each meeting of `ids` and removes `remove` (compared without case; a tag in both is removed), the selection of the meetings list. `ids` as for [Bulk deletion ids](#bulk-deletion-ids) (unknown ones left out); tags as for `set_meeting_tags`. Refused as a whole, nothing changed, when a meeting would have more than 30 tags. Emits `steno://meetings`; the note-vault exports of the meetings changed are written again |
+| `list_tags` | — | `TagCount[]`: every tag used on a meeting (confidential ones included: the user's own list), in reading order (case, accents and punctuation aside), with its number of meetings: suggestions while typing, the tag filter of the meetings list and of the search |
 | `set_confidential` | `id, on: boolean` | `null` |
 | `get_meeting_audio` | `id` | `MeetingAudio` (`state: "off"` when the meeting keeps no audio; never the audio itself) |
 | `set_keep_audio` | `id, on: boolean` | `MeetingAudio` (on: refused for a confidential meeting or project, and for an ended meeting whose recording is gone; an ended meeting has its audio kept at once. Off: deletes the kept audio at once, « Supprimer l'audio », transcript and summary kept) |
@@ -1510,7 +1520,7 @@ type RecordingImport = { id: string; file_name: string; title: string;
 | `import_archive` | `data: string` (base64, 32 MB at most), `password?: string, projectId?: number, confidential?: boolean, update?: boolean` | `ArchiveImportOutcome`: each file imported in its own transaction ("`.steno` files", Archives): a meeting file as by `import_meeting_file`, into `projectId` (none: no project); a project file as by `import_project_file`, into the project already imported from a file of the same project when it is not archived, otherwise into a new one; `confidential` and `update` as there. A file that cannot be read, or whose import fails, is listed with its reason and nothing of it is written; the others are imported. Never merged. One `steno://meetings` at the end, when something was written. Refused, writing nothing, for an unknown or archived `projectId`, and as `inspect_archive` refuses the archive |
 | `print_window` | — | `null` (app: prints the window, hence PDF; outside the app: `window.print()` in the interface) |
 | `open_main` | `route?: string` | `null` (app: shows the main window with the Dock icon and opens `route` in it; called by the menu bar panel; outside the app the UI navigates by itself) |
-| `search` | `query, projectId?: number` | `SearchHit[]`: at most 100 sentences (`segment`), then at most 100 notes (`note`, none typed during an aside; `ts`: when it was started), then at most 100 summary hits (`report`), then at most 100 extracts found by their title or comment (`extract`, the user's own search only: never in what the agent or the MCP server reads), each kind by relevance, not by date. With `projectId`: that project's meetings only. The search screen says when a kind reached 100 and shows the date range of the earliest and latest meeting found |
+| `search` | `query, projectId?: number, tag?: string` | `SearchHit[]`: at most 100 sentences (`segment`), then at most 100 notes (`note`, none typed during an aside; `ts`: when it was started), then at most 100 summary hits (`report`), then at most 100 extracts found by their title or comment (`extract`, the user's own search only: never in what the agent or the MCP server reads), each kind by relevance, not by date. With `projectId`: that project's meetings only; with `tag`: the meetings with that tag only (as the `tag` of `list_meetings`). The search screen says when a kind reached 100 and shows the date range of the earliest and latest meeting found |
 | `list_actions` | `filter: { status?, owner?, from?, to?, projectId?: number }` | `Action[]` |
 | `set_action_status` | `id: number, status` | `null` |
 | `list_decisions` | `since?: string, projectId?: number` | `Decision[]` |
@@ -1659,7 +1669,7 @@ the file; the user passes it on as they like, nothing is sent anywhere. Version 
   url, verified: bool, note }], decisions: [{ text }], actions: [{ owner, text, due, status: "open" | "done",
   check: { status, evidence, url, checked_at } | null }], speakers: [{ label, display_name }],
   participants: [{ name }], segments: [{ ts, t0, t1, speaker, text }], notes: [{ ts, at_s, kind: "text" | "mark",
-  text }], chapters: [{ segment, title }] }`. `segments` and `notes` only when `transcript` is true; `chapters` (#1030) only
+  text }], chapters: [{ segment, title }], tags: ["<tag>"] }` (`tags`: the sender's tags on the meeting, absent when it has none). `segments` and `notes` only when `transcript` is true; `chapters` (#1030) only
   with the transcript and a summary: the transcript's chapters, each at the sentence `segment` (its position in
   `segments`, from 0) (`notes`: the sender's notepad, its
   outline as typed, without the notes of an aside; `at_s` on the timeline of `t0`, may be `null`). `refs` are the summary's links to code and tools (`report_refs`, `ReportRef`
@@ -1667,8 +1677,13 @@ the file; the user passes it on as they like, nothing is sent anywhere. Version 
   the action (`ActionCheck`, `evidence` may be `null`).
 
 Unknown fields are ignored (a later version 1 may add some); a higher `version` is refused with « this
-file was made by a newer version of Sténo ». `refs`, `check`, `notes` and `chapters` were added within version 1: a
-file without them has no references, no checks, no notes and no chapters.
+file was made by a newer version of Sténo ». `refs`, `check`, `notes`, `chapters` and `tags` were added within version 1: a
+file without them has no references, no checks, no notes, no chapters and no tags. An import, an update from a newer
+file and a merge add the file's tags to the meeting (an extract's file has none), never removing the
+recipient's own; the recipient may remove them afterwards. Read from a file, `tags` is a list of at most
+1,000 strings (more is refused); each is cleaned as a typed tag (`set_meeting_tags`), and an empty one,
+one longer than 40 characters once cleaned or a repeat is left out, never a reason to refuse the file;
+the first 30 are kept, and no more than 30 in all on the meeting.
 
 **Export** (`export_meeting_file`, `steno export <id> --format steno [--password-file <file>]`,
 protected by a password when one is given: "Protected files" below): refused for a confidential
@@ -2220,6 +2235,7 @@ outputs of the user's agent, requests to its servers) is an input, read with the
 | HTTP API requests | `steno serve` clients | [§7](#7-http-backend-steno-serve) |
 | Bulk deletion ids | the lists of meetings or projects to delete (`delete_meetings`, `delete_projects` and their previews; `steno meetings delete`) | [Bulk deletion ids](#bulk-deletion-ids) below |
 | Extract selections | the sentences and title of a new extract (`create_extract`, `rename_extract`) | [§5 Commands](#commands), `create_extract`: at most 2,000 sentence ids (the HTTP dispatcher keeps at most 2,001 as it reads them, the Tauri command refuses more), each one checked against the meeting (not private, not an echo); the title on one line, 500 characters at most (`inbound::text::checked_line`) |
+| Meeting tags | the tags the user types (`set_meeting_tags`, `tag_meetings`), a tag filter (`tag` of `list_meetings`, `search`, `search_meetings`), the `tags` of a `.steno` file | `crates/steno-core/src/inbound/tags.rs`: each tag on one line (`inbound::text::single_line`), a leading `#` removed, compared by its lowercase form. Typed: refused over 40 characters or over 30 tags once repeats are left out, empty ones left out. From a file: [§5 `.steno` files](#steno-files), cleaned, never refused (1,000 entries at most). A filter that is empty once cleaned filters nothing |
 | Selection ids | the lists of meetings or projects to share at once (`preview_share_selection`, `export_selection_archive`, `save_selection_archive`; `steno export-selection`) | [Selection ids](#selection-ids) below |
 | CLI files | files given to the `steno` CLI | [CLI files](#cli-files) below |
 | Update metadata | the description of a new version, read when checking for updates | [Update metadata](#update-metadata) below |
@@ -2575,6 +2591,12 @@ before done ones): `{"actions": […], "next_offset"}` / `{"decisions": […], "
 refused) are non-negative integers (a string of digits is accepted); `next_offset` is the `offset`
 of the next page, `null` on the last one. Confidential meetings are left out before the page is
 cut. `list_actions` also takes `from` / `to`, ISO dates of the meeting (included).
+
+`search_meetings` takes an optional `tag` (#1034): only the meetings with that tag, compared without
+case (a leading `#` and extra spaces ignored), for the meetings and the hits alike; a `tag` alone,
+without a word to search for, lists the meetings with it (as `from`, `to` or `project` does). Each
+meeting of its result carries its `tags` (`[]` when none), and `get_meeting` its `tags` (absent when
+none). A confidential meeting stays out whatever its tags.
 
 `list_extracts` answers the user's extracts (#947) one page at a time, as `list_actions`:
 `{"extracts": […], "next_offset"}`, each `{id, meeting_id, meeting_title, meeting_started_at,

@@ -2,7 +2,7 @@
   import { onMount, untrack } from 'svelte';
   import { api, onEvent } from '../lib/api';
   import { router, href } from '../lib/router.svelte';
-  import type { MeetingFilter, MeetingSummary, Upcoming } from '../lib/types';
+  import type { MeetingFilter, MeetingSummary, TagCount, Upcoming } from '../lib/types';
   import { navigate } from '../lib/router.svelte';
   import PlanDialog from '../lib/components/PlanDialog.svelte';
   import { cleanSnippet, debounce, duration, highlight, isoDate, time, upcomingDay } from '../lib/format';
@@ -21,6 +21,8 @@
   import { createSelection, escapeClears } from '../lib/selection.svelte';
   import SelectionBar from '../lib/components/SelectionBar.svelte';
   import BulkDeleteDialog, { type BulkDeleteRequest } from '../lib/components/BulkDeleteDialog.svelte';
+  import BulkTagDialog, { type BulkTagRequest } from '../lib/components/BulkTagDialog.svelte';
+  import { tagKey } from '../lib/tags';
 
   let query = $state('');
   let period = $state<'all' | '7' | '30' | 'custom'>('all');
@@ -30,6 +32,17 @@
   let openActions = $state(false);
   /** `all`, `none` (sans projet) ou l'identifiant d'un projet. */
   let project = $state('all');
+  /** Tag filter (#1034): `''` for every meeting. */
+  let tag = $state('');
+  /** The tags used on meetings, for the filter. */
+  let tagList = $state<TagCount[]>([]);
+  async function loadTags() {
+    try {
+      tagList = (await api.listTags()) ?? [];
+    } catch {
+      tagList = [];
+    }
+  }
   let list = $state<MeetingSummary[]>([]);
   let loading = $state(true);
   /** The last page asked for was full: older meetings may follow. */
@@ -38,7 +51,9 @@
   let showFilters = $state(false);
 
   const selected = $derived(router.route.parts[1]);
-  const activeFilters = $derived((period !== 'all' ? 1 : 0) + (correlated !== 'all' ? 1 : 0) + (openActions ? 1 : 0) + (project !== 'all' ? 1 : 0));
+  const activeFilters = $derived(
+    (period !== 'all' ? 1 : 0) + (correlated !== 'all' ? 1 : 0) + (openActions ? 1 : 0) + (project !== 'all' ? 1 : 0) + (tag ? 1 : 0),
+  );
 
   /** Meetings asked for at a time; "Show older meetings" asks for the next page. */
   const PAGE = 100;
@@ -58,6 +73,7 @@
     if (openActions) f.openActions = true;
     if (project === 'none') f.noProject = true;
     else if (project !== 'all') f.projectId = Number(project);
+    if (tag) f.tag = tag;
     return f;
   }
 
@@ -120,7 +136,7 @@
   $effect(() => {
     // Reload on every filter change. The text query is not part of it: it goes through the
     // debounce (`loadSoon`), otherwise every keystroke would run one more search.
-    void [period, from, to, correlated, openActions, project];
+    void [period, from, to, correlated, openActions, project, tag];
     untrack(() => load(PAGE, true));
   });
 
@@ -136,11 +152,13 @@
   }
   onMount(() => {
     loadUpcoming();
+    loadTags();
     // Back from System Settings (or from the macOS prompt): calendar access may have changed.
     window.addEventListener('focus', loadUpcoming);
     const off = onEvent('steno://meetings', () => {
       reload();
       loadUpcoming();
+      loadTags();
     });
     return () => {
       off();
@@ -219,6 +237,15 @@
   }
   function askShare() {
     askShareSelection({ meetingIds: [...selection.ids] }, selectedNames());
+  }
+  let tagging = $state<BulkTagRequest | null>(null);
+  function askTags() {
+    const tags: string[] = [];
+    for (const m of list) {
+      if (!selection.has(m.id)) continue;
+      for (const x of m.tags ?? []) if (!tags.some((y) => tagKey(y) === tagKey(x))) tags.push(x);
+    }
+    tagging = { ids: [...selection.ids], tags };
   }
   function deleted(ids: (string | number)[]) {
     selection.clear();
@@ -301,6 +328,16 @@
               </select>
             </div>
           {/if}
+          {#if tagList.length || tag}
+            <div class="frow">
+              <span class="faint small">{t('Étiquette')}</span>
+              <select class="input" bind:value={tag} aria-label={t('Étiquette')}>
+                <option value="">{t('Toutes')}</option>
+                {#if tag && !tagList.some((x) => tagKey(x.tag) === tagKey(tag))}<option value={tag}>{tag}</option>{/if}
+                {#each tagList as x (x.tag)}<option value={x.tag}>{x.tag} ({x.meetings})</option>{/each}
+              </select>
+            </div>
+          {/if}
           <label class="check small"><input type="checkbox" bind:checked={openActions} /> {t('Avec des actions ouvertes')}</label>
         </div>
       {/if}
@@ -314,6 +351,7 @@
         onall={(on) => selection.all(shown, on)}
         onclear={selection.clear}
         onshare={askShare}
+        ontag={askTags}
         ondelete={askDelete}
       />
     {/if}
@@ -394,6 +432,7 @@
                 {#if m.status === 'planned'}<span class="pill acc"><Icon name="calendar" size={11} /> {missed(m) ? t('Prévue, non démarrée') : t('Prévue')}</span>
                 {:else}<span class="tnum">{duration(m.started_at, m.ended_at)}</span>{/if}
                 {#if projectName(projects.list, m.project_id)}<span class="pill proj" title={t('Projet')}><Icon name="project" size={11} /> {projectName(projects.list, m.project_id)}</span>{/if}
+                {#each m.tags ?? [] as x (x)}<span class="pill tag" title={t('Étiquette')}><Icon name="tag" size={11} /> {x}</span>{/each}
                 {#if m.call_app}{@const app = meetingCallChip(m.call_app, prefs.callApps)}<span class="pill app" title={t('Appel {app}', { app: app ?? '' })}><Icon name="phone" size={11} /> {app}</span>{/if}
                 {#if m.confidential}<span class="pill" title={t('Confidentielle')}><Icon name="lock" size={11} /> {t('Confidentielle')}</span>{/if}
                 {#if m.correlated}<span class="pill" title={t('Compte rendu corrélé')}><Icon name="link2" size={11} /> {t('Corrélée')}</span>{/if}
@@ -416,6 +455,7 @@
 
   <PlanDialog bind:open={planOpen} />
   <BulkDeleteDialog bind:request={bulk} ondone={deleted} />
+  <BulkTagDialog bind:request={tagging} />
 
   <section class="detailpane" aria-label={t('Détail de la réunion')}>
     {#if selected}

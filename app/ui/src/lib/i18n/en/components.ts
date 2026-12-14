@@ -464,5 +464,18 @@ const en: Record<string, string> = {
   'Supprimer l’extrait ?': 'Delete the extract?',
   'Titre ou commentaire': 'Title or comment',
   'Un titre ou un commentaire d’une ligne (facultatif).': 'A one-line title or comment (optional).',
+  'Étiquettes de la réunion': 'Meeting tags',
+  'Ajouter une étiquette…': 'Add a tag…',
+  'Suggestions': 'Suggestions',
+  'Étiquette « {tag} » ajoutée à {n} réunion.': 'Tag “{tag}” added to {n} meeting.',
+  'Étiquette « {tag} » ajoutée à {n} réunions.': 'Tag “{tag}” added to {n} meetings.',
+  'Étiquette « {tag} » retirée de {n} réunion.': 'Tag “{tag}” removed from {n} meeting.',
+  'Étiquette « {tag} » retirée de {n} réunions.': 'Tag “{tag}” removed from {n} meetings.',
+  'Étiquettes de {n} réunion': 'Tags of {n} meeting',
+  'Étiquettes de {n} réunions': 'Tags of {n} meetings',
+  'Une étiquette ajoutée va sur chaque réunion sélectionnée ; une étiquette retirée (×) quitte chacune d’elles.': 'A tag you add goes on every selected meeting; a tag you remove (×) leaves each of them.',
+  'Étiquettes des réunions sélectionnées': 'Tags of the selected meetings',
+  'Ajouter ou retirer une étiquette sur chaque réunion sélectionnée': 'Add or remove a tag on every selected meeting',
+  'Étiquettes…': 'Tags…',
 };
 export default en;

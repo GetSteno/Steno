@@ -249,16 +249,18 @@ impl Db {
     /// Extracts whose title or comment matches a search typed by the user (at most `limit`, by
     /// relevance), as search hits that open the transcript at their first sentence. Only for the
     /// user's own search screen: extracts are never sent to the agent.
-    pub(crate) fn search_extracts(&self, query: &str, limit: i64, project_id: Option<i64>) -> Result<Vec<SearchHit>> {
+    /// `tag`: the key of the tag their meeting must have (`None`: any meeting).
+    pub(crate) fn search_extracts(&self, query: &str, limit: i64, project_id: Option<i64>, tag: Option<&str>) -> Result<Vec<SearchHit>> {
         let Some(q) = fts_query(query) else { return Ok(vec![]) };
         self.with(|c| {
             let mut st = c.prepare(&format!(
                 "SELECT {EXTRACT_COLS}, snippet(extracts_fts, 0, '', '', '…', 16) \
                  FROM extracts_fts JOIN extracts e ON e.id = extracts_fts.rowid JOIN meetings m ON m.id = e.meeting_id \
                  WHERE extracts_fts MATCH ?1 AND (?3 IS NULL OR m.project_id = ?3) \
+                   AND (?4 IS NULL OR EXISTS (SELECT 1 FROM meeting_tags g WHERE g.meeting_id = m.id AND g.tag_key = ?4)) \
                  ORDER BY bm25(extracts_fts) LIMIT ?2"
             ))?;
-            let rows = st.query_map(params![q, limit, project_id], |r| Ok((extract_row(r)?, r.get::<_, String>(10)?)))?;
+            let rows = st.query_map(params![q, limit, project_id, tag], |r| Ok((extract_row(r)?, r.get::<_, String>(10)?)))?;
             let mut out = vec![];
             for row in rows {
                 let (e, snippet) = row?;

@@ -1564,6 +1564,9 @@
           "display_name": "Sacha",
           "label": "Eux-2"
         }
+      ],
+      "tags": [
+        "à relire"
       ]
     },
     {
@@ -1603,6 +1606,7 @@
       "planned": false,
       "projectId": 1,
       "query": "vendredi",
+      "tag": "recrutement",
       "to": "2026-03-02T09:00:00+01:00"
     }
   ],
@@ -1634,6 +1638,10 @@
       "snippet": "vendredi",
       "started_at": "2026-03-02T09:00:00+01:00",
       "status": "done",
+      "tags": [
+        "à relire",
+        "recrutement"
+      ],
       "title": "Point Nova",
       "title_source": "calendar"
     },
@@ -3132,6 +3140,12 @@
     {
       "display_name": null,
       "label": "Eux-2"
+    }
+  ],
+  "TagCount": [
+    {
+      "meetings": 3,
+      "tag": "recrutement"
     }
   ],
   "TemplateDraft": [

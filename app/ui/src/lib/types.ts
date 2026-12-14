@@ -26,7 +26,12 @@ export type MeetingSummary = Meeting & {
   open_actions: number;
   segment_count: number;
   snippet: string | null;
+  /** The user's tags (#1034), in reading order; absent when none. */
+  tags?: string[];
 };
+
+/** A tag used on meetings, with how many meetings have it (`list_tags`). */
+export type TagCount = { tag: string; meetings: number };
 
 export type Segment = {
   id: number;
@@ -224,6 +229,8 @@ export type MeetingDetail = {
   drafts: Draft[];
   /** Origin of a meeting imported from a `.steno` file; absent for the user's own meetings. */
   import?: MeetingImport | null;
+  /** The meeting's tags (#1034), in reading order; absent when none. */
+  tags?: string[];
 };
 
 export type MeetingImport = {
@@ -739,6 +746,8 @@ export type MeetingFilter = {
   projectId?: number;
   /** Réunions sans projet seulement (ignoré avec `projectId`). */
   noProject?: boolean;
+  /** Meetings with this tag only (compared without case). */
+  tag?: string;
   limit?: number;
   offset?: number;
 };

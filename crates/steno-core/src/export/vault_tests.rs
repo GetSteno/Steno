@@ -420,3 +420,34 @@ fn no_free_name_is_an_error_and_overwrites_nothing() {
     assert_eq!(other, dir.path().join(name("m2", base)));
     assert_eq!(files(dir.path()).len(), 101);
 }
+
+/// The meeting's own tags (#1034) follow `steno` and the project's slug in the `tags` header, as a
+/// note vault takes them; changing them writes the file again, and a confidential meeting's are
+/// never written.
+#[tokio::test]
+async fn the_meeting_s_tags_go_in_the_header() {
+    let dir = tempfile::tempdir().unwrap();
+    let core = vault_core(dir.path());
+    let p = core.create_project("Nova").unwrap().project.id;
+    let path = exported(&core, dir.path(), "m1", "Weekly committee", Some(p));
+    let md = std::fs::read_to_string(&path).unwrap();
+    assert!(md.contains("tags:\n  - steno\n  - nova\nduration:"), "no tag yet: {md}");
+
+    let saved = core.set_meeting_tags("m1", &["NOVA".into(), "à relire".into(), "Q3 2027".into(), "2027".into(), "C++ & Rust".into()]);
+    assert_eq!(saved.unwrap(), ["2027", "à relire", "C++ & Rust", "NOVA", "Q3 2027"], "reading order, accents aside");
+    assert!(core.db().has_job(JobKind::Export, "m1", &["pending"]).unwrap(), "the header changed: written again");
+    core.run_pending_jobs().await.unwrap();
+    let md = std::fs::read_to_string(&path).unwrap();
+    assert!(md.contains("tags:\n  - steno\n  - nova\n  - \"à-relire\"\n  - \"C-Rust\"\n  - \"Q3-2027\"\nduration:"), "{md}");
+
+    assert_eq!(vault_tag("recrutement / 2027"), Some("recrutement/2027".into()));
+    assert_eq!(vault_tag("#incident"), Some("incident".into()));
+    assert_eq!(vault_tag("équipe/front"), Some("équipe/front".into()));
+    assert_eq!(vault_tag("--"), None);
+    assert_eq!(vault_tag("12 34"), None);
+
+    // Made confidential: the file goes, and no tag of it is written anywhere.
+    core.set_confidential("m1", true).unwrap();
+    core.run_pending_jobs().await.unwrap();
+    assert!(files(dir.path()).is_empty());
+}

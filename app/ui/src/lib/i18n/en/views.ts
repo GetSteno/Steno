@@ -772,5 +772,7 @@ const en: Record<string, string> = {
   'Écarter l’extrait suggéré « {title} »': 'Dismiss the suggested extract “{title}”',
   'Aller à ce chapitre': 'Go to this chapter',
   'Aller à ce chapitre et l’écouter': 'Go to this chapter and play it',
+  'Étiquette': 'Tag',
+  'Toutes les étiquettes': 'All tags',
 };
 export default en;

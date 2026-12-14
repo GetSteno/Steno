@@ -72,6 +72,9 @@ static TABLE: &[(&str, &str)] = &[
         "réunion en cours d'écoute : corrigez la phrase une fois l'écoute arrêtée",
         "the meeting is being listened to: correct the sentence once listening has stopped",
     ),
+    // Tags on meetings (issue #1034).
+    ("étiquette trop longue (plus de {} caractères)", "tag too long (over {} characters)"),
+    ("trop d'étiquettes sur une réunion (plus de {})", "too many tags on a meeting (over {})"),
     // A summary edited by hand (issue #1026).
     ("le compte rendu est vide", "the summary is empty"),
     ("pas encore de compte rendu à modifier", "there is no summary to edit yet"),

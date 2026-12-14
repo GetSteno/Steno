@@ -238,6 +238,8 @@ fn write_content(t: &Transaction<'_>, meeting_id: &str, m: &ImportedMeeting<'_>)
             params![meeting_id, p.name],
         )?;
     }
+    // The sender's tags are added; the recipient's own stay.
+    super::tags::add_tags(t, meeting_id, &s.tags, false)?;
     if let Some(summary) = &s.summary {
         save_report(t, meeting_id, &summary.markdown, summary.provider.as_deref(), summary.model.as_deref(), false)?;
     }

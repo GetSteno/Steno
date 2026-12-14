@@ -249,6 +249,27 @@ fn participants(d: &MeetingDetail, segments: &[Segment], style: &AutoExportStyle
     out
 }
 
+/// A meeting's tag as a note vault takes it (Obsidian: letters, digits, `_`, `-` and `/`, not
+/// only digits): white space becomes `-` (none next to a `/`), other characters are left out, runs
+/// of `-` collapsed, no `-` or `/` at either end. `None` when nothing is left or only digits are.
+fn vault_tag(tag: &str) -> Option<String> {
+    let mut out = String::new();
+    for c in tag.chars() {
+        let c = if c.is_whitespace() { '-' } else { c };
+        if c == '-' && (out.is_empty() || out.ends_with(['-', '/'])) {
+            continue;
+        }
+        if c == '/' && out.ends_with('-') {
+            out.pop();
+        }
+        if c.is_alphanumeric() || matches!(c, '-' | '_' | '/') {
+            out.push(c);
+        }
+    }
+    let out = out.trim_matches(|c| c == '-' || c == '/').to_string();
+    out.chars().any(|c| !c.is_numeric() && c != '-' && c != '/').then_some(out)
+}
+
 /// Minutes between the start and the end, when both are known.
 fn duration_minutes(m: &Meeting) -> Option<i64> {
     let start = steno_protocol::parse_rfc3339(&m.started_at)?;
@@ -281,9 +302,18 @@ fn front_matter(db: &Db, d: &MeetingDetail, segments: &[Segment], style: &AutoEx
         }
     }
     out.push_str("tags:\n  - steno\n");
+    let mut written = vec!["steno".to_string()];
     // A tag is letters, digits, `-` (the slug), and not only digits.
     if let Some(tag) = project.as_deref().map(crate::text::slugify).filter(|t| t.chars().any(|c| c.is_ascii_alphabetic())) {
         out.push_str(&format!("  - {tag}\n"));
+        written.push(tag);
+    }
+    // The user's own tags (#1034), as a note vault takes them.
+    for tag in d.tags.iter().filter_map(|t| vault_tag(t)) {
+        if !written.iter().any(|w| w.to_lowercase() == tag.to_lowercase()) {
+            out.push_str(&format!("  - {}\n", yaml(&tag)));
+            written.push(tag);
+        }
     }
     if let Some(min) = duration_minutes(m) {
         out.push_str(&format!("duration: {min}\n"));

@@ -95,6 +95,8 @@ const MAX_CHAPTER_TITLE: usize = 120;
 const MAX_ITEMS: usize = 5_000;
 /// Speakers, participants.
 const MAX_PEOPLE: usize = 1_000;
+/// Tags of a meeting, as read: more are refused (only the first 30, cleaned, are kept).
+const MAX_FILE_TAGS: usize = 1_000;
 /// Characters of a title.
 pub(crate) const MAX_TITLE: usize = 500;
 /// Characters of a name, an owner, a due date, a provider, a model, a call app.
@@ -195,6 +197,11 @@ pub struct SharedMeeting {
     /// summary). Absent from files written before chapters were shared: none then.
     #[serde(default, skip_serializing_if = "Vec::is_empty", deserialize_with = "shared_chapters")]
     pub chapters: Vec<SharedChapter>,
+    /// The sender's tags on the meeting (#1034). Read from a file, they are added to the meeting
+    /// (never removing the recipient's). Absent from files written before tags were shared, or
+    /// when the meeting has none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty", deserialize_with = "shared_tags")]
+    pub tags: Vec<String>,
 }
 
 /// A chapter of the transcript (issue #1030): the sentence it starts at, as its position in
@@ -846,6 +853,7 @@ fn checked_meeting(m: SharedMeeting, now: jiff::Timestamp) -> Result<SharedMeeti
     count("segments", m.segments.len(), MAX_SEGMENTS)?;
     count("notes", m.notes.len(), MAX_SHARED_NOTES)?;
     count("chapters", m.chapters.len(), MAX_CHAPTERS)?;
+    count("tags", m.tags.len(), MAX_FILE_TAGS)?;
     let summary = match m.summary {
         Some(s) => Some(SharedSummary {
             markdown: inbound::text::checked_block("summary", &s.markdown, Max::Bytes(MAX_SUMMARY_BYTES)).map_err(bad_field)?,
@@ -959,6 +967,7 @@ fn checked_meeting(m: SharedMeeting, now: jiff::Timestamp) -> Result<SharedMeeti
         segments,
         notes,
         chapters,
+        tags: inbound::tags::from_file(&m.tags),
     })
 }
 
@@ -1046,4 +1055,8 @@ fn shared_notes<'de, D: Deserializer<'de>, T: Deserialize<'de>>(d: D) -> Result<
 
 fn shared_chapters<'de, D: Deserializer<'de>, T: Deserialize<'de>>(d: D) -> Result<Vec<T>, D::Error> {
     bounded(d, MAX_CHAPTERS)
+}
+
+fn shared_tags<'de, D: Deserializer<'de>, T: Deserialize<'de>>(d: D) -> Result<Vec<T>, D::Error> {
+    bounded(d, MAX_FILE_TAGS)
 }
