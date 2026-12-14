@@ -49,8 +49,8 @@ const segment: Segment = {
 function detail(m: Meeting = meeting): MeetingDetail {
   return {
     meeting: m, speakers: [], requests: [], refs: [], decisions: [], actions: [], drafts: [], notes: [],
-    report: { meeting_id: m.id, markdown: '# Orbit weekly\n\n## Summary\n- Ship on Friday\n', generated_at: '2026-01-01T11:00:00Z', provider: null, model: null, correlated: false, version: 1 },
-    report_versions: [{ version: 1, generated_at: '2026-01-01T11:00:00Z', correlated: false }],
+    report: { meeting_id: m.id, markdown: '# Orbit weekly\n\n## Summary\n- Ship on Friday\n', generated_at: '2026-01-01T11:00:00Z', provider: null, model: null, correlated: false, edited: false, version: 1 },
+    report_versions: [{ version: 1, generated_at: '2026-01-01T11:00:00Z', correlated: false, edited: false }],
   };
 }
 

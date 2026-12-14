@@ -386,6 +386,8 @@ export const api = {
   getTranscript: (id: string, includePrivate: boolean) =>
     call<Segment[]>('get_transcript', { id, includePrivate }),
   getReportVersion: (id: string, version: number) => call<Report>('get_report_version', { id, version }),
+  editReport: (id: string, markdown: string) => call<Report>('edit_report', { id, markdown }),
+  restoreReportVersion: (id: string, version: number) => call<Report>('restore_report_version', { id, version }),
   renameMeeting: (id: string, title: string) => call<null>('rename_meeting', { id, title }),
   setConfidential: (id: string, on: boolean) => call<null>('set_confidential', { id, on }),
   /** Whether the meeting keeps its audio (D-004): its state, size, length and cuts, never the audio. */

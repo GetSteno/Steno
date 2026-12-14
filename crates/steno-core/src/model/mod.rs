@@ -332,6 +332,9 @@ pub struct Report {
     pub model: Option<String>,
     pub correlated: bool,
     pub version: i64,
+    /// Written by hand (`edit_report`), not by the agent: the text is the user's.
+    #[serde(default)]
+    pub edited: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -339,6 +342,8 @@ pub struct ReportVersion {
     pub version: i64,
     pub generated_at: String,
     pub correlated: bool,
+    #[serde(default)]
+    pub edited: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]

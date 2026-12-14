@@ -71,6 +71,13 @@ static TABLE: &[(&str, &str)] = &[
         "réunion en cours d'écoute : corrigez la phrase une fois l'écoute arrêtée",
         "the meeting is being listened to: correct the sentence once listening has stopped",
     ),
+    // A summary edited by hand (issue #1026).
+    ("le compte rendu est vide", "the summary is empty"),
+    ("pas encore de compte rendu à modifier", "there is no summary to edit yet"),
+    (
+        "réunion en cours d'écoute : modifiez le compte rendu une fois l'écoute arrêtée",
+        "the meeting is being listened to: edit the summary once listening has stopped",
+    ),
     ("la réunion est encore en cours", "the meeting is still in progress"),
     ("arrêtez l'écoute avant de supprimer cette réunion", "stop listening before deleting this meeting"),
     ("arrêtez l'écoute avant de tout supprimer", "stop listening before deleting everything"),

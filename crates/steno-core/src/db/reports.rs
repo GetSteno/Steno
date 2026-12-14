@@ -61,6 +61,36 @@ pub(crate) struct NewSummary<'a> {
     pub replaced: &'a [ReplacedDecision],
 }
 
+/// A version of a summary as the tables hold it: `report_versions`, and `reports` for the current one.
+struct StoredReport<'a> {
+    markdown: &'a str,
+    generated_at: &'a str,
+    provider: Option<&'a str>,
+    model: Option<&'a str>,
+    correlated: bool,
+    edited: bool,
+}
+
+/// Adds a version of the summary after the others and makes it the current one; returns its number.
+fn store_report(t: &Transaction<'_>, meeting_id: &str, s: &StoredReport<'_>) -> rusqlite::Result<i64> {
+    let version: i64 =
+        t.query_row("SELECT COALESCE(MAX(version),0)+1 FROM report_versions WHERE meeting_id=?1", [meeting_id], |r| r.get(0))?;
+    t.execute(
+        "INSERT INTO report_versions (meeting_id, version, markdown, generated_at, provider, model, correlated, edited) \
+         VALUES (?1,?2,?3,?4,?5,?6,?7,?8)",
+        params![meeting_id, version, s.markdown, s.generated_at, s.provider, s.model, s.correlated as i64, s.edited as i64],
+    )?;
+    t.execute(
+        "INSERT INTO reports (meeting_id, markdown, generated_at, provider, model, correlated, version, edited) \
+         VALUES (?1,?2,?3,?4,?5,?6,?7,?8) \
+         ON CONFLICT(meeting_id) DO UPDATE SET markdown=excluded.markdown, generated_at=excluded.generated_at, \
+         provider=excluded.provider, model=excluded.model, correlated=excluded.correlated, version=excluded.version, \
+         edited=excluded.edited",
+        params![meeting_id, s.markdown, s.generated_at, s.provider, s.model, s.correlated as i64, version, s.edited as i64],
+    )?;
+    Ok(version)
+}
+
 pub(super) fn save_report(
     t: &Transaction<'_>,
     meeting_id: &str,
@@ -69,22 +99,17 @@ pub(super) fn save_report(
     model: Option<&str>,
     correlated: bool,
 ) -> rusqlite::Result<i64> {
-    let now = now_iso();
-    let version: i64 =
-        t.query_row("SELECT COALESCE(MAX(version),0)+1 FROM report_versions WHERE meeting_id=?1", [meeting_id], |r| r.get(0))?;
-    t.execute(
-        "INSERT INTO report_versions (meeting_id, version, markdown, generated_at, provider, model, correlated) \
-         VALUES (?1,?2,?3,?4,?5,?6,?7)",
-        params![meeting_id, version, markdown, now, provider, model, correlated as i64],
-    )?;
-    t.execute(
-        "INSERT INTO reports (meeting_id, markdown, generated_at, provider, model, correlated, version) \
-         VALUES (?1,?2,?3,?4,?5,?6,?7) \
-         ON CONFLICT(meeting_id) DO UPDATE SET markdown=excluded.markdown, generated_at=excluded.generated_at, \
-         provider=excluded.provider, model=excluded.model, correlated=excluded.correlated, version=excluded.version",
-        params![meeting_id, markdown, now, provider, model, correlated as i64, version],
-    )?;
-    Ok(version)
+    store_report(t, meeting_id, &StoredReport { markdown, generated_at: &now_iso(), provider, model, correlated, edited: false })
+}
+
+/// The current version of a meeting's summary, `None` when it has none.
+fn current_report(t: &Transaction<'_>, meeting_id: &str) -> rusqlite::Result<Option<Report>> {
+    t.query_row(
+        "SELECT meeting_id, markdown, generated_at, provider, model, correlated, version, edited FROM reports WHERE meeting_id=?1",
+        [meeting_id],
+        report_row,
+    )
+    .optional()
 }
 
 /// Texts of the rows of `table` (`decisions` or `actions`) that a merged `.steno` file added to the
@@ -319,10 +344,67 @@ impl Db {
         })
     }
 
+    /// Saves `markdown` as a new version written by hand, from the current one: it keeps the
+    /// current one's agent and correlation, and the version is `edited`. The same text as the
+    /// current one adds nothing. `None` when the meeting has no summary.
+    pub(crate) fn edit_report(&self, meeting_id: &str, markdown: &str) -> Result<Option<Report>> {
+        self.tx(|t| {
+            let Some(current) = current_report(t, meeting_id)? else { return Ok(None) };
+            if current.markdown == markdown {
+                return Ok(Some(current));
+            }
+            store_report(
+                t,
+                meeting_id,
+                &StoredReport {
+                    markdown,
+                    generated_at: &now_iso(),
+                    provider: current.provider.as_deref(),
+                    model: current.model.as_deref(),
+                    correlated: current.correlated,
+                    edited: true,
+                },
+            )?;
+            current_report(t, meeting_id)
+        })
+    }
+
+    /// Makes an earlier version the current one again: a copy of it added as the newest version,
+    /// with its text, agent, date, correlation and whether the user wrote it, so the history keeps
+    /// every version. `None` when the version does not exist.
+    pub(crate) fn restore_report_version(&self, meeting_id: &str, version: i64) -> Result<Option<Report>> {
+        self.tx(|t| {
+            let old = t
+                .query_row(
+                    "SELECT meeting_id, markdown, generated_at, provider, model, correlated, version, edited \
+                     FROM report_versions WHERE meeting_id=?1 AND version=?2",
+                    params![meeting_id, version],
+                    report_row,
+                )
+                .optional()?;
+            let (Some(old), Some(current)) = (old, current_report(t, meeting_id)?) else { return Ok(None) };
+            if current.markdown != old.markdown {
+                store_report(
+                    t,
+                    meeting_id,
+                    &StoredReport {
+                        markdown: &old.markdown,
+                        generated_at: &old.generated_at,
+                        provider: old.provider.as_deref(),
+                        model: old.model.as_deref(),
+                        correlated: old.correlated,
+                        edited: old.edited,
+                    },
+                )?;
+            }
+            current_report(t, meeting_id)
+        })
+    }
+
     pub fn get_report(&self, meeting_id: &str) -> Result<Option<Report>> {
         self.with(|c| {
             c.query_row(
-                "SELECT meeting_id, markdown, generated_at, provider, model, correlated, version FROM reports WHERE meeting_id=?1",
+                "SELECT meeting_id, markdown, generated_at, provider, model, correlated, version, edited FROM reports WHERE meeting_id=?1",
                 [meeting_id],
                 report_row,
             )
@@ -333,7 +415,7 @@ impl Db {
     pub fn get_report_version(&self, meeting_id: &str, version: i64) -> Result<Option<Report>> {
         self.with(|c| {
             c.query_row(
-                "SELECT meeting_id, markdown, generated_at, provider, model, correlated, version \
+                "SELECT meeting_id, markdown, generated_at, provider, model, correlated, version, edited \
                  FROM report_versions WHERE meeting_id=?1 AND version=?2",
                 params![meeting_id, version],
                 report_row,
@@ -344,13 +426,15 @@ impl Db {
 
     pub(crate) fn report_versions(&self, meeting_id: &str) -> Result<Vec<ReportVersion>> {
         self.with(|c| {
-            let mut st =
-                c.prepare("SELECT version, generated_at, correlated FROM report_versions WHERE meeting_id=?1 ORDER BY version DESC")?;
+            let mut st = c.prepare(
+                "SELECT version, generated_at, correlated, edited FROM report_versions WHERE meeting_id=?1 ORDER BY version DESC",
+            )?;
             let rows = st.query_map([meeting_id], |r| {
                 Ok(ReportVersion {
                     version: r.get(0)?,
                     generated_at: r.get::<_, Option<String>>(1)?.unwrap_or_default(),
                     correlated: b(r.get(2)?),
+                    edited: b(r.get(3)?),
                 })
             })?;
             rows.collect()

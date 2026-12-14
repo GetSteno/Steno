@@ -59,6 +59,11 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
   `.steno` files and a new summary read the correction; the transcribed text can be restored, the
   end-of-meeting re-transcription never undoes it, and the word you fixed can be added to the
   vocabulary in one click.
+- **Edit the summary by hand** (Summary tab, « Modify »): your text is saved as a new version, and the
+  agent's versions stay in the history; « Restore this version » makes an earlier one current again, as
+  a copy. Exports, the copy for chat and mail, `.steno` files and `steno mcp` read the edited text.
+  « Regenerate » asks before it replaces your edits. The decisions and actions tables do not change with
+  an edit yet.
 - **Import a recording**: an audio or video file (WAV, MP3, M4A/AAC, MP4/MOV, OGG/Opus, FLAC…)
   becomes a meeting: "Import a recording…" in the Meetings window, or drop the file on it, or
   `steno import <file>`. Title, date, project, confidentiality and context are asked first;

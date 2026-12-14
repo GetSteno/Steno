@@ -129,9 +129,11 @@ export type Report = {
   model: string | null;
   correlated: boolean;
   version: number;
+  /** Written by hand (`edit_report`), not by the agent. */
+  edited: boolean;
 };
 
-export type ReportVersion = { version: number; generated_at: string; correlated: boolean };
+export type ReportVersion = { version: number; generated_at: string; correlated: boolean; edited: boolean };
 
 export type ReportRef = {
   id: number;

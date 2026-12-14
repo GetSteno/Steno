@@ -198,8 +198,9 @@ fn detail(full: bool) -> MeetingDetail {
             model: some("model-1"),
             correlated: true,
             version: 2,
+            edited: false,
         }),
-        report_versions: vec![ReportVersion { version: 1, generated_at: AT.into(), correlated: false }; list(1)],
+        report_versions: vec![ReportVersion { version: 1, generated_at: AT.into(), correlated: false, edited: false }; list(1)],
         refs: vec![
             ReportRef {
                 id: 1,

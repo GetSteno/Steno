@@ -1475,6 +1475,7 @@
       ],
       "report": {
         "correlated": true,
+        "edited": false,
         "generated_at": "2026-03-02T09:00:00+01:00",
         "markdown": "# Point Nova",
         "meeting_id": "m1",
@@ -1485,6 +1486,7 @@
       "report_versions": [
         {
           "correlated": false,
+          "edited": false,
           "generated_at": "2026-03-02T09:00:00+01:00",
           "version": 1
         }
@@ -2304,6 +2306,7 @@
   "Report": [
     {
       "correlated": true,
+      "edited": false,
       "generated_at": "2026-03-02T09:00:00+01:00",
       "markdown": "# Point Nova",
       "meeting_id": "m1",
@@ -2313,6 +2316,7 @@
     },
     {
       "correlated": true,
+      "edited": false,
       "generated_at": "2026-03-02T09:00:00+01:00",
       "markdown": "# Point Nova",
       "meeting_id": "m1",
@@ -2362,6 +2366,7 @@
   "ReportVersion": [
     {
       "correlated": false,
+      "edited": false,
       "generated_at": "2026-03-02T09:00:00+01:00",
       "version": 1
     }

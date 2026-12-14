@@ -60,6 +60,12 @@ propose un message à coller dans le chat de l'appel. Détails dans
   la recherche, les exports, les fichiers `.steno` et un nouveau compte rendu lisent la correction ; le
   texte transcrit peut être rétabli, la retranscription de fin de réunion ne la défait jamais, et le mot
   corrigé s'ajoute au vocabulaire en un clic.
+- **Modifier le compte rendu à la main** (onglet Compte rendu, « Modifier ») : le texte est enregistré
+  comme une nouvelle version, et les versions de l'agent restent dans l'historique ; « Restaurer cette
+  version » en refait une version courante, sous forme de copie. Les exports, la copie pour Teams, Slack
+  ou un mail, les fichiers `.steno` et `steno mcp` lisent le texte modifié. « Régénérer » demande avant
+  de remplacer vos modifications. Les tableaux de décisions et d'actions ne changent pas encore avec un
+  texte modifié.
 - **Import d'un enregistrement** : un fichier audio ou vidéo (WAV, MP3, M4A/AAC, MP4/MOV,
   OGG/Opus, FLAC…) devient une réunion : « Importer un enregistrement… » dans la fenêtre Réunions,
   ou le fichier déposé dessus, ou `steno import <fichier>`. Titre, date, projet, confidentialité et
