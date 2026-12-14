@@ -182,8 +182,8 @@ function daily(): MeetingStore {
 - APP-1234 est en revue (MR !482), 2 approbations sur 2 : rien ne bloque la mise en production de mardi.`;
 
   const reports: Report[] = [
-    { meeting_id: id, markdown: base, generated_at: iso(plus(start, 19 * 60)), provider: 'claude-code', model: null, correlated: false, version: 1 },
-    { meeting_id: id, markdown: correlatedMd, generated_at: iso(plus(start, 26 * 60)), provider: 'claude-code', model: null, correlated: true, version: 2 },
+    { meeting_id: id, markdown: base, generated_at: iso(plus(start, 19 * 60)), provider: 'claude-code', model: null, correlated: false, edited: false, version: 1 },
+    { meeting_id: id, markdown: correlatedMd, generated_at: iso(plus(start, 26 * 60)), provider: 'claude-code', model: null, correlated: true, edited: false, version: 2 },
   ];
 
   const refs: ReportRef[] = [
@@ -272,7 +272,7 @@ function archi(): MeetingStore {
     ],
     notes: [],
     requests: [],
-    reports: [{ meeting_id: id, markdown: md, generated_at: iso(plus(start, 64 * 60)), provider: 'claude-code', model: null, correlated: false, version: 1 }],
+    reports: [{ meeting_id: id, markdown: md, generated_at: iso(plus(start, 64 * 60)), provider: 'claude-code', model: null, correlated: false, edited: false, version: 1 }],
     refs: [],
     decisions: [{ id: nextIds.decision(), meeting_id: id, text: "L'export Brindille passe par un fichier SFTP quotidien plutôt que par l'API temps réel.", created_at: iso(plus(start, 64 * 60)) }],
     actions: [
@@ -318,7 +318,7 @@ function huddle(): MeetingStore {
     speakers: [{ label: 'Moi', display_name: null }, { label: 'Eux-1', display_name: 'Inès' }],
     notes: [],
     requests: [],
-    reports: [{ meeting_id: id, markdown: md, generated_at: iso(plus(start, 13 * 60)), provider: 'claude-code', model: null, correlated: false, version: 1 }],
+    reports: [{ meeting_id: id, markdown: md, generated_at: iso(plus(start, 13 * 60)), provider: 'claude-code', model: null, correlated: false, edited: false, version: 1 }],
     refs: [],
     decisions: [{ id: nextIds.decision(), meeting_id: id, text: 'Déverrouillage en deux temps en attendant le correctif du fournisseur des cadenas.', created_at: iso(plus(start, 13 * 60)) }],
     actions: [
@@ -401,8 +401,8 @@ function incident(): MeetingStore {
       tools_used: ['jira.get_issue', 'gitlab.list_pipelines'],
     }],
     reports: [
-      { meeting_id: id, markdown: md1, generated_at: iso(plus(start, 27 * 60)), provider: 'codex', model: null, correlated: false, version: 1 },
-      { meeting_id: id, markdown: md2, generated_at: iso(plus(start, 40 * 60)), provider: 'codex', model: null, correlated: true, version: 2 },
+      { meeting_id: id, markdown: md1, generated_at: iso(plus(start, 27 * 60)), provider: 'codex', model: null, correlated: false, edited: false, version: 1 },
+      { meeting_id: id, markdown: md2, generated_at: iso(plus(start, 40 * 60)), provider: 'codex', model: null, correlated: true, edited: false, version: 2 },
     ],
     refs: [
       { id: nextIds.ref(), kind: 'code', ref: 'ms-pricing/…/PricingJob.kt:57', title: 'Démarrage du job sans verrou distribué', url: null, verified: true, note: null },

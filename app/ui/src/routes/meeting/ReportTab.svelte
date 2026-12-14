@@ -3,7 +3,7 @@
   import { api, openExternal } from '../../lib/api';
   import type { MeetingDetail, Report } from '../../lib/types';
   import { time, shortDate } from '../../lib/format';
-  import { copyText, slug, toast, toastError } from '../../lib/ui.svelte';
+  import { confirmDialog, copyText, slug, toast, toastError } from '../../lib/ui.svelte';
   import { copyRich, plainText, printDocument, reportHtml, saveExport, type ExportFormat } from '../../lib/exporting';
   import { stenoShareItem } from '../../lib/stenoFiles.svelte';
   import Menu, { type MenuItem } from '../../lib/components/Menu.svelte';
@@ -49,6 +49,63 @@
     }
   }
 
+  // The current text written by hand (issue #1026): `draft` is what the user types, `editing` says
+  // whether the editor is open. Only the current version can be edited, never an older one.
+  let editing = $state(false);
+  let draft = $state('');
+  let saving = $state(false);
+  // The version the draft started from: a new one written meanwhile (a regeneration started
+  // elsewhere) is said before saving, so the draft does not replace it unseen.
+  let editBase = 0;
+  const canEdit = $derived(!!current && !version && !busy && m.status !== 'live');
+
+  function startEdit() {
+    if (!current) return;
+    draft = current.markdown;
+    editBase = current.version;
+    editing = true;
+  }
+  function cancelEdit() {
+    editing = false;
+    draft = '';
+  }
+  async function saveEdit() {
+    if (!current) return;
+    if (draft === current.markdown) {
+      cancelEdit();
+      return;
+    }
+    if (current.version !== editBase && !(await confirmDialog({
+      title: t('Enregistrer malgré la nouvelle version ?'),
+      message: t('Une nouvelle version du compte rendu a été écrite pendant votre modification. Votre texte la remplacera comme version courante ; elle reste dans l’historique.'),
+      confirm: t('Enregistrer'),
+    }))) return;
+    saving = true;
+    try {
+      await api.editReport(m.id, draft);
+      cancelEdit();
+      toast(t('Compte rendu modifié : nouvelle version enregistrée.'));
+      await reload();
+    } catch (e) {
+      toastError(e);
+    } finally {
+      saving = false;
+    }
+  }
+  // Restores an older version as the current one: a copy, added as the newest version.
+  async function restoreVersion() {
+    if (!version) return;
+    const restored = version;
+    try {
+      await api.restoreReportVersion(m.id, restored);
+      version = null;
+      toast(t('Version {v} restaurée : elle devient la version courante.', { v: restored }));
+      await reload();
+    } catch (e) {
+      toastError(e);
+    }
+  }
+
   const canCorrelate = $derived(!m.confidential && m.correlation !== 'off' && !!current && m.status !== 'live');
   const correlateHint = $derived(
     m.confidential ? t('Réunion confidentielle : aucun appel à une IA qui quitte l’ordinateur.')
@@ -58,6 +115,12 @@
   );
 
   async function correlate() {
+    // A correlation writes a new version from this text too: the same question as a regeneration.
+    if (current?.edited && !(await confirmDialog({
+      title: t('Corréler et remplacer vos modifications ?'),
+      message: t('Ce compte rendu contient vos modifications. La corrélation en écrit une nouvelle, à partir de ce texte, avec les liens vers le code et les outils ; votre version reste dans l’historique.'),
+      confirm: t('Corréler'),
+    }))) return;
     try {
       pending = 'correlate';
       version = null;
@@ -82,6 +145,17 @@
     } finally {
       pending = null;
     }
+  }
+  // Regenerating writes a new version over the current one. When that one is the user's own text,
+  // it is said first: the text stays in the history, but the page would show the agent's.
+  async function regenerateChecked(): Promise<boolean> {
+    if (current?.edited && !(await confirmDialog({
+      title: t('Régénérer et remplacer vos modifications ?'),
+      message: t('Ce compte rendu contient vos modifications. L’agent en écrit un nouveau, qui devient la version courante ; votre version reste dans l’historique.'),
+      confirm: t('Régénérer'),
+    }))) return false;
+    await regenerate();
+    return true;
   }
   const docTitle = $derived(m.title ?? t('Réunion'));
   const docDate = $derived(t('{date} à {time}', { date: shortDate(m.started_at), time: time(m.started_at) }));
@@ -272,31 +346,42 @@
 <div class="wrap">
   {#if report}
     <div class="toolbar row">
-      {#if detail.report_versions.length > 1}
-        <select class="input ver" value={report.version} onchange={(e) => pickVersion(Number(e.currentTarget.value))} aria-label={t('Version du compte rendu')}>
-          {#each [...detail.report_versions].reverse() as v (v.version)}
-            <option value={v.version}>{t('Version {v}', { v: v.version })}{v.correlated ? ` · ${t('corrélée')}` : ''} · {shortDate(v.generated_at)} {time(v.generated_at)}</option>
-          {/each}
-        </select>
+      {#if editing}
+        <span class="grow small muted">{t('Modification du compte rendu')}</span>
+        <button class="btn sm" onclick={cancelEdit} disabled={saving}>{t('Annuler')}</button>
+        <button class="btn sm primary" onclick={saveEdit} disabled={saving || !draft.trim()}>{saving ? t('Enregistrement…') : t('Enregistrer la modification')}</button>
+      {:else}
+        {#if detail.report_versions.length > 1}
+          <select class="input ver" value={report.version} onchange={(e) => pickVersion(Number(e.currentTarget.value))} aria-label={t('Version du compte rendu')}>
+            {#each [...detail.report_versions].reverse() as v (v.version)}
+              <option value={v.version}>{t('Version {v}', { v: v.version })}{v.correlated ? ` · ${t('corrélée')}` : ''}{v.edited ? ` · ${t('modifiée à la main')}` : ''} · {shortDate(v.generated_at)} {time(v.generated_at)}</option>
+            {/each}
+          </select>
+        {/if}
+        {#if version}<span class="old">{t('Ancienne version')}</span>{/if}
+        <span class="grow"></span>
+        {#if version}
+          <button class="btn sm" onclick={restoreVersion} disabled={!!busy || m.status === 'live'} title={t('Rendre cette version courante : elle est recopiée comme nouvelle version')}>{t('Restaurer cette version')}</button>
+        {:else}
+          <button class="btn sm" onclick={startEdit} disabled={!canEdit} title={t('Corriger le texte du compte rendu à la main (nouvelle version)')}><Icon name="pencil" size={14} />{t('Modifier')}</button>
+        {/if}
+        <AgentGate align="end">
+          {#snippet children(off)}
+            <button class="btn sm" onclick={correlate} disabled={off || !canCorrelate || !!busy} title={off ? undefined : correlateHint}>
+              {#if busy === 'correlate'}<span class="spin" aria-hidden="true"></span>{:else}<Icon name="link2" size={14} />{/if}{busy === 'correlate' ? t('Corrélation…') : t('Corréler')}
+            </button>
+          {/snippet}
+        </AgentGate>
+        <button class="btn sm" onclick={regenerateChecked} disabled={(m.confidential && !capabilities.confidential_summary) || !!busy || m.status === 'live'} title={m.confidential ? t('Relancer le compte rendu avec l’IA locale (nouvelle version)') : t('Relancer le compte rendu (nouvelle version)')}>
+          {#if busy === 'regenerate'}<span class="spin" aria-hidden="true"></span>{:else}<Icon name="refresh" size={14} />{/if}{busy === 'regenerate' ? t('Régénération…') : t('Régénérer')}
+        </button>
+        <span class="vsep" aria-hidden="true"></span>
+        <button class="btn sm icon ghost" onclick={copy} title={t('Copier le compte rendu mis en forme (Teams, Slack, mail)')} aria-label={t('Copier le compte rendu')}><Icon name="copy" size={15} /></button>
+        <Menu icon="share" items={exportItems} title={t('Exporter')} />
       {/if}
-      {#if version}<span class="old">{t('Ancienne version')}</span>{/if}
-      <span class="grow"></span>
-      <AgentGate align="end">
-        {#snippet children(off)}
-          <button class="btn sm" onclick={correlate} disabled={off || !canCorrelate || !!busy} title={off ? undefined : correlateHint}>
-            {#if busy === 'correlate'}<span class="spin" aria-hidden="true"></span>{:else}<Icon name="link2" size={14} />{/if}{busy === 'correlate' ? t('Corrélation…') : t('Corréler')}
-          </button>
-        {/snippet}
-      </AgentGate>
-      <button class="btn sm" onclick={regenerate} disabled={(m.confidential && !capabilities.confidential_summary) || !!busy || m.status === 'live'} title={m.confidential ? t('Relancer le compte rendu avec l’IA locale (nouvelle version)') : t('Relancer le compte rendu (nouvelle version)')}>
-        {#if busy === 'regenerate'}<span class="spin" aria-hidden="true"></span>{:else}<Icon name="refresh" size={14} />{/if}{busy === 'regenerate' ? t('Régénération…') : t('Régénérer')}
-      </button>
-      <span class="vsep" aria-hidden="true"></span>
-      <button class="btn sm icon ghost" onclick={copy} title={t('Copier le compte rendu mis en forme (Teams, Slack, mail)')} aria-label={t('Copier le compte rendu')}><Icon name="copy" size={15} /></button>
-      <Menu icon="share" items={exportItems} title={t('Exporter')} />
     </div>
 
-    <p class="faint small gen">{#if report.provider}<AgentLogo id={report.provider} name={agentName(report.provider)} size={14} />{:else}<Icon name="ask" size={12} />{/if}<span class="ellipsis">{report.provider ? t('Généré par {agent} à', { agent: agentName(report.provider) }) : t('Généré à')} <span class="tnum">{time(report.generated_at)}</span>{report.model ? ` · ${report.model}` : ''}</span></p>
+    <p class="faint small gen">{#if report.edited}<Icon name="pencil" size={12} />{:else if report.provider}<AgentLogo id={report.provider} name={agentName(report.provider)} size={14} />{:else}<Icon name="ask" size={12} />{/if}<span class="ellipsis">{report.edited ? t('Modifié à la main à') : report.provider ? t('Généré par {agent} à', { agent: agentName(report.provider) }) : t('Généré à')} <span class="tnum">{time(report.generated_at)}</span>{report.model && !report.edited ? ` · ${report.model}` : ''}</span></p>
 
     {#if !m.confidential}
       <details class="ctxbox">
@@ -308,7 +393,7 @@
           {#if ctxDirty}
             <div class="row redo">
               <p class="small muted grow">{t('Régénérez le compte rendu pour tenir compte de ces changements (l’ancienne version reste consultable).')}</p>
-              <button class="btn sm primary" onclick={() => { ctxDirty = false; regenerate(); }} disabled={!!busy || m.status === 'live'}><Icon name="refresh" size={14} />{t('Régénérer')}</button>
+              <button class="btn sm primary" onclick={async () => { if (await regenerateChecked()) ctxDirty = false; }} disabled={!!busy || m.status === 'live'}><Icon name="refresh" size={14} />{t('Régénérer')}</button>
             </div>
           {/if}
         </div>
@@ -345,6 +430,14 @@
           : t('Nouvelle version du compte rendu en préparation. Celle-ci reste lisible en attendant.')}</span></p>
       {/if}
     </div>
+    {#if editing}
+      <section class="editor" aria-labelledby="rp-edit-h">
+        <h2 class="bh" id="rp-edit-h"><Icon name="pencil" size={15} />{t('Modifier le compte rendu')}</h2>
+        <label class="lbl-p" for="rp-edit">{t('Texte (Markdown)')}</label>
+        <textarea id="rp-edit" class="input" bind:value={draft} rows="24" spellcheck="true"></textarea>
+        <p class="faint small hint">{t('Le texte modifié remplace l’ancien dans les exports, la copie pour Teams, Slack ou un mail, les fichiers .steno et steno mcp. Les cases des actions et la page Décisions & actions ne changent pas : elles gardent ce que le compte rendu avait écrit.')}</p>
+      </section>
+    {:else}
     <article class="report" aria-busy={busy ? 'true' : undefined} lang={reportLang(m.project_id)}>
       {#if changes}
         <section class="rcard chg" aria-labelledby="rp-chg">
@@ -403,6 +496,7 @@
         <div class="doc"><Markdown source={parts.rest} /></div>
       {/if}
     </article>
+    {/if}
 
     {#if detail.refs.length}
       <section class="block">
@@ -610,6 +704,10 @@
   .rc-body :global(.md > p) { padding: 12px 16px; margin: 0; }
   .rc-body :global(.md > table) { margin: 0; border: 0; border-radius: 0; }
   .doc { margin-top: 30px; }
+  .editor { margin-top: 8px; }
+  .editor .bh { margin-bottom: 4px; }
+  .editor textarea { width: 100%; min-height: 60vh; padding: 14px; font-family: var(--mono); font-size: 14px; line-height: 1.6; resize: vertical; }
+  .editor .hint { margin: 10px 0 0; }
   .chg { border-color: color-mix(in srgb, var(--warn) 40%, var(--line)); }
   .chg .rc-ic { color: var(--warn); background: var(--warn-soft); }
   .ctxbox { margin: -6px 0 20px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }

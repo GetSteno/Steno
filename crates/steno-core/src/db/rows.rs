@@ -98,6 +98,7 @@ pub(super) fn report_row(r: &Row<'_>) -> rusqlite::Result<Report> {
         model: r.get(4)?,
         correlated: b(r.get::<_, Option<i64>>(5)?.unwrap_or(0)),
         version: r.get::<_, Option<i64>>(6)?.unwrap_or(1),
+        edited: b(r.get::<_, Option<i64>>(7)?.unwrap_or(0)),
     })
 }
 

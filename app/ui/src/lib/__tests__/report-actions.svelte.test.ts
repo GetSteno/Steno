@@ -28,8 +28,8 @@ function detail(status: Action['status']): MeetingDetail {
     },
     speakers: [], notes: [], requests: [], refs: [], decisions: [], drafts: [],
     actions: [{ id: 7, meeting_id: 'synthetic-heron', owner: null, text: 'Préparer la démo du tableau de bord', due: null, status }],
-    report: { meeting_id: 'synthetic-heron', markdown: MD, generated_at: '2026-11-24T10:35:00+01:00', provider: null, model: null, correlated: false, version: 1 },
-    report_versions: [{ version: 1, generated_at: '2026-11-24T10:35:00+01:00', correlated: false }],
+    report: { meeting_id: 'synthetic-heron', markdown: MD, generated_at: '2026-11-24T10:35:00+01:00', provider: null, model: null, correlated: false, edited: false, version: 1 },
+    report_versions: [{ version: 1, generated_at: '2026-11-24T10:35:00+01:00', correlated: false, edited: false }],
   };
 }
 

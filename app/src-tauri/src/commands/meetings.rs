@@ -41,6 +41,18 @@ pub(crate) fn get_report_version(st: State<'_, AppState>, id: String, version: i
 }
 
 #[tauri::command(async)]
+pub(crate) fn edit_report(window: tauri::WebviewWindow, st: State<'_, AppState>, id: String, markdown: String) -> R<Report> {
+    main_window_only(&window)?;
+    st.core.edit_report(&id, &markdown).map_err(er)
+}
+
+#[tauri::command(async)]
+pub(crate) fn restore_report_version(window: tauri::WebviewWindow, st: State<'_, AppState>, id: String, version: i64) -> R<Report> {
+    main_window_only(&window)?;
+    st.core.restore_report_version(&id, version).map_err(er)
+}
+
+#[tauri::command(async)]
 pub(crate) fn rename_meeting(window: tauri::WebviewWindow, st: State<'_, AppState>, id: String, title: String) -> R<()> {
     main_window_only(&window)?;
     st.core.rename_meeting(&id, &title).map_err(er)

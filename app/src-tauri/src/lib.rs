@@ -546,6 +546,8 @@ pub fn run() {
             commands::get_meeting,
             commands::get_transcript,
             commands::get_report_version,
+            commands::edit_report,
+            commands::restore_report_version,
             commands::rename_meeting,
             commands::set_confidential,
             commands::get_meeting_audio,

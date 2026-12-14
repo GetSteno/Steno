@@ -7,6 +7,10 @@ const mocks = vi.hoisted(() => ({
   getMeetingContext: vi.fn(),
   regenerateReport: vi.fn(),
   correlate: vi.fn(),
+  editReport: vi.fn(),
+  restoreReportVersion: vi.fn(),
+  getReportVersion: vi.fn(),
+  confirm: vi.fn(),
 }));
 vi.mock('../api', () => ({
   isTauri: false,
@@ -14,6 +18,10 @@ vi.mock('../api', () => ({
   // Every other call answers an empty list: the tab only needs the ones above.
   api: new Proxy({}, { get: (_, k: string) => (k in mocks ? mocks[k as keyof typeof mocks] : async () => []) }),
   onEvent: () => () => {},
+}));
+vi.mock('../ui.svelte', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../ui.svelte')>()),
+  confirmDialog: mocks.confirm,
 }));
 
 const MD = '# Revue Nova\n\n## En bref\n- Planning à revoir\n';
@@ -26,8 +34,8 @@ function detail(): MeetingDetail {
       correlation: 'on_demand', call_app: null, project_id: null,
     },
     speakers: [], notes: [], requests: [], refs: [], decisions: [], actions: [], drafts: [],
-    report: { meeting_id: 'synthetic-nova', markdown: MD, generated_at: '2026-11-24T10:50:00+01:00', provider: null, model: null, correlated: false, version: 1 },
-    report_versions: [{ version: 1, generated_at: '2026-11-24T10:50:00+01:00', correlated: false }],
+    report: { meeting_id: 'synthetic-nova', markdown: MD, generated_at: '2026-11-24T10:50:00+01:00', provider: null, model: null, correlated: false, edited: false, version: 1 },
+    report_versions: [{ version: 1, generated_at: '2026-11-24T10:50:00+01:00', correlated: false, edited: false }],
   };
 }
 
@@ -117,5 +125,147 @@ describe('ReportTab: summary and correlation in progress', () => {
     expect(target.textContent).toContain('Le compte rendu n’a pas pu être rédigé');
     expect(target.textContent).toContain('Codex introuvable');
     expect(button(/Réessayer/)?.disabled).toBe(false);
+  });
+});
+
+describe('ReportTab: summary edited by hand', () => {
+  let target: HTMLElement;
+  let app: ReturnType<typeof mount> | null = null;
+
+  const V1 = { meeting_id: 'synthetic-nova', markdown: MD, generated_at: '2026-11-24T10:50:00+01:00', provider: 'claude-code', model: null, correlated: false, edited: false, version: 1 };
+  const EDITED = MD.replace('Planning à revoir', 'Planning validé');
+
+  beforeEach(() => {
+    target = document.createElement('div');
+    document.body.appendChild(target);
+    mocks.getMeetingContext.mockResolvedValue(context());
+    mocks.regenerateReport.mockReset().mockResolvedValue(null);
+    mocks.editReport.mockReset();
+    mocks.restoreReportVersion.mockReset();
+    mocks.getReportVersion.mockReset();
+    mocks.confirm.mockReset();
+  });
+  afterEach(() => {
+    if (app) unmount(app);
+    app = null;
+    target.remove();
+  });
+
+  it('saves the text as a new version, which the page then says was edited by hand', async () => {
+    const props = $state({ detail: detail(), reload: async () => {} });
+    props.reload = async () => {
+      props.detail = {
+        ...detail(),
+        report: { ...V1, markdown: EDITED, generated_at: '2026-11-24T11:05:00+01:00', edited: true, version: 2 },
+        report_versions: [
+          { version: 2, generated_at: '2026-11-24T11:05:00+01:00', correlated: false, edited: true },
+          { version: 1, generated_at: '2026-11-24T10:50:00+01:00', correlated: false, edited: false },
+        ],
+      };
+    };
+    app = mount(ReportTab, { target, props });
+    await settle();
+
+    button(/^Modifier$/)!.click();
+    await settle();
+    // The context editor above the report has a textarea too: the editor is found by its id.
+    const area = target.querySelector('#rp-edit') as HTMLTextAreaElement;
+    expect(area.value).toBe(MD);
+    area.value = EDITED;
+    area.dispatchEvent(new Event('input', { bubbles: true }));
+    mocks.editReport.mockResolvedValue({ ...V1, markdown: EDITED, version: 2, edited: true });
+    button(/Enregistrer la modification/)!.click();
+    await settle();
+
+    expect(mocks.editReport).toHaveBeenCalledWith('synthetic-nova', EDITED);
+    expect(target.querySelector('#rp-edit')).toBeNull();
+    expect(target.querySelector('.gen')?.textContent).toContain('Modifié à la main à');
+    expect(target.textContent).toContain('Planning validé');
+  });
+
+  it('asks before saving over a version written while editing, and keeps the draft if refused', async () => {
+    const props = $state({ detail: detail(), reload: async () => {} });
+    app = mount(ReportTab, { target, props });
+    await settle();
+
+    button(/^Modifier$/)!.click();
+    await settle();
+    const area = target.querySelector('#rp-edit') as HTMLTextAreaElement;
+    area.value = EDITED;
+    area.dispatchEvent(new Event('input', { bubbles: true }));
+    // A regeneration started elsewhere ends while the editor is open.
+    props.detail = { ...detail(), report: { ...V1, version: 2, generated_at: '2026-11-24T11:00:00+01:00' } };
+    await settle();
+
+    mocks.confirm.mockResolvedValue(false);
+    button(/Enregistrer la modification/)!.click();
+    await settle();
+    expect(mocks.confirm).toHaveBeenCalledOnce();
+    expect(mocks.editReport).not.toHaveBeenCalled();
+    expect((target.querySelector('#rp-edit') as HTMLTextAreaElement).value).toBe(EDITED);
+
+    area.value = '   ';
+    area.dispatchEvent(new Event('input', { bubbles: true }));
+    await settle();
+    expect(button(/Enregistrer la modification/)!.disabled).toBe(true);
+  });
+
+  it('asks before a regeneration would replace the hand edits, and does nothing if refused', async () => {
+    const d = { ...detail(), report: { ...V1, edited: true }, report_versions: [{ version: 1, generated_at: V1.generated_at, correlated: false, edited: true }] };
+    app = mount(ReportTab, { target, props: { detail: d, reload: async () => {} } });
+    await settle();
+
+    mocks.confirm.mockResolvedValue(false);
+    button(/^Régénérer$/)!.click();
+    await settle();
+    expect(mocks.confirm).toHaveBeenCalledWith(expect.objectContaining({ title: 'Régénérer et remplacer vos modifications ?' }));
+    expect(mocks.regenerateReport).not.toHaveBeenCalled();
+
+    mocks.confirm.mockResolvedValue(true);
+    button(/^Régénérer$/)!.click();
+    await settle();
+    expect(mocks.regenerateReport).toHaveBeenCalledWith('synthetic-nova');
+  });
+
+  it('restores an older version as the current one, and offers no edit on it', async () => {
+    const v2 = { ...V1, markdown: EDITED, generated_at: '2026-11-24T11:05:00+01:00', edited: true, version: 2 };
+    mocks.getReportVersion.mockResolvedValue(V1);
+    mocks.restoreReportVersion.mockResolvedValue({ ...V1, version: 3 });
+    const reload = vi.fn(async () => {});
+    const d = {
+      ...detail(),
+      report: v2,
+      report_versions: [
+        { version: 2, generated_at: v2.generated_at, correlated: false, edited: true },
+        { version: 1, generated_at: V1.generated_at, correlated: false, edited: false },
+      ],
+    };
+    app = mount(ReportTab, { target, props: { detail: d, reload } });
+    await settle();
+
+    const select = target.querySelector('select[aria-label="Version du compte rendu"]') as HTMLSelectElement;
+    select.value = '1';
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+    await settle();
+    expect(mocks.getReportVersion).toHaveBeenCalledWith('synthetic-nova', 1);
+    expect(button(/^Modifier$/)).toBeUndefined();
+
+    button(/Restaurer cette version/)!.click();
+    await settle();
+    expect(mocks.restoreReportVersion).toHaveBeenCalledWith('synthetic-nova', 1);
+    expect(reload).toHaveBeenCalled();
+  });
+
+  it('asks before a correlation would write over the hand edits', async () => {
+    mocks.correlate.mockReset().mockResolvedValue(null);
+    mocks.confirm.mockResolvedValue(false);
+    const d = { ...detail(), report: { ...V1, edited: true }, report_versions: [{ version: 1, generated_at: V1.generated_at, correlated: false, edited: true }] };
+    app = mount(ReportTab, { target, props: { detail: d, reload: async () => {} } });
+    await settle();
+
+    button(/^Corréler$/)!.click();
+    await settle();
+    expect(mocks.confirm).toHaveBeenCalledWith(expect.objectContaining({ title: 'Corréler et remplacer vos modifications ?' }));
+    expect(mocks.correlate).not.toHaveBeenCalled();
   });
 });

@@ -12,6 +12,9 @@ mod notepad_tests;
 #[cfg(test)]
 mod privacy_tests;
 mod projects;
+mod report_edits;
+#[cfg(test)]
+mod report_edits_tests;
 mod requests;
 mod run_scope;
 #[cfg(test)]

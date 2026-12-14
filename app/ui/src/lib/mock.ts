@@ -603,7 +603,7 @@ export function createMockBackend(): Backend {
     pendingReports.delete(store.meeting.id);
     store.meeting.status = 'done';
     store.reports.push({
-      meeting_id: store.meeting.id, version: store.reports.length + 1, correlated: false,
+      meeting_id: store.meeting.id, version: store.reports.length + 1, correlated: false, edited: false,
       generated_at: iso(new Date()), provider: store.meeting.confidential ? 'local' : settings.agent.provider, model: null,
       markdown: `# ${store.meeting.title ?? 'Réunion'}\n\n## En bref\n- ${store.segments.length} interventions transcrites.\n- Estimation des tickets APP-1255 et APP-1260.\n\n## Décisions\n- APP-1260 estimé à 3 points, avec la table de référence des modèles de vélos.\n\n## Actions — qui / quoi / échéance\n| Qui | Quoi | Échéance |\n|---|---|---|\n| Moi | Analyser APP-1262 (doublons de comptes) | cette semaine |`,
     });
@@ -1335,7 +1335,7 @@ export function createMockBackend(): Backend {
       const detail: MeetingDetail = {
         meeting: s.meeting, speakers: s.speakers, notes: s.notes, requests: s.requests,
         report: s.reports.at(-1) ?? null,
-        report_versions: s.reports.map((r) => ({ version: r.version, generated_at: r.generated_at, correlated: r.correlated })),
+        report_versions: s.reports.map((r) => ({ version: r.version, generated_at: r.generated_at, correlated: r.correlated, edited: r.edited })),
         refs: s.refs, decisions: s.decisions, actions: s.actions.map(actionWithMeeting), drafts: s.drafts,
         ...(imports.has(s.meeting.id) ? { import: imports.get(s.meeting.id) } : {}),
       };
@@ -1346,6 +1346,29 @@ export function createMockBackend(): Backend {
       const r = find(a.id as string).reports.find((x) => x.version === a.version);
       if (!r) throw 'Version introuvable.';
       return clone(r);
+    },
+    edit_report: (a) => {
+      const s = find(a.id as string);
+      const current = s.reports.at(-1);
+      if (!current) throw 'Pas encore de compte rendu à modifier.';
+      const markdown = String(a.markdown);
+      if (!markdown.trim()) throw 'Le compte rendu est vide.';
+      if (markdown !== current.markdown) {
+        s.reports.push({ ...current, markdown, generated_at: iso(new Date()), version: s.reports.length + 1, edited: true });
+        emit('steno://report', { meeting_id: s.meeting.id, version: s.reports.length });
+      }
+      return clone(s.reports.at(-1) ?? current);
+    },
+    restore_report_version: (a) => {
+      const s = find(a.id as string);
+      const old = s.reports.find((x) => x.version === a.version);
+      if (!old) throw 'Version introuvable.';
+      const current = s.reports.at(-1) ?? old;
+      if (old.markdown !== current.markdown) {
+        s.reports.push({ ...old, version: s.reports.length + 1 });
+        emit('steno://report', { meeting_id: s.meeting.id, version: s.reports.length });
+      }
+      return clone(s.reports.at(-1) ?? old);
     },
     rename_meeting: (a) => {
       const s = find(a.id as string);
@@ -1541,7 +1564,7 @@ export function createMockBackend(): Backend {
         jobRuns(s.meeting.id, 'report', false);
         const last = s.reports.at(-1);
         const md = last ? last.markdown.split('\n## Liens avec le code')[0] : `# ${s.meeting.title}\n\n## En bref\n- Compte rendu régénéré.`;
-        s.reports.push({ meeting_id: s.meeting.id, markdown: md, generated_at: iso(new Date()), provider: s.meeting.confidential ? 'local' : settings.agent.provider, model: settings.agent.models.summary || null, correlated: false, version: s.reports.length + 1 });
+        s.reports.push({ meeting_id: s.meeting.id, markdown: md, generated_at: iso(new Date()), provider: s.meeting.confidential ? 'local' : settings.agent.provider, model: settings.agent.models.summary || null, correlated: false, edited: false, version: s.reports.length + 1 });
         s.meeting.status = prevStatus === 'processing' ? 'done' : prevStatus === 'ended' ? 'done' : prevStatus;
         emit('steno://report', { meeting_id: s.meeting.id, version: s.reports.length });
         emit('steno://meetings', null);
