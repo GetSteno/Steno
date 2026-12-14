@@ -1442,6 +1442,18 @@ type TranscriptPreview = { path: string /* absolute, links resolved */; file_nam
   existing: string | null /* the meeting already imported from a file giving the same id */ };
 // What `import_transcript` made, or found.
 type TranscriptImported = { meeting_id: string; created: boolean /* false: already imported, nothing written */ };
+// A folder of transcripts or a Granola export before its import (`inspect_transcript_batch`): read, nothing written.
+type TranscriptBatchPreview = { path: string /* absolute, links resolved */; name: string;
+  source: "folder" | "granola_csv"; items: TranscriptBatchItem[] /* by path in a folder, by row in a CSV */;
+  truncated: boolean /* files or rows left out past 2,000 files or 5,000 rows */ };
+type TranscriptBatchItem = { key: string /* its path in the folder (`/` between folders), or `row-N` (N: its row, the header being row 1) */;
+  title: string; started_at: string | null /* local time */; sentences: number; notes: boolean;
+  participants: number; granola: boolean /* a CSV row, or a file giving a Granola id */;
+  existing: string | null /* the meeting already imported from it */;
+  error: string | null /* why it cannot be imported, in the interface's language; the counts are 0 then */ };
+// What `import_transcript_batch` did.
+type TranscriptBatchOutcome = { created: string[] /* meetings created, in order */; existing: number /* already imported, left as they were */;
+  failed: { key: string; title: string; error: string /* in the interface's language */ }[] };
 // The recording import in progress, or the last one since the app started (`import_recording`).
 type RecordingImport = { id: string; file_name: string; title: string;
   state: "running" | "done" | "failed" | "cancelled";
@@ -1543,7 +1555,10 @@ type RecordingImport = { id: string; file_name: string; title: string;
 | `cancel_recording_import` | `id: string` | `null`: the import `id` stops if it is still running (`cancelled`, `cancelled_by: null`): no meeting, no file left |
 | `pick_transcript` | — | `string \| null`: the transcript file (`.vtt`, `.srt`, `.txt`, `.md`) picked in the system's file dialog (app), `null` when cancelled; `null` outside the app (the interface asks for the path) |
 | `inspect_transcript` | `path: string` | `TranscriptPreview`: the file read and parsed (§9, Imported transcripts); nothing is written. Refused for a path that is not that of a transcript Sténo imports, a file that cannot be read or decoded, or one holding nothing to import |
-| `import_transcript` | `path: string, title?: string, startedAt?: string, projectId?: number, confidential?: boolean, context?: string` | `TranscriptImported`: the file becomes a done meeting, in one transaction: its sentences in order (on channel `me` with the label `Moi` for the user: `Me`, `Moi`, `Microphone`, or the profile's name; `Eux` for none or `Them`, `System`, `Speaker`…; the others `Eux-1`, `Eux-2`… in order of first appearance, their names kept as the speakers' names), timed from `startedAt` when the file gives times (untimed sentences have no `t0`/`t1` and the meeting's start as `ts`), a Markdown file's notes as notes (one per block, `source` `import`), `context` as its context, its origin (`meeting_origins`, shown on its page). Titled `title` (else the file's, else its name's), starting at `startedAt` (RFC 3339; else the file's date, else its creation date) and lasting until its last timed sentence (else an estimate from its words, at least a minute). Confidential when asked, when the project is, or when the title has an excluded word. No audio: nothing to play or transcribe again. No summary is written: the user asks for one (the local model only for a confidential meeting, D-001). A file giving the id of a meeting already imported (`TranscriptPreview.existing`) returns it with `created: false` and writes nothing. Refused, writing nothing, for a path refused by `inspect_transcript`, an invalid date, an unknown or archived project. Then `steno://meetings` |
+| `import_transcript` | `path: string, title?: string, startedAt?: string, projectId?: number, confidential?: boolean, context?: string` | `TranscriptImported`: the file becomes a done meeting, in one transaction: its sentences in order (on channel `me` with the label `Moi` for the user: `Me`, `Moi`, `Microphone`, or the profile's name; `Eux` for none or `Them`, `System`, `Speaker`…; the others `Eux-1`, `Eux-2`… in order of first appearance, their names kept as the speakers' names), timed from `startedAt` when the file gives times (untimed sentences have no `t0`/`t1` and the meeting's start as `ts`), a Markdown file's notes as notes (one per block, `source` `import`), the participants a file names (`participants` or `attendees`) as typed participants (`meeting_participants`, `source` `manual`), `context` as its context, its origin (`meeting_origins`, shown on its page; `kind` `granola` for a file that gives a Granola id or link, `file` otherwise). Titled `title` (else the file's, else its name's), starting at `startedAt` (RFC 3339; else the file's date, else its creation date) and lasting until its last timed sentence (else an estimate from its words, at least a minute). Confidential when asked, when the project is, or when the title has an excluded word. No audio: nothing to play or transcribe again. No summary is written: the user asks for one (the local model only for a confidential meeting, D-001). A file giving the id of a meeting already imported (`TranscriptPreview.existing`) returns it with `created: false` and writes nothing. Refused, writing nothing, for a path refused by `inspect_transcript`, an invalid date, an unknown or archived project. Then `steno://meetings` |
+| `pick_transcript_batch` | `folder?: boolean` | `string \| null`: the folder of transcripts (`folder: true`) or the Granola export (`.csv`) picked in the system's dialog (app), `null` when cancelled; `null` outside the app (the interface asks for the path) |
+| `inspect_transcript_batch` | `path: string` | `TranscriptBatchPreview`: the folder's transcript files, or the export's rows, read and parsed (§9, Transcript batches and Granola exports); nothing is written. A file or a row that cannot be imported is listed with its `error`. Refused for a path that is neither a folder nor a `.csv` file, or a CSV that is not a Granola export |
+| `import_transcript_batch` | `path: string, keys?: string[], projectId?: number, confidential?: boolean` | `TranscriptBatchOutcome`: each item of `keys` (every item when empty or absent) becomes a done meeting as with `import_transcript` (its title and date from the file or the row, else the file's name and creation date, or « Note Granola N »), each in its own transaction, in `projectId`, confidential when asked, when the project is or when its title has an excluded word. An item already imported (same `kind` and id) is counted in `existing` and left as it was; one that fails is reported in `failed` and the others are imported. Refused, writing nothing, for a path refused by `inspect_transcript_batch`, an unknown or archived project. Then `steno://meetings`, once, when a meeting was created |
 | `recording_import` | — | `RecordingImport \| null`: the import in progress, or the last one since the app started |
 | `preview_share_selection` | `meetingIds?: string[], projectIds?: number[]` (exactly one of them) | `SelectionShare`: what sharing these meetings, or these projects, at once would do now ("`.steno` files", Archives): how many files, the items left out with their reason (a confidential, planned or live meeting, a confidential project, an unknown id) and, for projects, the meetings left out of their files. Nothing is written. Ids: [Selection ids](#selection-ids) (§9) |
 | `export_selection_archive` | `meetingIds?: string[], projectIds?: number[]` (exactly one), `transcript?: boolean` (default `false`), `password?: string` | `SelectionArchive`: the archive in base64, its proposed name, and what was left out (each item checked again as its file is written). Gives each item shared its share id the first time. Refused for a password of fewer than 8 or more than 1,024 characters (checked first: nothing gets a share id then), when nothing can be shared (« aucun élément à partager »), over the archive's limits, and as `export_meeting_file` / `export_project_file` refuse a file otherwise |
@@ -2194,7 +2209,7 @@ interface on the same origin. Open the address it prints at start,
   a header (`extraHTTPHeaders`).
 - Variables: `STENO_HOME`, `STENO_SIDECAR` (e.g. `steno replay file.jsonl --speed 20`),
   `STENO_SERVE_TOKEN`.
-- `pick_folder`, `pick_recording` and `pick_transcript` return `null` (no native picker).
+- `pick_folder`, `pick_recording`, `pick_transcript` and `pick_transcript_batch` return `null` (no native picker).
 
 The dispatcher (`steno_core::api::dispatch`) covers exactly the §5 commands; a test
 (`api::tests::contract_table_lists_exactly_the_commands`) checks that the "Commands" table lists
@@ -2251,6 +2266,7 @@ outputs of the user's agent, requests to its servers) is an input, read with the
 | Paths from the OS | a `.steno` file the OS asks the app to open: double-click, « Open with », `steno-app <file>` (`take_opened_files`, `open_meeting_file`) | [§5 `.steno` files](#steno-files), Opening from the OS |
 | Archives of `.steno` files | a `.zip` the user receives (`inspect_archive`, `import_archive`, `steno import <file>.zip`) | [§5 `.steno` files](#steno-files), Archives: 32 MB, 1,100 zip entries, 500 `.steno` files, 64 MB decompressed from the entries and 512 MB from their files' contents in all; each file checked as one received alone |
 | Imported transcripts | a transcript file (WebVTT, SubRip, text, Markdown) the user picks, drops on the Meetings window or gives to `steno import` (`inspect_transcript`, `import_transcript`) | [Imported transcripts](#imported-transcripts) below |
+| Transcript batches | a folder of transcript files, or the CSV file Granola exports, the user picks, drops (a `.csv`) or gives to `steno import` (`inspect_transcript_batch`, `import_transcript_batch`) | [Transcript batches and Granola exports](#transcript-batches-and-granola-exports) below |
 | Imported recordings | an audio or video file the user picks, drops on the Meetings window or gives to `steno import` (`inspect_recording`, `import_recording`) | [Imported recordings](#imported-recordings) below, and [§2](#2-steno-audio-sidecar-protocol), Recording import |
 | Attached documents | the user's files added to a meeting or a project (`add_context_file`, `add_project_file`) | [§5 Commands](#commands), `add_context_file` |
 | `report.templates` | settings saved by the user or imported with team settings | [§4 Settings](#4-settings), `report.templates` |
@@ -2388,7 +2404,8 @@ Formats:
   (a truncated file keeps its whole cues). Times are kept as given: offsets from the start.
 - **SubRip**: as WebVTT, without the header; `{\…}` overrides and HTML-like tags are removed, and a
   line starting with `-` is another, unnamed, speaker.
-- **Text**: one line, one sentence. `Name: text` names its speaker (the first `:` not inside a time);
+- **Text**: a header between two lines of `===` at the start of the file, when there is one, is
+  read like a front matter (`Key: value` lines; another line is the title), then: one line, one sentence. `Name: text` names its speaker (the first `:` not inside a time);
   a line holding only `Name:`, or a name and a time (`Name  0:03`, `0:03 - Name`), starts that
   speaker's turn; a time at the start of a line (`[00:01:02]`, `(01:02)`, `00:01:02 `) or alone on
   its line times the next sentence; `Name (0:03): text` and `Name [0:03]: text` too. Several turns on
@@ -2402,8 +2419,14 @@ Formats:
 - **Markdown**: the meeting's notes, as written (cleaned, 200,000 characters at most), except: a
   YAML front matter between `---` lines, of which only `title`; `date`, `created`, `created_at`,
   `start`, `start_time` or `started_at` (RFC 3339, a local date and time, or a local date at
-  midnight); and `id`, `granola_id`, `meeting_id` or `uid` (one line, 200 characters at most) are
-  read; the first `# ` heading, which is the title when the front matter gives none; and a section
+  midnight); `id`, `meeting_id`, `uid`, `document_id` or `granola_id` (one line, 200 characters at
+  most; `granola_id` wins and marks the file as Granola's); `granola_url` (its last path segment is
+  the id when none is given; marks the file as Granola's); and `participants` or `attendees` (a YAML
+  list or `[a, b]`; quotes, `[[wiki links]]` and an e-mail in angle brackets removed, one line and
+  60 characters each, 100 at most, duplicates without case dropped) are read (keys any case, spaces
+  as `_`); the first `# ` heading, which is the title when the front matter gives none, with the
+  `Key: value` lines of those keys right after it, up to a `---` line (as some exporters write
+  `Date:` and `Meeting ID:`); and a section
   titled `Transcript`, `Transcription`, `Full transcript`, `Transcription complète`,
   `Meeting transcript` or `Verbatim` (up to the next heading of its level or higher), read as text
   once its list and quote marks, `*`, `__` and backticks are removed. Headings inside a fenced code
@@ -2414,6 +2437,44 @@ Formats:
 Every sentence and note is data, never an instruction: it reaches a prompt only inside the
 transcript or notes block of a summary. `title` and `context` given with the import are cleaned like
 a recording's; `startedAt` must be RFC 3339.
+
+### Transcript batches and Granola exports
+
+Read in `crates/steno-core/src/transcript_batch.rs`, `inbound/granola.rs` and `inbound/csv.rs`
+(Sténo never reads Granola's own files, encrypted, nor calls its service; only what the user exported
+is read):
+
+- the path is absolute and exists once symbolic links are resolved: a folder, or a regular file
+  whose extension is `csv` (any case); anything else is refused (« ni un dossier ni un export
+  Granola (.csv) »);
+- **a folder**: its files with a transcript extension (as above), in it and in sub-folders down to
+  3 levels, sorted by path; names starting with `.` are skipped and symbolic links are not followed;
+  at most 2,000 files (5,000 folders visited), the rest left out (`truncated`). Each file is checked
+  and parsed as one transcript (above); one that is refused is listed with its error. Its `key` is
+  its path relative to the folder, `/` between folders on every system;
+- **a Granola export**: 256 MB at most, read bounded; decoded as a transcript (UTF-8 or UTF-16 with a
+  byte order mark). CSV as RFC 4180: fields separated by `,` (or `;` when the header line has more
+  of them), quoted with `"` (`""` inside), line breaks inside quotes kept; a quote left open is
+  refused, a record of more than 200 fields too. The first record is the header: column names are
+  compared lowercase, each run of other characters than letters and digits as `_`. A title column (`title`,
+  `note_title`, `meeting_title`, `name`, `meeting`) and a transcript, summary or notes column are
+  required (« export Granola non reconnu » otherwise). At most 5,000 rows (the rest left out). For
+  each row: the transcript column (`transcript`, `full_transcript`, `transcript_text`,
+  `meeting_transcript`) parsed as text (above); the notes columns (`my_notes`, `notes`,
+  `personal_notes`, `notes_markdown`, `notes_plain`, `user_notes`) then the summary ones (`summary`,
+  `note_summary`, `enhanced_notes`, `ai_summary`, `ai_notes`, `overview`, `content`) joined as the
+  meeting's notes; the date (`created_at`, `created`, `date`, `meeting_date`, `start`,
+  `start_time`, `started_at`, `event_start`, `calendar_event_start`) read as a front matter date; the id from an id column (`id`, `note_id`,
+  `document_id`, `doc_id`, `granola_id`, `meeting_id`), else the last path segment of a link column
+  (`url`, `link`, `note_url`, `granola_url`, `share_url`, `note_link`), else « title|date »; the
+  attendees (`attendees`, `participants`, `people`, `attendee_names`, `attendee_emails`,
+  `invitees`), separated by `,`, `;` or line breaks, as participants. A row with neither a sentence
+  nor notes cannot be imported (« ni transcription ni notes dans cette note »). Its `key` is
+  `row-N`, N its row in the file (the header being row 1);
+- every meeting made this way is saved as with `import_transcript`, its origin `granola` for a row
+  or a file that gives a Granola id or link, `file` otherwise; an id already imported in the same
+  `kind` returns the meeting already there. Titles, names, sentences and notes are data, never
+  instructions.
 
 ### Sidecar JSON lines
 

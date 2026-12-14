@@ -42,6 +42,8 @@ pub(crate) struct ImportedRecording {
     pub names: Vec<(String, String)>,
     /// Notes of the meeting, one per block, added after it (empty: none).
     pub notes: Vec<String>,
+    /// Participants the file names (typed ones, as for a shared meeting).
+    pub participants: Vec<String>,
     /// Another tool's file it comes from; `None` for a recording.
     pub origin: Option<Origin>,
 }
@@ -106,6 +108,12 @@ impl Db {
                 t.execute(
                     "INSERT INTO notes (meeting_id, ts, text, source, at_s, kind, private) VALUES (?1,?2,?3,'import',NULL,'text',0)",
                     params![id, now, note],
+                )?;
+            }
+            for name in &r.participants {
+                t.execute(
+                    "INSERT INTO meeting_participants (meeting_id, name, email, source) VALUES (?1,?2,NULL,'manual')",
+                    params![id, name],
                 )?;
             }
             if let Some(o) = &r.origin {
@@ -223,6 +231,7 @@ mod tests {
         r.names = vec![("Eux-1".into(), "Inès Moreau".into())];
         r.notes = vec!["## Décisions\n- On décale la recette.".into(), "  ".into()];
         r.origin = Some(Origin { kind: "file".into(), name: "point.vtt".into(), external_id: Some("made-up-1".into()) });
+        r.participants = vec!["Inès Moreau".into(), "Lou".into()];
         let id = db.insert_imported_recording(&r).unwrap();
         let segs = db.segments(&id, true, true).unwrap();
         assert_eq!(segs.iter().map(|s| s.channel.as_str()).collect::<Vec<_>>(), ["me", "them", "them"]);
@@ -235,6 +244,14 @@ mod tests {
             (notes[0].text.as_str(), notes[0].source.as_str(), notes[0].at_s),
             ("## Décisions\n- On décale la recette.", "import", None)
         );
+        let participants: Vec<String> = db
+            .with(|c| {
+                c.prepare("SELECT name FROM meeting_participants WHERE meeting_id=?1 ORDER BY id")?
+                    .query_map([&id], |r| r.get(0))?
+                    .collect()
+            })
+            .unwrap();
+        assert_eq!(participants, ["Inès Moreau", "Lou"]);
         assert_eq!(db.origin_meeting("file", "made-up-1").unwrap().as_deref(), Some(id.as_str()));
         assert_eq!(db.origin_meeting("granola", "made-up-1").unwrap(), None);
         let origin = db.meeting_origin(&id).unwrap().unwrap();

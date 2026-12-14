@@ -85,6 +85,14 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
   window, or drop the file on it, or `steno import <file>`. Speakers keep their names, `Me` is you;
   the meeting has no audio. A Markdown file whose front matter gives an `id` is imported only once.
   No summary is written until you ask.
+- **Import many transcripts at once, or your Granola history** (experimental): a folder of
+  transcript files (sub-folders included), such as the Markdown files Granola export tools write,
+  or the CSV file Granola sends from Settings → Profile → "Generate CSV" (title, date, attendees,
+  your notes and Granola's summary as the meeting's notes, the transcript when the export has it).
+  The folder icon in the Meetings window lists what was found and lets you pick, or drop the
+  `.csv` on the window, or `steno import <folder or export.csv>`. Notes already imported are
+  recognised by their Granola id and skipped. Sténo does not read Granola's own files (encrypted) and
+  does not connect to its service: only what you exported, on your computer.
 - **Play a meeting back** (optional, off by default): turn on "Keep the meeting audio" before or
   while listening (or for every new meeting in Settings → Privacy), then click a sentence of the
   transcript to hear it: play/pause, ±5 s, speed. One compact track (your mic and the call mixed,
@@ -566,7 +574,7 @@ in the log (`RUST_LOG=debug`) and every other environment variable Sténo reads:
 | Window | Meetings (summary, transcript, requests, notes, context), Projects, Live, Search, Decisions & actions, Settings · zoom ⌘+ / ⌘− / ⌘0 (Linux: Ctrl) |
 | Voice | "*Hey Sténo, search / check / take a note / summarize / cancel…*", "*Hey Sténo, stop listening*" (French or English; wake word and verbs are configurable) |
 | Shortcuts | ⌃⌥S start/stop · ⌃⌥Space aside (hold) · ⌃⌥N quick note · ⌃⌥M mark this moment in the notes (Linux: Ctrl+Alt+…, or `steno-app --toggle / --aside / --note / --mark` bound in the desktop settings). A shortcut that cannot be registered (taken by another app, misspelled) is reported once by a notification and no longer shown in the menu |
-| CLI | `steno ask "what did we decide about the export?"` · `steno export <id> [--format txt|srt|vtt]` · `steno export <id> --format steno [--transcript] [--password-file <file>] [--out <dir>]` · `steno export-project <id> [--transcript] [--password-file <file>] [--out <dir>]` · `steno import <file>.steno [--project <id>] [--confidential] [--update] [--password-file <file>]` · `steno import <file>.steno --merge-into <meeting id>` · `steno export-selection --meetings <id>… | --projects <id>… --out <dir> [--transcript] [--password-file <file>]` · `steno import <file>.zip [--project <id>] [--confidential] [--update] [--password-file <file>]` · `steno import <recording or transcript> [--title <title>] [--date <date>] [--project <id or name>] [--confidential] [--context <text>]` · `steno meetings delete <id>… [--yes]` · `steno doctor` · `steno mcp` · `steno skill install` · every command: [`docs/cli.md`](docs/cli.md) |
+| CLI | `steno ask "what did we decide about the export?"` · `steno export <id> [--format txt|srt|vtt]` · `steno export <id> --format steno [--transcript] [--password-file <file>] [--out <dir>]` · `steno export-project <id> [--transcript] [--password-file <file>] [--out <dir>]` · `steno import <file>.steno [--project <id>] [--confidential] [--update] [--password-file <file>]` · `steno import <file>.steno --merge-into <meeting id>` · `steno export-selection --meetings <id>… | --projects <id>… --out <dir> [--transcript] [--password-file <file>]` · `steno import <file>.zip [--project <id>] [--confidential] [--update] [--password-file <file>]` · `steno import <recording or transcript> [--title <title>] [--date <date>] [--project <id or name>] [--confidential] [--context <text>]` · `steno import <folder or Granola export.csv> [--project <id or name>] [--confidential]` · `steno meetings delete <id>… [--yes]` · `steno doctor` · `steno mcp` · `steno skill install` · every command: [`docs/cli.md`](docs/cli.md) |
 
 `steno ask` exits with 0 only when it printed an answer: 1 when there is none (agent failure,
 request cancelled, timed out), 3 when the request is refused by design (confidential meeting or

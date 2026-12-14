@@ -279,3 +279,35 @@ fn granola_transcripts_copied_or_exported() {
     let t = parse(Format::Text, "Inès Moreau  0:03\nOui.\n").unwrap();
     assert_eq!(said(&t), [(Some("Inès Moreau"), "Oui.")]);
 }
+
+#[test]
+fn granola_exports_give_their_id_participants_and_header() {
+    // Front matter of an exporter to Obsidian.
+    let md = "---\ngranola_id: made-up-9\ntitle: \"Weekly Sync\"\ncreated_at: 2026-03-02T09:00:00.000Z\nparticipants:\n  - \"[[Inès Moreau]]\"\n  - Sacha <sacha@exemple.test>\ntags:\n  - person/ines\n---\n# Weekly Sync\nNotes.\n";
+    let t = parse(Format::Markdown, md).unwrap();
+    assert!(t.granola);
+    assert_eq!(t.external_id.as_deref(), Some("made-up-9"));
+    assert_eq!(t.participants, ["Inès Moreau", "Sacha"]);
+    assert_eq!(t.started_at, Some("2026-03-02T09:00:00Z".parse().unwrap()));
+    // A link to the note gives its id; an inline list of attendees.
+    let t = parse(Format::Markdown, "---\ngranola_url: https://notes.granola.ai/d/made-up-3/\nattendees: [Lou, \"Inès\"]\n---\nNotes.\n")
+        .unwrap();
+    assert!(t.granola);
+    assert_eq!(t.external_id.as_deref(), Some("made-up-3"));
+    assert_eq!(t.participants, ["Lou", "Inès"]);
+    // Metadata lines under the title, then a rule.
+    let md =
+        "# Point Orion\nDate: 2026-01-24 14:30\nMeeting ID: made-up-5\n---\n## AI-Generated Notes\n- Un.\n## Transcript\n**Me:** Oui.\n";
+    let t = parse(Format::Markdown, md).unwrap();
+    assert!(!t.granola);
+    assert_eq!((t.title.as_deref(), t.external_id.as_deref()), (Some("Point Orion"), Some("made-up-5")));
+    assert!(t.started_at.is_some());
+    assert_eq!(t.notes, "## AI-Generated Notes\n- Un.");
+    assert_eq!(said(&t), [(Some("Me"), "Oui.")]);
+    // A text file's header between rules.
+    let txt = "========\nPoint Orion\nID: made-up-6\nCreated: 2026-01-24T14:00:00Z\nSegments: 2\n========\n[14:00:04] System: Bonjour.\n[14:00:06] You: Salut.\n";
+    let t = parse(Format::Text, txt).unwrap();
+    assert_eq!((t.title.as_deref(), t.external_id.as_deref()), (Some("Point Orion"), Some("made-up-6")));
+    assert_eq!(said(&t), [(Some("System"), "Bonjour."), (Some("You"), "Salut.")]);
+    assert_eq!(times(&t)[1].0, 2.0);
+}

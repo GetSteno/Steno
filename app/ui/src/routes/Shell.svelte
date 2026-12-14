@@ -28,7 +28,8 @@
   import { initRecordingDrop, initRecordingImport, recordings } from '../lib/recordingImport.svelte';
   import RecordingImportDialog from '../lib/components/RecordingImportDialog.svelte';
   import TranscriptImportDialog from '../lib/components/TranscriptImportDialog.svelte';
-  import { isTranscriptPath, openTranscriptPath } from '../lib/transcriptImport.svelte';
+  import TranscriptBatchDialog from '../lib/components/TranscriptBatchDialog.svelte';
+  import { isGranolaExportPath, isTranscriptPath, openBatchPath, openTranscriptPath } from '../lib/transcriptImport.svelte';
   import Meetings from './Meetings.svelte';
   import Live from './Live.svelte';
   import Search from './Search.svelte';
@@ -143,12 +144,15 @@
   onMount(() => initStopPrompt());
   onMount(() => {
     // Recordings and transcripts dropped on the window are imported (the first transcript when several
-    // are dropped); a dropped `.steno` file opens as from the OS.
+    // are dropped), a Granola export (`.csv`) opens the batch window; a dropped `.steno` file opens
+    // as from the OS.
     const unImport = initRecordingImport();
     const unDrop = initRecordingDrop((paths) => {
       for (const p of paths.filter((x) => /\.(steno|zip)$/i.test(x))) void openStenoPath(p);
       const transcript = paths.find(isTranscriptPath);
       if (transcript) void openTranscriptPath(transcript);
+      const granola = paths.find(isGranolaExportPath);
+      if (granola && !transcript) void openBatchPath(granola);
     });
     return () => {
       unImport();
@@ -391,8 +395,9 @@
 <ImportDialog />
 <RecordingImportDialog />
 <TranscriptImportDialog />
+<TranscriptBatchDialog />
 {#if recordings.dragging}
-  <div class="dropzone" aria-hidden="true"><p>{t('Déposez un enregistrement audio ou vidéo, ou une transcription, pour l’importer')}</p></div>
+  <div class="dropzone" aria-hidden="true"><p>{t('Déposez un enregistrement audio ou vidéo, une transcription ou un export Granola, pour l’importer')}</p></div>
 {/if}
 <ProjectImportDialog />
 <ArchiveImportDialog />

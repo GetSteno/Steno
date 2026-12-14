@@ -157,6 +157,20 @@ static TABLE: &[(&str, &str)] = &[
     ("fichier WebVTT invalide : il doit commencer par WEBVTT", "invalid WebVTT file: it must start with WEBVTT"),
     ("transcription trop longue (plus de 50 000 phrases)", "transcript too long (over 50,000 sentences)"),
     ("aucune phrase trouvée dans ce fichier", "no sentence found in this file"),
+    // Transcript batches and Granola exports (issue #1050).
+    ("chemin de l'import invalide", "invalid import path"),
+    ("dossier ou fichier introuvable", "folder or file not found"),
+    ("ni un dossier ni un export Granola (.csv)", "neither a folder nor a Granola export (.csv)"),
+    ("export Granola trop volumineux (plus de 256 Mo)", "Granola export too large (over 256 MB)"),
+    ("lecture de l'export impossible", "cannot read the export"),
+    ("export Granola non reconnu : fichier vide", "unrecognized Granola export: empty file"),
+    (
+        "export Granola non reconnu : colonnes « title » et « transcript » ou « summary » attendues",
+        "unrecognized Granola export: “title” and “transcript” or “summary” columns expected",
+    ),
+    ("ni transcription ni notes dans cette note", "neither a transcript nor notes in this note"),
+    ("fichier CSV invalide : guillemet non fermé", "invalid CSV file: unclosed quote"),
+    ("fichier CSV invalide : plus de {} colonnes", "invalid CSV file: over {} columns"),
     (
         "une réunion est en cours d'écoute : importez l'enregistrement une fois l'écoute arrêtée",
         "a meeting is being listened to: import the recording once listening has stopped",

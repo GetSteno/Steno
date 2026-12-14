@@ -1987,6 +1987,42 @@ fn a_transcript_is_imported_as_a_meeting() {
     assert!(!import(&notes, &["--update"]).status.success());
 }
 
+/// `steno import <folder|export.csv>`: each transcript of a folder, or each row of a Granola
+/// export, becomes a meeting; imported again, nothing new.
+#[test]
+fn a_folder_and_a_granola_export_are_imported_in_bulk() {
+    let h = tempfile::Builder::new().prefix("steno-cli-granola-").tempdir().unwrap();
+    let import = |file: &Path, args: &[&str]| {
+        steno(h.path()).env("TZ", "Europe/Paris").args(["import", file.to_str().unwrap()]).args(args).output().unwrap()
+    };
+    let fixtures = root().join("fixtures/granola");
+    let out = import(&fixtures.join("notes-export.csv"), &["--confidential"]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let printed = String::from_utf8_lossy(&out.stdout).to_string();
+    assert!(printed.contains("Réunion importée : 2026-10-05-1400-point-orion"), "{printed}");
+    assert!(printed.contains("Non importé : Note Granola 3 (row-4)"), "{printed}");
+    assert!(printed.ends_with("2 importée(s) · 0 déjà présente(s) · 1 en échec\n"), "{printed}");
+    let out = import(&fixtures.join("markdown"), &[]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(String::from_utf8_lossy(&out.stdout).ends_with("2 importée(s) · 0 déjà présente(s) · 1 en échec\n"), "{out:?}");
+    let out = import(&fixtures.join("notes-export.csv"), &[]);
+    assert!(String::from_utf8_lossy(&out.stdout).ends_with("0 importée(s) · 2 déjà présente(s) · 1 en échec\n"), "{out:?}");
+
+    let db = rusqlite::Connection::open(h.path().join("steno.db")).unwrap();
+    let (count, confidential): (i64, i64) =
+        db.query_row("SELECT COUNT(*), SUM(confidential) FROM meetings", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+    assert_eq!((count, confidential), (4, 2));
+    let kinds: Vec<String> = db
+        .prepare("SELECT kind FROM meeting_origins ORDER BY kind")
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(kinds, ["file", "granola", "granola", "granola"]);
+    assert!(!import(&fixtures.join("markdown"), &["--title", "Non"]).status.success());
+}
+
 /// `steno import <recording>`: the recording is transcribed by the audio sidecar (here `steno
 /// replay`, which answers `transcribe_file` with the sample meeting's sentences, a speaker per
 /// channel) into a new meeting, confidential when asked; nothing is left in the cache. A file the

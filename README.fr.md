@@ -91,6 +91,15 @@ propose un message à coller dans le chat de l'appel. Détails dans
   dessus, ou `steno import <fichier>`. Les intervenants gardent leur nom, `Me` (ou `Moi`) c'est vous ;
   la réunion n'a pas d'audio. Un fichier Markdown dont l'en-tête donne un `id` n'est importé qu'une
   fois. Aucun compte rendu n'est rédigé sans votre demande.
+- **Import de plusieurs transcriptions, ou de votre historique Granola** (expérimental) : un dossier
+  de fichiers de transcription (sous-dossiers compris), comme les fichiers Markdown qu'écrivent les
+  outils d'export de Granola, ou le fichier CSV que Granola envoie depuis Réglages → Profil →
+  « Generate CSV » (titre, date, participants, vos notes et le résumé de Granola comme notes de la
+  réunion, la transcription quand l'export la contient). L'icône dossier de la fenêtre Réunions
+  liste ce qui a été trouvé et laisse choisir, ou déposez le `.csv` sur la fenêtre, ou
+  `steno import <dossier ou export.csv>`. Les notes déjà importées sont reconnues par leur
+  identifiant Granola et ignorées. Sténo ne lit pas les fichiers de Granola (chiffrés) et ne se
+  connecte pas à son service : seulement ce que vous avez exporté, sur votre ordinateur.
 - **Réécouter une réunion** (facultatif, désactivé par défaut) : activez « Conserver l'audio de
   la réunion » avant ou pendant l'écoute (ou pour toutes les nouvelles réunions dans Réglages →
   Confidentialité), puis cliquez une phrase de la transcription pour l'entendre : lecture/pause,
@@ -609,7 +618,7 @@ autres variables d'environnement lues par Sténo :
 | Fenêtre | Réunions (compte rendu, transcription, demandes, notes, contexte), Projets, En direct, Recherche, Décisions & actions, Réglages · zoom ⌘+ / ⌘− / ⌘0 (Linux : Ctrl) |
 | Voix | « *OK Sténo, cherche / vérifie / note / résume / annule…* », « *OK Sténo, arrête l'écoute* » (français ou anglais ; mot d'appel et verbes réglables) |
 | Raccourcis | ⌃⌥S démarrer/arrêter · ⌃⌥Espace aparté (maintenir) · ⌃⌥N note rapide · ⌃⌥M marquer ce moment dans les notes (Linux : Ctrl+Alt+…, ou `steno-app --toggle / --aside / --note / --mark` liés dans les réglages du bureau). Un raccourci impossible à enregistrer (pris par une autre app, mal écrit) est signalé une fois par une notification et n’est plus affiché dans le menu |
-| CLI | `steno ask "qu'a-t-on décidé sur l'export ?"` · `steno export <id> [--format txt|srt|vtt]` · `steno export <id> --format steno [--transcript] [--password-file <fichier>] [--out <dossier>]` · `steno export-project <id> [--transcript] [--password-file <fichier>] [--out <dossier>]` · `steno import <fichier>.steno [--project <id>] [--confidential] [--update] [--password-file <fichier>]` · `steno import <fichier>.steno --merge-into <id de réunion>` · `steno export-selection --meetings <id>… | --projects <id>… --out <dossier> [--transcript] [--password-file <fichier>]` · `steno import <fichier>.zip [--project <id>] [--confidential] [--update] [--password-file <fichier>]` · `steno import <enregistrement ou transcription> [--title <titre>] [--date <date>] [--project <id ou nom>] [--confidential] [--context <texte>]` · `steno meetings delete <id>… [--yes]` · `steno doctor` · `steno mcp` · `steno skill install` · toutes les commandes : [`docs/cli.md`](docs/cli.md) (en anglais) |
+| CLI | `steno ask "qu'a-t-on décidé sur l'export ?"` · `steno export <id> [--format txt|srt|vtt]` · `steno export <id> --format steno [--transcript] [--password-file <fichier>] [--out <dossier>]` · `steno export-project <id> [--transcript] [--password-file <fichier>] [--out <dossier>]` · `steno import <fichier>.steno [--project <id>] [--confidential] [--update] [--password-file <fichier>]` · `steno import <fichier>.steno --merge-into <id de réunion>` · `steno export-selection --meetings <id>… | --projects <id>… --out <dossier> [--transcript] [--password-file <fichier>]` · `steno import <fichier>.zip [--project <id>] [--confidential] [--update] [--password-file <fichier>]` · `steno import <enregistrement ou transcription> [--title <titre>] [--date <date>] [--project <id ou nom>] [--confidential] [--context <texte>]` · `steno import <dossier ou export Granola.csv> [--project <id ou nom>] [--confidential]` · `steno meetings delete <id>… [--yes]` · `steno doctor` · `steno mcp` · `steno skill install` · toutes les commandes : [`docs/cli.md`](docs/cli.md) (en anglais) |
 
 `steno ask` ne sort avec 0 que s'il a affiché une réponse : 1 quand il n'y en a pas (échec de
 l'agent, demande annulée, délai dépassé), 3 quand la demande est refusée par principe (réunion ou
