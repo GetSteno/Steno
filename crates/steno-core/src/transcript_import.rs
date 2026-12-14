@@ -96,8 +96,8 @@ pub(crate) struct Speakers {
     pub names: Vec<(String, String)>,
 }
 
-/// Names that stand for the user (Granola's `Me`, its microphone), lowercase.
-const ME: &[&str] = &["me", "moi", "microphone", "mic"];
+/// Names that stand for the user (Granola's `Me`, its microphone, `You` in some exports), lowercase.
+const ME: &[&str] = &["me", "moi", "you", "microphone", "mic"];
 /// Names that stand for nobody in particular (Granola's `Them`, its system audio), lowercase.
 const THEM: &[&str] = &["them", "eux", "system", "speaker", "unknown", "inconnu", "intervenant"];
 
@@ -154,9 +154,6 @@ pub(crate) fn note_blocks(notes: &str) -> Vec<String> {
     out
 }
 
-/// `meeting_origins.kind` of a meeting imported from a transcript file.
-const ORIGIN_KIND: &str = "file";
-
 impl Core {
     /// What the import window shows of a transcript: reads and parses it, writes nothing.
     ///
@@ -176,31 +173,26 @@ impl Core {
                 names.push(n.clone());
             }
         }
-        let existing = match &t.external_id {
-            Some(id) => self.inner.db.origin_meeting(ORIGIN_KIND, id)?,
-            None => None,
-        };
-        let tz = jiff::tz::TimeZone::system();
         Ok(TranscriptPreview {
             path: file.path.to_string_lossy().into_owned(),
             format: file.format.as_str().into(),
             title: title_of(&t, &file),
-            started_at: t.started_at.or(file.created).map(|at| steno_protocol::iso8601(&at.to_zoned_datetime(tz))),
-            file_name: file.name,
+            started_at: t.started_at.or(file.created).map(local_time),
             size: file.size,
             sentences: t.sentences.len(),
             speakers: names,
             notes: !t.notes.is_empty(),
             timed: t.sentences.iter().any(|s| s.t0.is_some()),
             duration: t.duration(),
-            existing,
+            existing: self.imported_meeting(&t)?,
+            file_name: file.name,
         })
     }
 
     /// Imports a transcript as an ended meeting: its sentences (`Moi` for the user, the others'
-    /// names kept), its notes, its context, in its project, confidential when asked, when its title
-    /// has an excluded word or when its project is. A file that gives the id of a meeting already
-    /// imported returns that meeting and writes nothing.
+    /// names kept), its notes, its participants, its context, in its project, confidential when
+    /// asked, when its title has an excluded word or when its project is. A file that gives the id
+    /// of a meeting already imported returns that meeting and writes nothing.
     ///
     /// # Errors
     ///
@@ -209,50 +201,108 @@ impl Core {
     pub fn import_transcript(&self, request: &TranscriptImportRequest) -> Result<TranscriptImported> {
         let file = transcript::checked(&request.path)?;
         let t = transcript::read(&file)?;
-        let kind = ORIGIN_KIND;
-        if let Some(id) = &t.external_id
-            && let Some(meeting_id) = self.inner.db.origin_meeting(kind, id)?
-        {
+        let target = Target {
+            title: request.title.as_deref(),
+            started_at: request.started_at.as_deref(),
+            project_id: request.project_id,
+            confidential: request.confidential,
+            context: request.context.as_deref().unwrap_or(""),
+        };
+        let found = self.save_transcript(&t, &file.name, &title_of(&t, &file), file.created, &target)?;
+        if found.created {
+            tracing::info!(
+                meeting = found.meeting_id,
+                format = file.format.as_str(),
+                "transcript imported ({} sentences)",
+                t.sentences.len()
+            );
+            self.inner.emit(CoreEvent::MeetingsChanged);
+        }
+        Ok(found)
+    }
+
+    /// The meeting already imported with the id a transcript gives, if any.
+    pub(crate) fn imported_meeting(&self, t: &Transcript) -> Result<Option<String>> {
+        match &t.external_id {
+            Some(id) => self.inner.db.origin_meeting(origin_kind(t), id),
+            None => Ok(None),
+        }
+    }
+
+    /// Writes a transcript as an ended meeting, in one transaction, without telling the interface:
+    /// the caller emits `MeetingsChanged` once. `name` is the file it came from, `title` and
+    /// `created` what stands for the title and the date when the transcript gives none.
+    pub(crate) fn save_transcript(
+        &self,
+        t: &Transcript,
+        name: &str,
+        title: &str,
+        created: Option<jiff::Timestamp>,
+        target: &Target<'_>,
+    ) -> Result<TranscriptImported> {
+        if let Some(meeting_id) = self.imported_meeting(t)? {
             return Ok(TranscriptImported { meeting_id, created: false });
         }
         let settings = self.settings();
-        let title = request
+        let title = target
             .title
-            .as_deref()
             .map(|t| crate::inbound::text::single_line(t, 199))
             .filter(|t| !t.is_empty())
-            .unwrap_or_else(|| title_of(&t, &file));
+            .or_else(|| t.title.clone())
+            .unwrap_or_else(|| title.to_string());
         let tz = jiff::tz::TimeZone::system();
-        let started_at = match request.started_at.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        let started_at = match target.started_at.map(str::trim).filter(|s| !s.is_empty()) {
             Some(s) => crate::inbound::date::rfc3339("started_at", s)?,
-            None => t.started_at.or(file.created).unwrap_or_else(jiff::Timestamp::now),
+            None => t.started_at.or(created).unwrap_or_else(jiff::Timestamp::now),
         }
         .to_zoned_datetime(tz);
-        let project_confidential = match request.project_id {
+        let project_confidential = match target.project_id {
             Some(id) => self.inner.db.get_project(id)?.context("projet introuvable")?.confidential,
             None => false,
         };
-        let confidential = request.confidential || settings.privacy.title_excluded(&title) || project_confidential;
-        let (context, _) = crate::context::cap(request.context.as_deref().unwrap_or("").trim(), crate::context::MAX_FILE_CHARS);
+        let confidential = target.confidential || settings.privacy.title_excluded(&title) || project_confidential;
+        let (context, _) = crate::context::cap(target.context.trim(), crate::context::MAX_FILE_CHARS);
         let who = speakers(&t.sentences, &settings.profile.name);
         let record = crate::db::ImportedRecording {
             title,
             started_at,
             duration: t.duration(),
-            project_id: request.project_id,
+            project_id: target.project_id,
             confidential,
             correlation: settings.correlation.mode,
             context,
             sentences: t.sentences.iter().zip(who.labels).map(|(s, label)| (s.t0, s.t1, label, s.text.clone())).collect(),
             names: who.names,
             notes: note_blocks(&t.notes),
-            origin: Some(crate::db::Origin { kind: kind.into(), name: file.name.clone(), external_id: t.external_id.clone() }),
+            participants: t.participants.clone(),
+            origin: Some(crate::db::Origin { kind: origin_kind(t).into(), name: name.to_string(), external_id: t.external_id.clone() }),
         };
         let meeting_id = self.inner.db.insert_imported_recording(&record)?;
-        tracing::info!(meeting = meeting_id, format = file.format.as_str(), "transcript imported ({} sentences)", record.sentences.len());
-        self.inner.emit(CoreEvent::MeetingsChanged);
         Ok(TranscriptImported { meeting_id, created: true })
     }
+}
+
+/// Where an import puts its meeting and how: what the user chose in the import window.
+#[derive(Debug, Default)]
+pub(crate) struct Target<'a> {
+    /// Title of the meeting, replacing the transcript's.
+    pub title: Option<&'a str>,
+    /// Start of the meeting (RFC 3339), replacing the transcript's.
+    pub started_at: Option<&'a str>,
+    pub project_id: Option<i64>,
+    pub confidential: bool,
+    pub context: &'a str,
+}
+
+/// Kind of a meeting's origin (`meeting_origins.kind`): `granola` for a Granola export, `file`
+/// otherwise. Ids are compared within a kind.
+pub(crate) fn origin_kind(t: &Transcript) -> &'static str {
+    if t.granola { "granola" } else { "file" }
+}
+
+/// A date as the interface shows it: RFC 3339, local time.
+pub(crate) fn local_time(at: jiff::Timestamp) -> String {
+    steno_protocol::iso8601(&at.to_zoned_datetime(jiff::tz::TimeZone::system()))
 }
 
 /// Title of the meeting a file makes: the one it gives, else from its name.

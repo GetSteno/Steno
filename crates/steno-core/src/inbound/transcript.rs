@@ -40,6 +40,9 @@ pub(crate) const MAX_SPEAKER_CHARS: usize = 60;
 /// Longest notes kept from a Markdown file, in characters; longer ones are cut.
 pub(crate) const MAX_NOTES_CHARS: usize = 200_000;
 
+/// Most participants kept from a file.
+pub(crate) const MAX_PARTICIPANTS: usize = 100;
+
 /// Time a word takes to say, for a meeting's length when its file gives no time at the end.
 pub(crate) const SECONDS_PER_WORD: f64 = 0.4;
 
@@ -101,9 +104,28 @@ pub(crate) struct Transcript {
     /// Identifier the file gives its meeting in the tool it comes from (front matter `id`,
     /// `granola_id`…), single-line, at most 200 characters.
     pub external_id: Option<String>,
+    /// The file says it is a Granola note (a `granola_id` or a link to Granola): its id is Granola's.
+    pub granola: bool,
+    /// Participants the file names (front matter `attendees` or `participants`), cleaned, at most
+    /// [`MAX_PARTICIPANTS`].
+    pub participants: Vec<String>,
 }
 
 impl Transcript {
+    /// A transcript of `format` with nothing in it yet.
+    pub(crate) fn empty(format: Format) -> Transcript {
+        Transcript {
+            format,
+            sentences: vec![],
+            notes: String::new(),
+            title: None,
+            started_at: None,
+            external_id: None,
+            granola: false,
+            participants: vec![],
+        }
+    }
+
     /// Length of the meeting in seconds: the end of its last timed sentence, else an estimate from
     /// its number of words ([`SECONDS_PER_WORD`]), at least a minute.
     pub(crate) fn duration(&self) -> f64 {
@@ -219,7 +241,7 @@ fn utf16(bytes: &[u8], unit: fn([u8; 2]) -> u16) -> Option<String> {
 /// Refuses a WebVTT file without its `WEBVTT` header, a file with more than [`MAX_SENTENCES`]
 /// sentences, and one with neither a sentence nor notes.
 pub(crate) fn parse(format: Format, text: &str) -> Result<Transcript> {
-    let mut t = Transcript { format, sentences: vec![], notes: String::new(), title: None, started_at: None, external_id: None };
+    let mut t = Transcript::empty(format);
     match format {
         Format::Vtt => {
             if !text.trim_start().starts_with("WEBVTT") {
@@ -228,7 +250,7 @@ pub(crate) fn parse(format: Format, text: &str) -> Result<Transcript> {
             t.sentences = cues(text, true)?;
         }
         Format::Srt => t.sentences = cues(text, false)?,
-        Format::Text => t.sentences = text_lines(text.lines())?,
+        Format::Text => t.sentences = text_lines(text_header(text, &mut t).lines())?,
         Format::Markdown => markdown(text, &mut t)?,
     }
     if t.sentences.is_empty() && t.notes.is_empty() {
@@ -596,7 +618,19 @@ fn markdown(text: &str, t: &mut Transcript) -> Result<()> {
     // Level of the transcript heading while in its section.
     let mut section: Option<usize> = None;
     let mut fence = false;
+    // Just after the title: `Key: value` lines of metadata (`Date:`, `Meeting ID:`), then `---`.
+    let mut after_title = false;
     for line in body.lines() {
+        if after_title {
+            let meta = line.split_once(':').is_some_and(|(k, v)| !k.contains('#') && metadata(k, v, t));
+            if meta || line.trim().is_empty() {
+                continue;
+            }
+            after_title = false;
+            if line.trim() == "---" {
+                continue;
+            }
+        }
         if line.trim_start().starts_with("```") {
             fence = !fence;
         }
@@ -612,6 +646,7 @@ fn markdown(text: &str, t: &mut Transcript) -> Result<()> {
             if level == 1 && t.title.is_none() && section.is_none() {
                 t.title = Some(super::text::single_line(&title, 199)).filter(|s| !s.is_empty());
                 if t.title.is_some() {
+                    after_title = true;
                     continue;
                 }
             }
@@ -654,35 +689,125 @@ fn unmark(line: &str) -> String {
     s.replace("__", "").replace(['*', '`'], "")
 }
 
-/// The keys of a YAML front matter that Sténo reads: `title`; `date`, `created`, `created_at`,
-/// `start` or `start_time`; `id`, `granola_id`, `meeting_id` or `uid`. One `key: value` per line; a
-/// value may be quoted. Anything else is ignored.
+/// The keys of a YAML front matter that Sténo reads (see [`metadata`]), plus the list items of
+/// `attendees` or `participants`. One `key: value` per line; a value may be quoted. Anything else is
+/// ignored.
 fn front_matter(yaml: &str, t: &mut Transcript) {
+    let mut list = false;
     for line in yaml.lines() {
+        if let Some(item) = line.trim_start().strip_prefix("- ").filter(|_| line.starts_with([' ', '\t', '-'])) {
+            if list {
+                add_participants(t, std::iter::once(item));
+            }
+            continue;
+        }
         let Some((key, value)) = line.split_once(':') else { continue };
-        if key.starts_with([' ', '\t', '-']) {
+        if key.starts_with([' ', '\t']) {
             continue;
         }
-        let value = value.trim().trim_matches(|c| c == '"' || c == '\'').trim();
-        if value.is_empty() {
-            continue;
-        }
-        match key.trim().to_lowercase().as_str() {
-            "title" => t.title = Some(super::text::single_line(value, 199)).filter(|s| !s.is_empty()),
-            "date" | "created" | "created_at" | "start" | "start_time" | "started_at" if t.started_at.is_none() => {
-                t.started_at = front_date(value);
-            }
-            "id" | "granola_id" | "meeting_id" | "uid" if t.external_id.is_none() => {
-                t.external_id = Some(super::text::single_line(value, 200)).filter(|s| !s.is_empty());
-            }
-            _ => {}
+        let key = key.trim().to_lowercase();
+        list = matches!(key.as_str(), "attendees" | "participants");
+        let value = unquote(value);
+        if list {
+            // An inline list: `[a, b]`, or names separated by commas.
+            add_participants(t, value.trim_matches(|c| c == '[' || c == ']').split(','));
+        } else {
+            metadata(&key, value, t);
         }
     }
 }
 
+fn unquote(value: &str) -> &str {
+    value.trim().trim_matches(|c| c == '"' || c == '\'').trim()
+}
+
+/// Reads one `key: value` of a file's metadata into `t`; `false` when the key is not one Sténo
+/// reads. Keys, lowercase with `_` or spaces: `title`; `date`, `created`, `created_at`, `start`,
+/// `start_time` or `started_at` (the start of the meeting, [`front_date`]); `id`, `meeting_id`,
+/// `uid` or `document_id` (the meeting's id in its tool); `granola_id` (a Granola note's id) and
+/// `granola_url` (a link to a Granola note: its id is the link's last part).
+fn metadata(key: &str, value: &str, t: &mut Transcript) -> bool {
+    let value = unquote(value);
+    let key = key.trim().to_lowercase().replace(' ', "_");
+    let one_line = |v: &str, max: usize| Some(super::text::single_line(v, max)).filter(|s| !s.is_empty());
+    match key.as_str() {
+        "title" => {
+            if !value.is_empty() {
+                t.title = one_line(value, 199);
+            }
+        }
+        "date" | "created" | "created_at" | "start" | "start_time" | "started_at" => {
+            if t.started_at.is_none() {
+                t.started_at = front_date(value);
+            }
+        }
+        "id" | "meeting_id" | "uid" | "document_id" => {
+            if t.external_id.is_none() {
+                t.external_id = one_line(value, 200);
+            }
+        }
+        "granola_id" => {
+            if !value.is_empty() {
+                t.external_id = one_line(value, 200);
+                t.granola = true;
+            }
+        }
+        "granola_url" => {
+            let id = value.trim_end_matches('/').rsplit('/').next().unwrap_or_default();
+            if !id.is_empty() {
+                t.granola = true;
+                if t.external_id.is_none() {
+                    t.external_id = one_line(id, 200);
+                }
+            }
+        }
+        _ => return false,
+    }
+    true
+}
+
+/// Adds participants' names: quotes, wiki links (`[[Name]]`) and an e-mail in angle brackets are
+/// removed; an address alone is kept; each cleaned to one line of 100 characters at most, once.
+pub(crate) fn add_participants<'a>(t: &mut Transcript, names: impl Iterator<Item = &'a str>) {
+    for raw in names {
+        let mut name = unquote(raw).trim_start_matches("[[").trim_end_matches("]]").trim().to_string();
+        if let Some((before, _)) = name.split_once('<')
+            && !before.trim().is_empty()
+        {
+            name = before.trim().to_string();
+        }
+        let name = super::text::single_line(unquote(&name), 100);
+        if !name.is_empty() && t.participants.len() < MAX_PARTICIPANTS && !t.participants.iter().any(|p| p.eq_ignore_ascii_case(&name)) {
+            t.participants.push(name);
+        }
+    }
+}
+
+/// A text file's header block, between two lines of `=` at its start (as Granola exporters write
+/// it): its `key: value` lines read as [`metadata`]. Returns the text after it (all of it when there
+/// is none).
+fn text_header<'a>(text: &'a str, t: &mut Transcript) -> &'a str {
+    let rule = |l: &str| l.trim().len() >= 3 && l.trim().chars().all(|c| c == '=');
+    let start = text.trim_start_matches(['\n', ' ', '\t']);
+    let Some((first, rest)) = start.split_once('\n') else { return text };
+    if !rule(first) {
+        return text;
+    }
+    let Some(end) = rest.lines().position(rule) else { return text };
+    for line in rest.lines().take(end) {
+        if let Some((k, v)) = line.split_once(':') {
+            metadata(k, v, t);
+        } else if t.title.is_none() && !line.trim().is_empty() {
+            t.title = Some(super::text::single_line(line, 199));
+        }
+    }
+    let skip: usize = rest.lines().take(end + 1).map(|l| l.len() + 1).sum();
+    rest.get(skip.min(rest.len())..).unwrap_or("")
+}
+
 /// A front matter date: RFC 3339, or a date and time without a zone, or a date alone (local time,
 /// at midnight).
-fn front_date(value: &str) -> Option<jiff::Timestamp> {
+pub(crate) fn front_date(value: &str) -> Option<jiff::Timestamp> {
     if let Ok(t) = value.parse::<jiff::Timestamp>() {
         return Some(t);
     }

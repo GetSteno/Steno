@@ -124,6 +124,20 @@ gives an `id` is imported once. Tests: `inbound::transcript`, `transcript_import
 `db::recordings`, CLI `a_transcript_is_imported_as_a_meeting`, Playwright `importer une
 transcription`; fixtures `fixtures/transcripts/` (made-up meeting, one file per format).
 
+**Transcript batches and Granola import (#1050, experimental)**: Granola's local storage has been
+encrypted since 2026 (its key in the system keychain, readable by Granola's app only) and its
+documents live on its servers, so Sténo reads neither: it imports what the user exports. A folder of
+transcript files (the Markdown or text files community exporters write, with `granola_id`,
+`participants`, a `## Transcript` section) or the CSV file Granola sends from Settings → Profile →
+« Generate CSV » (columns found by their header, undocumented) becomes one meeting per file or row
+(`transcript_batch`, `inbound::granola`, `inbound::csv`): preview with checkboxes (batch window,
+folder icon of the Meetings window, a dropped `.csv`), `steno import <folder|export.csv>`. Notes and
+summary are kept as the meeting's notes, attendees as typed participants, the origin `granola` with
+the note's id, so an export imported again skips what is already there. Tests:
+`transcript_batch::tests`, `inbound::granola`, `inbound::csv`, CLI
+`a_folder_and_a_granola_export_are_imported_in_bulk`, Vitest `transcript-batch`, Playwright
+`importer des transcriptions`; fixtures `fixtures/granola/` (made up).
+
 **Linux port (Debian / Ubuntu)**: sidecar `crates/steno-audio-linux` (see its README for
 the tests performed: simulated call on PulseAudio, echo cancellation, microphone unplugged,
 sound server restart, full chain with `steno serve`), core and app adapted

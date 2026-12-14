@@ -278,7 +278,9 @@
         <!-- The file's name is plain text, never trusted. -->
         <p class="imported small muted">
           <Icon name="note" size={13} />
-          {t('Importée du fichier {name} le {date}', { name: detail.origin.name, date: longDate(detail.origin.imported_at) })}
+          {detail.origin.kind === 'granola'
+            ? t('Importée de Granola ({name}) le {date}', { name: detail.origin.name, date: longDate(detail.origin.imported_at) })
+            : t('Importée du fichier {name} le {date}', { name: detail.origin.name, date: longDate(detail.origin.imported_at) })}
         </p>
       {/if}
       <div class="row meta wrap">

@@ -39,6 +39,7 @@ use steno_core::share::{
     EncodedProjectFile, ExistingMeeting, ExistingProject, ImportOutcome, ImportStatus, LeftOutMeeting, LeftOutReason, MergeCandidate,
     MergeOutcome, OpenedFile, ProjectFilePreview, ProjectImportOutcome, SharePreview, SharedMeetingPreview, SharedProjectPreview,
 };
+use steno_core::transcript_batch::{TranscriptBatchFailure, TranscriptBatchItem, TranscriptBatchOutcome, TranscriptBatchPreview};
 use steno_core::transcript_import::{TranscriptImported, TranscriptPreview};
 use steno_core::updates::UpdateStatus;
 use steno_core::wake::check::WakeCheck;
@@ -793,6 +794,91 @@ fn system_samples() -> Value {
         "TranscriptImported": pair(
             TranscriptImported { meeting_id: "2026-10-05-1400-atelier-hublot".into(), created: true },
             TranscriptImported { meeting_id: "2026-10-05-1400-atelier-hublot".into(), created: false },
+        ),
+        "TranscriptBatchPreview": pair(
+            TranscriptBatchPreview {
+                path: "/home/demo/granola-export.csv".into(),
+                name: "granola-export.csv".into(),
+                source: "granola_csv".into(),
+                items: vec![
+                    TranscriptBatchItem {
+                        key: "row-2".into(),
+                        title: "Point Orion".into(),
+                        started_at: Some("2026-10-05T14:00:00+02:00".into()),
+                        sentences: 3,
+                        notes: true,
+                        participants: 2,
+                        granola: true,
+                        existing: None,
+                        error: None,
+                    },
+                    TranscriptBatchItem {
+                        key: "row-3".into(),
+                        title: "Note Granola 2".into(),
+                        started_at: None,
+                        sentences: 0,
+                        notes: false,
+                        participants: 0,
+                        granola: false,
+                        existing: None,
+                        error: Some("ni transcription ni notes dans cette note".into()),
+                    },
+                ],
+                truncated: false,
+            },
+            TranscriptBatchPreview {
+                path: "/home/demo/Granola".into(),
+                name: "Granola".into(),
+                source: "folder".into(),
+                items: vec![TranscriptBatchItem {
+                    key: "2026-10/point-equipe.md".into(),
+                    title: "Point d'équipe".into(),
+                    started_at: Some("2026-10-08T09:00:00+02:00".into()),
+                    sentences: 3,
+                    notes: true,
+                    participants: 2,
+                    granola: true,
+                    existing: Some("2026-10-08-0900-point-d-equipe".into()),
+                    error: None,
+                }],
+                truncated: true,
+            },
+        ),
+        "TranscriptBatchItem": pair(
+            TranscriptBatchItem {
+                key: "2026-10/atelier-recette.md".into(),
+                title: "Atelier recette".into(),
+                started_at: Some("2026-10-09T15:00:00+02:00".into()),
+                sentences: 2,
+                notes: false,
+                participants: 0,
+                granola: false,
+                existing: None,
+                error: None,
+            },
+            TranscriptBatchItem {
+                key: "vide.txt".into(),
+                title: "vide".into(),
+                started_at: None,
+                sentences: 0,
+                notes: false,
+                participants: 0,
+                granola: false,
+                existing: None,
+                error: Some("ce fichier est vide".into()),
+            },
+        ),
+        "TranscriptBatchOutcome": pair(
+            TranscriptBatchOutcome { created: vec!["2026-10-05-1400-point-orion".into()], existing: 1, failed: vec![] },
+            TranscriptBatchOutcome {
+                created: vec![],
+                existing: 0,
+                failed: vec![TranscriptBatchFailure {
+                    key: "row-3".into(),
+                    title: "Note Granola 2".into(),
+                    error: "ni transcription ni notes dans cette note".into(),
+                }],
+            },
         ),
     })
 }

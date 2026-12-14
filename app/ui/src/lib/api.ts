@@ -14,7 +14,7 @@ import type {
   AgentCapabilities, LocalModelStatus, ImportOutcome, OpenedMeetingFile, SharePreview, BulkOutcome,
   ProjectFilePreview, ProjectFileExport, ProjectImportOutcome, MergeOutcome,
   ShareSelection, SelectionShare, SelectionArchive, SavedSelectionArchive, ArchivePreview, ArchiveImportOutcome, Extract,
-  RecordingImport, RecordingPreview, TranscriptPreview, TranscriptImported, Chapter, ExtractSuggestion, TagCount, Person, PersonSummary,
+  RecordingImport, RecordingPreview, TranscriptPreview, TranscriptImported, TranscriptBatchPreview, TranscriptBatchOutcome, Chapter, ExtractSuggestion, TagCount, Person, PersonSummary,
 } from './types';
 import { normalizeLiveState, normalizeSettings } from './listening';
 import { ApiError, apiError } from './errors';
@@ -526,6 +526,18 @@ export const api = {
       ...(o.projectId != null ? { projectId: o.projectId } : {}),
       confidential: !!o.confidential,
       ...(o.context ? { context: o.context } : {}),
+    }),
+  /** App: the folder of transcripts (`folder`) or the Granola export (`.csv`) picked in the system's dialog; `null` when cancelled, and outside the app. */
+  pickTranscriptBatch: (folder: boolean) => call<string | null>('pick_transcript_batch', { folder }),
+  /** What the batch window shows of a folder of transcripts or a Granola export: read, nothing written. */
+  inspectTranscriptBatch: (path: string) => call<TranscriptBatchPreview>('inspect_transcript_batch', { path }),
+  /** Imports the chosen files or rows (all when `keys` is empty), one meeting each. */
+  importTranscriptBatch: (path: string, keys: string[], o: { projectId?: number | null; confidential?: boolean } = {}) =>
+    call<TranscriptBatchOutcome>('import_transcript_batch', {
+      path,
+      keys,
+      ...(o.projectId != null ? { projectId: o.projectId } : {}),
+      confidential: !!o.confidential,
     }),
   /**
    * Imports a `.steno` file (base64), with its password when it is protected; `update`: a newer

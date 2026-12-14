@@ -3341,6 +3341,101 @@
     "search",
     "summary"
   ],
+  "TranscriptBatchItem": [
+    {
+      "error": null,
+      "existing": null,
+      "granola": false,
+      "key": "2026-10/atelier-recette.md",
+      "notes": false,
+      "participants": 0,
+      "sentences": 2,
+      "started_at": "2026-10-09T15:00:00+02:00",
+      "title": "Atelier recette"
+    },
+    {
+      "error": "ce fichier est vide",
+      "existing": null,
+      "granola": false,
+      "key": "vide.txt",
+      "notes": false,
+      "participants": 0,
+      "sentences": 0,
+      "started_at": null,
+      "title": "vide"
+    }
+  ],
+  "TranscriptBatchOutcome": [
+    {
+      "created": [
+        "2026-10-05-1400-point-orion"
+      ],
+      "existing": 1,
+      "failed": []
+    },
+    {
+      "created": [],
+      "existing": 0,
+      "failed": [
+        {
+          "error": "ni transcription ni notes dans cette note",
+          "key": "row-3",
+          "title": "Note Granola 2"
+        }
+      ]
+    }
+  ],
+  "TranscriptBatchPreview": [
+    {
+      "items": [
+        {
+          "error": null,
+          "existing": null,
+          "granola": true,
+          "key": "row-2",
+          "notes": true,
+          "participants": 2,
+          "sentences": 3,
+          "started_at": "2026-10-05T14:00:00+02:00",
+          "title": "Point Orion"
+        },
+        {
+          "error": "ni transcription ni notes dans cette note",
+          "existing": null,
+          "granola": false,
+          "key": "row-3",
+          "notes": false,
+          "participants": 0,
+          "sentences": 0,
+          "started_at": null,
+          "title": "Note Granola 2"
+        }
+      ],
+      "name": "granola-export.csv",
+      "path": "/home/demo/granola-export.csv",
+      "source": "granola_csv",
+      "truncated": false
+    },
+    {
+      "items": [
+        {
+          "error": null,
+          "existing": "2026-10-08-0900-point-d-equipe",
+          "granola": true,
+          "key": "2026-10/point-equipe.md",
+          "notes": true,
+          "participants": 2,
+          "sentences": 3,
+          "started_at": "2026-10-08T09:00:00+02:00",
+          "title": "Point d'équipe"
+        }
+      ],
+      "name": "Granola",
+      "path": "/home/demo/Granola",
+      "source": "folder",
+      "truncated": true
+    }
+  ],
   "TranscriptImported": [
     {
       "created": true,

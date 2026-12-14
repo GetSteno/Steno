@@ -831,3 +831,67 @@ pub(crate) async fn import_transcript(
     let core = st.core.clone();
     tauri::async_runtime::spawn_blocking(move || core.import_transcript(&request)).await.map_err(e)?.map_err(er)
 }
+
+/// The folder of transcripts (`folder`) or the Granola export (`.csv`) picked in the system's
+/// dialog; `None` when cancelled.
+#[tauri::command]
+pub(crate) async fn pick_transcript_batch(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    st: State<'_, AppState>,
+    folder: Option<bool>,
+) -> R<Option<String>> {
+    main_window_only(&window)?;
+    use tauri_plugin_dialog::DialogExt;
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    let lang = st.core.settings().lang();
+    let dialog = app.dialog().file();
+    if folder.unwrap_or(false) {
+        let title = steno_core::i18n::tr(lang, "Importer un dossier de transcriptions", "Import a folder of transcripts");
+        dialog.set_title(title).pick_folder(move |f| {
+            let _ = tx.send(f);
+        });
+    } else {
+        let title = steno_core::i18n::tr(lang, "Importer un export Granola", "Import a Granola export");
+        let filter = steno_core::i18n::tr(lang, "Export Granola (CSV)", "Granola export (CSV)");
+        dialog.set_title(title).add_filter(filter, &["csv"]).pick_file(move |f| {
+            let _ = tx.send(f);
+        });
+    }
+    let f = rx.await.map_err(e)?;
+    Ok(f.and_then(|p| p.into_path().ok()).map(|p| p.display().to_string()))
+}
+
+/// What the batch window shows of a folder or a Granola export: every file or row read, nothing
+/// written.
+#[tauri::command]
+pub(crate) async fn inspect_transcript_batch(
+    window: tauri::WebviewWindow,
+    st: State<'_, AppState>,
+    path: String,
+) -> R<steno_core::transcript_batch::TranscriptBatchPreview> {
+    main_window_only(&window)?;
+    let core = st.core.clone();
+    tauri::async_runtime::spawn_blocking(move || core.inspect_transcript_batch(&path)).await.map_err(e)?.map_err(er)
+}
+
+/// Imports the chosen files or rows of a folder or a Granola export, one meeting each.
+#[tauri::command]
+pub(crate) async fn import_transcript_batch(
+    window: tauri::WebviewWindow,
+    st: State<'_, AppState>,
+    path: String,
+    keys: Option<Vec<String>>,
+    project_id: Option<i64>,
+    confidential: Option<bool>,
+) -> R<steno_core::transcript_batch::TranscriptBatchOutcome> {
+    main_window_only(&window)?;
+    let request = steno_core::transcript_batch::TranscriptBatchRequest {
+        path,
+        keys: keys.unwrap_or_default(),
+        project_id,
+        confidential: confidential.unwrap_or(false),
+    };
+    let core = st.core.clone();
+    tauri::async_runtime::spawn_blocking(move || core.import_transcript_batch(&request)).await.map_err(e)?.map_err(er)
+}

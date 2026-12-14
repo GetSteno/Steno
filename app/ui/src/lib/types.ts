@@ -1032,6 +1032,45 @@ export type TranscriptPreview = {
   existing: string | null;
 };
 
+/** A folder of transcripts or a Granola export before its import (`inspect_transcript_batch`). */
+export type TranscriptBatchPreview = {
+  /** Absolute, links resolved. */
+  path: string;
+  name: string;
+  source: 'folder' | 'granola_csv';
+  /** By path in a folder, by row in a CSV. */
+  items: TranscriptBatchItem[];
+  /** Files or rows left out past the limits (2,000 files, 5,000 rows). */
+  truncated: boolean;
+};
+
+/** A file or a row of a batch. */
+export type TranscriptBatchItem = {
+  /** Its path in the folder, or `row-N`. */
+  key: string;
+  title: string;
+  /** Local time; `null` when unknown. */
+  started_at: string | null;
+  sentences: number;
+  notes: boolean;
+  participants: number;
+  /** It comes from Granola. */
+  granola: boolean;
+  /** The meeting already imported from it. */
+  existing: string | null;
+  /** Why it cannot be imported (translated); the other fields are empty then. */
+  error: string | null;
+};
+
+/** What `import_transcript_batch` did. */
+export type TranscriptBatchOutcome = {
+  /** Meetings created, in order. */
+  created: string[];
+  /** Items already imported, left as they were. */
+  existing: number;
+  failed: { key: string; title: string; error: string }[];
+};
+
 /** What `import_transcript` made, or found. */
 export type TranscriptImported = {
   meeting_id: string;

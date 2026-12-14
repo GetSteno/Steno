@@ -242,7 +242,9 @@ enum Cmd {
     Import {
         /// The `.steno` file, a `.zip` of `.steno` files, an audio or video recording (WAV, MP3,
         /// M4A, MP4, MOV, OGG, Opus, FLAC…), transcribed into a new meeting, or a transcript made by
-        /// another tool (WebVTT `.vtt`, SubRip `.srt`, text `.txt`, Markdown `.md` for notes).
+        /// another tool (WebVTT `.vtt`, SubRip `.srt`, text `.txt`, Markdown `.md` for notes), or
+        /// many at once: a folder of transcripts, or the CSV file Granola exports (each file or row
+        /// becomes a meeting, those already imported are left as they are).
         file: PathBuf,
         /// Project the meeting, or the meetings of a project file, join (its id or its name).
         #[arg(long, conflicts_with = "merge_into")]
@@ -913,6 +915,45 @@ async fn run() -> Result<ExitCode> {
                 outln!("{} {}", tr("Réunion importée :", "Meeting imported:"), done.meeting_id)?;
             } else {
                 outln!("{} {}", tr("Réunion déjà présente :", "Meeting already there:"), done.meeting_id)?;
+            }
+        }
+        Cmd::Import { file, project, confidential, update, merge_into, password_file, title, date, context }
+            if file.is_dir() || file.extension().is_some_and(|e| e.eq_ignore_ascii_case("csv")) =>
+        {
+            if update || merge_into.is_some() || password_file.is_some() || title.is_some() || date.is_some() || context.is_some() {
+                bail!(
+                    "--update, --merge-into, --password-file, --title, --date et --context ne s'appliquent pas à un dossier ni à un export Granola"
+                );
+            }
+            let core = open_core(None)?;
+            let lang = core.settings().lang();
+            let request = steno_core::transcript_batch::TranscriptBatchRequest {
+                path: std::path::absolute(&file).with_context(|| format!("impossible de lire {}", file.display()))?.display().to_string(),
+                keys: vec![],
+                project_id: project_id(&core, project.as_deref())?,
+                confidential,
+            };
+            let done = core
+                .import_transcript_batch(&request)
+                .map_err(|e| anyhow::anyhow!(steno_core::i18n_messages::localize(lang, &format!("{e:#}"))))?;
+            let tr = |fr: &str, en: &str| steno_core::i18n::tr(lang, fr, en);
+            for id in &done.created {
+                outln!("{} {}", tr("Réunion importée :", "Meeting imported:"), id)?;
+            }
+            for f in &done.failed {
+                outln!("{} {} ({}) : {}", tr("Non importé :", "Not imported:"), f.title, f.key, f.error)?;
+            }
+            outln!(
+                "{} {} · {} {} · {} {}",
+                done.created.len(),
+                tr("importée(s)", "imported"),
+                done.existing,
+                tr("déjà présente(s)", "already there"),
+                done.failed.len(),
+                tr("en échec", "failed")
+            )?;
+            if done.created.is_empty() && !done.failed.is_empty() {
+                code = ExitCode::FAILURE;
             }
         }
         Cmd::Import { title, date, context, .. } if title.is_some() || date.is_some() || context.is_some() => {

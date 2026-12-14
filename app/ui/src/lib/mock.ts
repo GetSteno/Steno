@@ -11,7 +11,7 @@ import type {
   ImportOutcome, MeetingImport, Report, ReportRef, SharePreview, BulkOutcome,
   LeftOutMeeting, ProjectFileExport, ProjectFilePreview, ProjectImportOutcome, MergeCandidate, MergeOutcome,
   ArchiveFileOutcome, ArchiveFilePreview, ArchiveImportOutcome, ArchivePreview, SelectionArchive, SelectionShare, Extract,
-  RecordingImport, RecordingPreview, TranscriptPreview, TranscriptImported, MeetingOrigin, Chapter, ExtractSuggestion, Person, PersonRef, PersonSummary,
+  RecordingImport, RecordingPreview, TranscriptPreview, TranscriptImported, TranscriptBatchPreview, TranscriptBatchItem, TranscriptBatchOutcome, MeetingOrigin, Chapter, ExtractSuggestion, Person, PersonRef, PersonSummary,
 } from './types';
 import type { PersonRole } from './people';
 import {
@@ -1354,6 +1354,67 @@ export function createMockBackend(): Backend {
 
   // --- Commandes ---
   type Args = Record<string, unknown>;
+  /** Meetings imported from a folder or a Granola export, by `path#key` (`import_transcript_batch`). */
+  const batchImports = new Map<string, string>();
+  let importedTranscripts = 0;
+  /** A meeting made of the made-up transcript, as `import_transcript` makes one; its id. */
+  const mockTranscriptMeeting = (a: Args, name: string, format: TranscriptPreview['format'], kind: MeetingOrigin['kind'], tell = true): string => {
+    const project = a.projectId ? findProject(Number(a.projectId)) : null;
+    if (a.projectId && !project) throw 'Projet introuvable.';
+    if (project?.archived) throw 'Ce projet est archivé.';
+    const title = String(a.title ?? '').trim() || recordingTitle(name);
+    const startedAt = String(a.startedAt ?? '').trim() || iso(new Date(Date.now() - 2 * 86_400_000));
+    const confidential = !!a.confidential || !!project?.confidential;
+    const id = `${startedAt.slice(0, 10)}-txt-${Date.now()}-${++importedTranscripts}`;
+    const timed = format !== 'md' && format !== 'txt';
+    const at = (t: number) => iso(new Date(new Date(startedAt).getTime() + (timed ? t * 1000 : 0)));
+    const names = [...new Set(TRANSCRIPT_SENTENCES.map((s) => s[2]))];
+    const label = (n: string) => `Eux-${names.indexOf(n) + 1}`;
+    meetings.unshift({
+      meeting: {
+        id, title, title_source: 'user', started_at: startedAt, ended_at: iso(new Date(new Date(startedAt).getTime() + 60_000)),
+        status: 'done', confidential, agent_provider: null, correlation: 'auto', call_app: null, project_id: project?.id ?? null,
+      },
+      speakers: names.map((n) => ({ label: label(n), display_name: n })),
+      notes: format === 'md' ? [{ id: nextIds.note(), meeting_id: id, ts: iso(new Date()), text: '## Actions\n- Lou relance le fournisseur des icônes.', source: 'import', at_s: null, kind: 'text', private: false }] : [],
+      requests: [], refs: [], drafts: [],
+      segments: TRANSCRIPT_SENTENCES.map(([t0, t1, speaker, text], i) => ({
+        id: nextIds.seg(), meeting_id: id, seq: i + 1, ts: at(t0), t0: timed ? t0 : null, t1: timed ? t1 : null, channel: 'them' as const,
+        speaker: label(speaker), text, private: false, is_echo: false, request_id: null, original_text: null,
+      })),
+      reports: [], decisions: [], actions: [],
+    });
+    origins.set(id, { kind, name, imported_at: iso(new Date()) });
+    const context = String(a.context ?? '').trim();
+    if (context) ctxOf(id).text = context;
+    if (tell) emit('steno://meetings', null);
+    return id;
+  };
+  /** A folder or a Granola export as the core reads it (`inspect_transcript_batch`): made-up items. */
+  const mockBatch = (path: unknown): TranscriptBatchPreview => {
+    const p = String(path ?? '').trim();
+    if (!p.startsWith('/')) throw 'Chemin de l’import invalide.';
+    const name = p.split('/').pop() ?? '';
+    const csv = name.toLowerCase().endsWith('.csv');
+    if (!csv && name.includes('.')) throw 'Ni un dossier ni un export Granola (.csv).';
+    const day = (n: number, h: number) => iso(new Date(Date.now() - n * 86_400_000 - h * 3_600_000));
+    const item = (key: string, title: string, at: string | null, sentences: number, notes: boolean, participants: number, granola: boolean, error: string | null = null): TranscriptBatchItem => ({
+      key, title, started_at: error ? null : at, sentences: error ? 0 : sentences, notes: !error && notes, participants: error ? 0 : participants,
+      granola: !error && granola, existing: batchImports.get(`${p}#${key}`) ?? null, error,
+    });
+    const items = csv
+      ? [
+          item('row-2', 'Point Orion', day(3, 2), 12, true, 2, true),
+          item('row-3', 'Revue budget Hublot', day(4, 5), 0, true, 1, true),
+          item('row-4', 'Note Granola 3', null, 0, false, 0, true, 'Ni transcription ni notes dans cette note.'),
+        ]
+      : [
+          item('2026-10/atelier-recette.md', 'Atelier recette', day(5, 1), 8, false, 0, false),
+          item('point-equipe-hublot.md', 'Point d’équipe Hublot', day(6, 3), 14, true, 2, true),
+          item('vide.txt', 'vide', null, 0, false, 0, false, 'Ce fichier est vide.'),
+        ];
+    return { path: p, name, source: csv ? 'granola_csv' : 'folder', items, truncated: false };
+  };
   const handlers: Record<string, (a: Args) => unknown> = {
     live_state: () => clone(live),
     start_meeting: (a) => {
@@ -2070,36 +2131,32 @@ export function createMockBackend(): Backend {
       // A Markdown file giving an id is imported once (the fake backend: its name stands for the id).
       const existing = [...origins].find(([, o]) => o.name === name && format === 'md')?.[0];
       if (existing) return { meeting_id: existing, created: false } satisfies TranscriptImported;
+      return { meeting_id: mockTranscriptMeeting(a, name, format, 'file'), created: true } satisfies TranscriptImported;
+    },
+    pick_transcript_batch: (a) => (a.folder ? '/home/demo/Granola' : '/home/demo/Téléchargements/granola-export.csv'),
+    inspect_transcript_batch: (a) => mockBatch(a.path),
+    import_transcript_batch: (a) => {
+      const batch = mockBatch(a.path);
       const project = a.projectId ? findProject(Number(a.projectId)) : null;
       if (a.projectId && !project) throw 'Projet introuvable.';
       if (project?.archived) throw 'Ce projet est archivé.';
-      const title = String(a.title ?? '').trim() || recordingTitle(name);
-      const startedAt = String(a.startedAt ?? '').trim() || iso(new Date(Date.now() - 2 * 86_400_000));
-      const confidential = !!a.confidential || !!project?.confidential;
-      const id = `${startedAt.slice(0, 10)}-txt-${Date.now()}`;
-      const timed = format !== 'md' && format !== 'txt';
-      const at = (t: number) => iso(new Date(new Date(startedAt).getTime() + (timed ? t * 1000 : 0)));
-      const names = [...new Set(TRANSCRIPT_SENTENCES.map((s) => s[2]))];
-      const label = (n: string) => `Eux-${names.indexOf(n) + 1}`;
-      meetings.unshift({
-        meeting: {
-          id, title, title_source: 'user', started_at: startedAt, ended_at: iso(new Date(new Date(startedAt).getTime() + 60_000)),
-          status: 'done', confidential, agent_provider: null, correlation: 'auto', call_app: null, project_id: project?.id ?? null,
-        },
-        speakers: names.map((n) => ({ label: label(n), display_name: n })),
-        notes: format === 'md' ? [{ id: nextIds.note(), meeting_id: id, ts: iso(new Date()), text: '## Actions\n- Lou relance le fournisseur des icônes.', source: 'import', at_s: null, kind: 'text', private: false }] : [],
-        requests: [], refs: [], drafts: [],
-        segments: TRANSCRIPT_SENTENCES.map(([t0, t1, speaker, text], i) => ({
-          id: nextIds.seg(), meeting_id: id, seq: i + 1, ts: at(t0), t0: timed ? t0 : null, t1: timed ? t1 : null, channel: 'them' as const,
-          speaker: label(speaker), text, private: false, is_echo: false, request_id: null, original_text: null,
-        })),
-        reports: [], decisions: [], actions: [],
-      });
-      origins.set(id, { kind: 'file', name, imported_at: iso(new Date()) });
-      const context = String(a.context ?? '').trim();
-      if (context) ctxOf(id).text = context;
-      emit('steno://meetings', null);
-      return { meeting_id: id, created: true } satisfies TranscriptImported;
+      const keys = Array.isArray(a.keys) ? (a.keys as string[]) : [];
+      const out: TranscriptBatchOutcome = { created: [], existing: 0, failed: [] };
+      for (const item of batch.items) {
+        if (keys.length && !keys.includes(item.key)) continue;
+        if (item.error) out.failed.push({ key: item.key, title: item.title, error: item.error });
+        else if (item.existing) out.existing += 1;
+        else {
+          const id = mockTranscriptMeeting(
+            { title: item.title, startedAt: item.started_at, projectId: a.projectId, confidential: a.confidential },
+            batch.name, 'md', item.granola ? 'granola' : 'file', false,
+          );
+          batchImports.set(`${batch.path}#${item.key}`, id);
+          out.created.push(id);
+        }
+      }
+      if (out.created.length) emit('steno://meetings', null);
+      return out;
     },
     open_meeting_file: () => {
       throw 'Ouvrir un fichier par son chemin : seulement dans l’app.';
