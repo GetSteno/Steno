@@ -77,9 +77,10 @@ pub(super) fn diarize_file(m: &Meeting) -> &'static str {
 }
 
 /// Phrases à retranscrire : tout sauf les échos, chacune dans le fichier de son canal.
+/// A sentence corrected by hand is left out: the user's text stays.
 pub(super) fn retranscribe_items(segs: &[Segment], has_me: bool, has_them: bool) -> Vec<RetranscribeItem> {
     segs.iter()
-        .filter(|s| !s.is_echo)
+        .filter(|s| !s.is_echo && s.original_text.is_none())
         .filter_map(|s| {
             let (t0, t1) = (s.t0?, s.t1?);
             let file = match s.channel.as_str() {
@@ -130,7 +131,10 @@ pub(crate) async fn retranscribe(inner: &Inner, meeting_id: &str, superseded: &C
         if text.is_empty() || text == old.text.trim() {
             continue;
         }
-        inner.db.set_segment_text(it.id, text)?;
+        // A sentence corrected by hand meanwhile keeps the user's text.
+        if !inner.db.set_segment_text(it.id, text)? {
+            continue;
+        }
         let mut seg = old.clone();
         seg.text = text.to_string();
         inner.emit(CoreEvent::Segment(seg));

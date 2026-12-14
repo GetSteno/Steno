@@ -26,7 +26,7 @@ const meeting: Meeting = {
 function sentence(id: number, text: string, isPrivate: boolean): Segment {
   return {
     id, meeting_id: meeting.id, seq: id, ts: meeting.started_at, t0: id * 10, t1: id * 10 + 2,
-    channel: 'me', speaker: 'Moi', text, private: isPrivate, is_echo: false, request_id: null,
+    channel: 'me', speaker: 'Moi', text, private: isPrivate, is_echo: false, request_id: null, original_text: null,
   };
 }
 const shared = sentence(1, 'Synthetic shared sentence', false);

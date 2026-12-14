@@ -56,6 +56,10 @@ propose un message à coller dans le chat de l'appel. Détails dans
 - **Retranscription de fin de réunion** avec un modèle plus précis et la langue imposée
   (celle de l'interface par défaut) : fini le mélange français/anglais du direct.
 - **Intervenants** : identification en fin de réunion (« Intervenant 1, 2… »), renommables.
+- **Correction d'une phrase à la main** une fois la réunion terminée (onglet Transcription, crayon) :
+  la recherche, les exports, les fichiers `.steno` et un nouveau compte rendu lisent la correction ; le
+  texte transcrit peut être rétabli, la retranscription de fin de réunion ne la défait jamais, et le mot
+  corrigé s'ajoute au vocabulaire en un clic.
 - **Import d'un enregistrement** : un fichier audio ou vidéo (WAV, MP3, M4A/AAC, MP4/MOV,
   OGG/Opus, FLAC…) devient une réunion : « Importer un enregistrement… » dans la fenêtre Réunions,
   ou le fichier déposé dessus, ou `steno import <fichier>`. Titre, date, projet, confidentialité et

@@ -373,6 +373,7 @@ fn extract_segments(e: &crate::model::Extract, lang: &str) -> (Vec<Segment>, Has
             private: false,
             is_echo: false,
             request_id: None,
+            original_text: None,
         })
         .collect();
     let speakers: Vec<crate::model::Speaker> = e
@@ -497,6 +498,7 @@ mod tests {
             private: false,
             is_echo: false,
             request_id: None,
+            original_text: None,
         }
     }
 

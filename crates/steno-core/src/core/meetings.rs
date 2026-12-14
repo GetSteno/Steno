@@ -85,6 +85,36 @@ impl Core {
         Ok(())
     }
 
+    /// Corrects the text of a sentence by hand (`Some`), or restores the text it was transcribed
+    /// with (`None`): search, extracts, exports, `.steno` files, the MCP server and a summary
+    /// written again then read it. Its times, speaker and aside mark stay. Refused while the
+    /// meeting is being listened to.
+    pub fn edit_segment(&self, id: i64, text: Option<&str>) -> Result<Segment> {
+        let text = match text {
+            Some(t) if t.chars().count() > crate::sidecar::MAX_SENTENCE_CHARS => {
+                bail!("phrase trop longue (plus de {} caractères)", crate::sidecar::MAX_SENTENCE_CHARS)
+            }
+            Some(t) => {
+                let t = crate::inbound::text::block(t, crate::sidecar::MAX_SENTENCE_CHARS);
+                if t.is_empty() {
+                    bail!("la phrase est vide : supprimez-la plutôt");
+                }
+                Some(t)
+            }
+            None => None,
+        };
+        let Some(seg) = self.inner.db.get_segment(id)? else {
+            bail!("phrase introuvable");
+        };
+        if self.inner.db.get_meeting(&seg.meeting_id)?.is_some_and(|m| m.status == "live") {
+            bail!("réunion en cours d'écoute : corrigez la phrase une fois l'écoute arrêtée");
+        }
+        let seg = self.inner.db.edit_segment_text(id, text.as_deref())?.context("phrase introuvable")?;
+        self.inner.emit(CoreEvent::Segment(seg.clone()));
+        self.inner.refresh_auto_exports(std::slice::from_ref(&seg.meeting_id));
+        Ok(seg)
+    }
+
     pub fn delete_meeting(&self, id: &str) -> Result<()> {
         self.remove_meeting(id)?;
         self.inner.emit(CoreEvent::MeetingsChanged);

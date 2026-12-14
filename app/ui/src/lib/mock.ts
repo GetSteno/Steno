@@ -419,7 +419,7 @@ export function createMockBackend(): Backend {
     const seg: Segment = {
       id: nextIds.seg(), meeting_id: store.meeting.id, seq: store.segments.length + 1, ts: iso(new Date()),
       t0, t1: t0 + Math.max(2, Math.round(text.length / 14)), channel: speaker === 'Moi' ? 'me' : 'them',
-      speaker, text, private: priv, is_echo: false, request_id: null,
+      speaker, text, private: priv, is_echo: false, request_id: null, original_text: null,
     };
     store.segments.push(seg);
     return seg;
@@ -998,7 +998,7 @@ export function createMockBackend(): Backend {
     };
     meetings.unshift({
       meeting, speakers: [], notes: [], requests: [], refs: clone(file.refs ?? []), drafts: [],
-      segments: file.segments.map((x, i) => ({ ...x, id: nextIds.seg(), meeting_id: id, seq: i + 1, channel: 'them' as const, private: false, is_echo: false, request_id: null })),
+      segments: file.segments.map((x, i) => ({ ...x, id: nextIds.seg(), meeting_id: id, seq: i + 1, channel: 'them' as const, private: false, is_echo: false, request_id: null, original_text: null })),
       reports: file.report ? [{ ...file.report, meeting_id: id, version: 1, correlated: false }] : [],
       decisions: file.decisions.map((text) => ({ id: nextIds.decision(), meeting_id: id, text, created_at: iso(new Date()) })),
       actions: file.actions.map((x) => ({ ...x, id: nextIds.action(), meeting_id: id, status: x.status === 'done' ? ('done' as const) : ('open' as const) })),
@@ -1073,7 +1073,7 @@ export function createMockBackend(): Backend {
       said.add(textKey(x.text));
       const id = nextIds.seg();
       mergedSegments.add(id);
-      s.segments.push({ ...x, id, meeting_id: s.meeting.id, seq: s.segments.length + 1, channel: 'them', private: false, is_echo: false, request_id: null });
+      s.segments.push({ ...x, id, meeting_id: s.meeting.id, seq: s.segments.length + 1, channel: 'them', private: false, is_echo: false, request_id: null, original_text: null });
       added++;
     }
     s.segments.sort((x, y) => x.ts.localeCompare(y.ts));
@@ -1733,7 +1733,7 @@ export function createMockBackend(): Backend {
           meetings.unshift({
             meeting, speakers: [{ label: 'Eux-1', display_name: null }, { label: 'Eux-2', display_name: null }], notes: [], requests: [], refs: [], drafts: [],
             segments: RECORDING_SENTENCES.map(([t0, t1, speaker, text], i) => ({
-              id: nextIds.seg(), meeting_id: id, seq: i + 1, ts: at(t0), t0, t1, channel: 'them' as const, speaker, text, private: false, is_echo: false, request_id: null,
+              id: nextIds.seg(), meeting_id: id, seq: i + 1, ts: at(t0), t0, t1, channel: 'them' as const, speaker, text, private: false, is_echo: false, request_id: null, original_text: null,
             })),
             reports: [], decisions: [], actions: [],
           });
@@ -2609,6 +2609,21 @@ export function createMockBackend(): Backend {
       s.segments = s.segments.filter((g) => g.id !== id);
       emit('steno://segment_deleted', { meeting_id: s.meeting.id, id });
       return null;
+    },
+    // Like the core (`Core::edit_segment`): `text: null` (or the transcribed text) restores it.
+    edit_segment: (a) => {
+      const id = Number(a.id);
+      const s = meetings.find((x) => x.segments.some((g) => g.id === id));
+      const g = s?.segments.find((x) => x.id === id);
+      if (!s || !g) throw 'Phrase introuvable.';
+      if (s.meeting.status === 'live') throw 'Réunion en cours d’écoute : corrigez la phrase une fois l’écoute arrêtée.';
+      const original = g.original_text ?? g.text;
+      const text = a.text == null ? null : String(a.text).trim();
+      if (text === '') throw 'La phrase est vide : supprimez-la plutôt.';
+      const next: Segment = text === null || text === original ? { ...g, text: original, original_text: null } : { ...g, text, original_text: original };
+      s.segments = s.segments.map((x) => (x.id === id ? next : x));
+      emit('steno://segment', next);
+      return next;
     },
     delete_all_data: () => {
       if (liveStore()) throw 'Arrêtez l’écoute avant de tout supprimer.';

@@ -43,7 +43,7 @@ const meeting: Meeting = {
 };
 const segment: Segment = {
   id: 1, meeting_id: meeting.id, seq: 1, ts: meeting.started_at, t0: 1, t1: 3, channel: 'them', speaker: 'Eux-1',
-  text: 'We agreed to ship on Friday', private: false, is_echo: false, request_id: null,
+  text: 'We agreed to ship on Friday', private: false, is_echo: false, request_id: null, original_text: null,
 };
 
 function detail(m: Meeting = meeting): MeetingDetail {

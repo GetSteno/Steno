@@ -40,7 +40,7 @@ const meeting: Meeting = {
 };
 const sentence = (id: number, text: string): Segment => ({
   id, meeting_id: meeting.id, seq: id, ts: meeting.started_at, t0: id, t1: id + 1,
-  channel: 'me', speaker: 'Moi', text, private: false, is_echo: false, request_id: null,
+  channel: 'me', speaker: 'Moi', text, private: false, is_echo: false, request_id: null, original_text: null,
 });
 const note = (id: number, text: string): Note => ({ id, meeting_id: meeting.id, ts: meeting.started_at, text, source: 'user', at_s: null, kind: 'text', private: false });
 const repo = (id: number, label: string): Repo => ({ id, label, path: `/home/demo/code/${label}`, use_live: true, use_correlation: true, exclude_globs: '' });

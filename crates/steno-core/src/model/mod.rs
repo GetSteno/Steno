@@ -163,6 +163,10 @@ pub struct Segment {
     pub private: bool,
     pub is_echo: bool,
     pub request_id: Option<String>,
+    /// The transcribed text the user replaced by `text` (`edit_segment`); `None` when the sentence
+    /// was never corrected by hand, or was restored.
+    #[serde(default)]
+    pub original_text: Option<String>,
 }
 
 /// Kept audio of a meeting (D-004), as the interface shows it. Never part of an export, a `.steno`

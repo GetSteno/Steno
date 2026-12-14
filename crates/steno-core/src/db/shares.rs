@@ -188,13 +188,27 @@ pub(super) fn kept_check(file: Option<&SharedCheck>, local: Option<&ActionCheck>
 fn write_content(t: &Transaction<'_>, meeting_id: &str, m: &ImportedMeeting<'_>) -> Result<()> {
     let s = m.meeting;
     if m.manifest.transcript {
+        // The user's hand corrections (#1025): a sentence the newer file still gives as it was
+        // transcribed (same time, same text) keeps the user's text; one the sender changed takes
+        // the sender's.
+        let corrected: Vec<(String, String, String)> = {
+            let mut st = t.prepare("SELECT ts, original_text, text FROM segments WHERE meeting_id=?1 AND original_text IS NOT NULL")?;
+            let rows = st.query_map([meeting_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+            rows.collect::<rusqlite::Result<_>>()?
+        };
         t.execute("DELETE FROM segments WHERE meeting_id=?1", [meeting_id])?;
         let mut insert = t.prepare(
-            "INSERT INTO segments (meeting_id, seq, ts, t0, t1, channel, speaker, text, private, is_echo) \
-             VALUES (?1,?2,?3,?4,?5,'them',?6,?7,0,0)",
+            "INSERT INTO segments (meeting_id, seq, ts, t0, t1, channel, speaker, text, private, is_echo, original_text) \
+             VALUES (?1,?2,?3,?4,?5,'them',?6,?7,0,0,?8)",
         )?;
         for (seq, seg) in (1_i64..).zip(&s.segments) {
-            insert.execute(params![meeting_id, seq, local_text(&seg.ts), seg.t0, seg.t1, seg.speaker, seg.text])?;
+            let ts = local_text(&seg.ts);
+            let fix = corrected.iter().find(|(at, original, _)| *at == ts && *original == seg.text);
+            let (text, original) = match fix {
+                Some((_, original, text)) => (text.as_str(), Some(original.as_str())),
+                None => (seg.text.as_str(), None),
+            };
+            insert.execute(params![meeting_id, seq, ts, seg.t0, seg.t1, seg.speaker, text, original])?;
         }
         // New sentence ids: the meeting's extracts find their passage again by its time range.
         super::extracts::remap_extracts(t, meeting_id)?;

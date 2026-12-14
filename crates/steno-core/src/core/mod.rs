@@ -14,6 +14,8 @@ mod privacy_tests;
 mod projects;
 mod requests;
 mod run_scope;
+#[cfg(test)]
+mod segment_edits_tests;
 mod session;
 pub(crate) use session::RESUMABLE;
 mod share;

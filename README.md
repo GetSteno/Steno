@@ -55,6 +55,10 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
 - **End-of-meeting re-transcription** with a more accurate model and a fixed language (the
   interface language by default): no more French/English mix from the live pass.
 - **Speakers**: identified at the end of the meeting ("Speaker 1, 2…"), and renamable.
+- **Correct a sentence by hand** once the meeting is over (Transcript tab, pencil): search, exports,
+  `.steno` files and a new summary read the correction; the transcribed text can be restored, the
+  end-of-meeting re-transcription never undoes it, and the word you fixed can be added to the
+  vocabulary in one click.
 - **Import a recording**: an audio or video file (WAV, MP3, M4A/AAC, MP4/MOV, OGG/Opus, FLAC…)
   becomes a meeting: "Import a recording…" in the Meetings window, or drop the file on it, or
   `steno import <file>`. Title, date, project, confidentiality and context are asked first;

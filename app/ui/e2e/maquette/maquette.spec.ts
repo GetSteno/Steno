@@ -313,6 +313,33 @@ test.describe('réunions', () => {
     await expect(sentence(page)).toBeFocused();
   });
 
+  test('correct a sentence by hand, find it, then restore the transcribed text (issue #1025)', async ({ page }) => {
+    await open(page, '/meetings/daily-orion?tab=transcript');
+    // Pinned by its id: while it is edited, its text is in the field, no longer in the row.
+    const id = await main(page).locator('.seg', { hasText: 'sauf blocage' }).getAttribute('data-segment');
+    const row = main(page).locator(`.seg[data-segment="${id}"]`);
+    await row.hover();
+    await row.getByRole('button', { name: 'Corriger cette phrase' }).click();
+    const field = row.getByRole('textbox');
+    await expect(field).toBeFocused();
+    const before = await field.inputValue();
+    await field.fill(before.replace('sauf blocage', 'sauf blocage Zéphyrine'));
+    await field.press('Enter');
+    await expect(row.getByText('Corrigée', { exact: true })).toBeVisible();
+    await expect(row.getByRole('button', { name: 'Corriger cette phrase' })).toBeFocused();
+    await expect(page.getByRole('button', { name: 'Ajouter « Zéphyrine » au vocabulaire' })).toBeVisible();
+
+    await open(page, '/search');
+    await page.getByLabel('Rechercher dans toutes les réunions').fill('Zéphyrine');
+    await expect(main(page).locator('a.hit').filter({ hasText: 'Zéphyrine' }).first()).toBeVisible();
+
+    await open(page, '/meetings/daily-orion?tab=transcript');
+    const again = main(page).locator(`.seg[data-segment="${id}"]`);
+    await again.getByRole('button', { name: 'Rétablir le texte transcrit' }).click();
+    await expect(again.getByText('Corrigée', { exact: true })).toHaveCount(0);
+    await expect(again).not.toContainText('Zéphyrine');
+  });
+
   test('cocher une action comme faite', async ({ page }) => {
     await open(page, '/actions');
     const box = page.getByLabel('Fait : Ajouter la reprise sur erreur dans ms-booking');

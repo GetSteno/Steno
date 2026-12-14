@@ -13,7 +13,7 @@ const meeting: Meeting = {
 const segment: Segment = {
   id: 7, meeting_id: meeting.id, seq: 1, ts: meeting.started_at, t0: 20, t1: 22,
   channel: 'them', speaker: 'Eux-2', text: 'Synthetic sentence from a remote speaker', private: false,
-  is_echo: false, request_id: null,
+  is_echo: false, request_id: null, original_text: null,
 };
 
 const renameSpeaker = vi.hoisted(() => ({ fn: (_id: string, _label: string, _name: string): Promise<null> => Promise.resolve(null) }));

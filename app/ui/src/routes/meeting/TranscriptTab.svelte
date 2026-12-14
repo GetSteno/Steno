@@ -17,6 +17,7 @@
   import { canPlay, hasNoAudio, playFrom, player } from '../../lib/audioPlayer.svelte';
   import ExtractList from '../../lib/components/ExtractList.svelte';
   import { MAX_EXTRACT_TITLE, extractLabel } from '../../lib/extracts';
+  import { vocabularyCandidate } from '../../lib/segmentEdits';
 
   // `focusId`: the sentence to open at (`?segment=<id>`, a Search result).
   let { detail, focusId }: { detail: MeetingDetail; focusId?: string } = $props();
@@ -194,6 +195,104 @@
     void refocusList(list, '[data-remove]', index, privateSwitch);
   }
 
+  // Correcting a sentence by hand (issue #1025): never while the meeting is being listened to.
+  let fixing = $state<number | null>(null);
+  let fixValue = $state('');
+  let fixSaving = $state(false);
+  const canFix = $derived(m.status !== 'live');
+
+  async function startFix(s: Segment) {
+    fixing = s.id;
+    fixValue = s.text;
+    await tick();
+    const field = list?.querySelector<HTMLTextAreaElement>(`[data-fix-input="${s.id}"]`);
+    field?.focus();
+    field?.select();
+  }
+
+  async function endFix(id: number) {
+    fixing = null;
+    await tick();
+    list?.querySelector<HTMLButtonElement>(`[data-fix="${id}"]`)?.focus();
+  }
+
+  /** Replaces the sentence in the list at once (the `steno://segment` event does the same). */
+  function replaced(next: Segment) {
+    segments = segments.map((x) => (x.id === next.id ? next : x));
+  }
+
+  async function saveFix() {
+    if (fixing === null || fixSaving) return;
+    const id = fixing;
+    const before = segments.find((x) => x.id === id);
+    if (!before) return;
+    const text = fixValue.trim();
+    if (text === before.text) return void endFix(id);
+    if (!text) {
+      toastError(t('La phrase est vide : supprimez-la plutôt.'));
+      return;
+    }
+    fixSaving = true;
+    try {
+      const next = await api.editSegment(id, text);
+      replaced(next);
+      await endFix(id);
+      void offerWord(before.text, next);
+    } catch (e) {
+      toastError(e);
+    } finally {
+      fixSaving = false;
+    }
+  }
+
+  /** After a correction, offers to add the word it brought to the vocabulary (Settings → Audio). */
+  async function offerWord(previous: string, next: Segment) {
+    if (next.original_text === null) return void toast(t('Texte transcrit rétabli.'));
+    let word: string | null = null;
+    try {
+      word = vocabularyCandidate(previous, next.text, (await api.getSettings()).audio.vocabulary);
+    } catch {
+      // Settings unreadable: no offer, the correction is saved.
+    }
+    if (!word) return void toast(t('Phrase corrigée.'));
+    const w = word;
+    toast(t('Phrase corrigée.'), 'info', { action: { label: t('Ajouter « {word} » au vocabulaire', { word: w }), run: () => void addWord(w) } });
+  }
+
+  async function addWord(word: string) {
+    try {
+      const settings = await api.getSettings();
+      if (!settings.audio.vocabulary.some((v) => v.trim().toLowerCase() === word.toLowerCase())) {
+        settings.audio.vocabulary = [...settings.audio.vocabulary, word];
+        await api.saveSettings(settings);
+      }
+      toast(t('« {word} » ajouté au vocabulaire (Réglages → Audio).', { word }));
+    } catch (e) {
+      toastError(e);
+    }
+  }
+
+  async function restore(s: Segment) {
+    try {
+      replaced(await api.editSegment(s.id, null));
+      toast(t('Texte transcrit rétabli.'));
+    } catch (e) {
+      toastError(e);
+    }
+  }
+
+  function fixKey(e: KeyboardEvent) {
+    if (fixing === null) return;
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+      e.preventDefault();
+      void saveFix();
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      void endFix(fixing);
+    }
+  }
+
   const kept = $derived(segments.filter((s) => !deletes.hidden.has(s.id)));
   const visible = $derived(kept.filter((s) => !s.is_echo));
   const echoCount = $derived(kept.length - visible.length);
@@ -349,6 +448,25 @@
         <span class="av">{#if !sameAsPrev}<span class="avatar" aria-hidden="true">{initial(speakerName(s.speaker, detail.speakers))}</span>{/if}</span>
         <div class="bc">
           {#if !sameAsPrev}<div class="who">{@render speakerTag(s.speaker, `seg-${s.id}`)}</div>{/if}
+          {#if fixing === s.id}
+            <form class="fix" onsubmit={(e) => { e.preventDefault(); void saveFix(); }}>
+              <textarea
+                class="input fix-input"
+                data-fix-input={s.id}
+                rows="2"
+                bind:value={fixValue}
+                onkeydown={fixKey}
+                lang={transcriptLang(m.project_id)}
+                aria-label={t('Texte de la phrase de {time}', { time: timeS(s.ts) })}
+              ></textarea>
+              <div class="row fix-actions">
+                <span class="faint small">{t('Entrée pour enregistrer, Échap pour annuler')}</span>
+                <span class="grow"></span>
+                <button type="button" class="btn sm" onclick={() => endFix(s.id)}>{t('Annuler')}</button>
+                <button type="submit" class="btn sm primary" disabled={fixSaving}>{t('Enregistrer')}</button>
+              </div>
+            </form>
+          {:else}
           <!-- A click on the sentence plays it when its audio is kept; the time button does the same from the keyboard. -->
           <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
           <p class="text" class:playable={canPlay(meetingId, s.t0, s.private, s.id)} lang={transcriptLang(m.project_id)} onclick={(e) => playSentence(e, s)}>
@@ -360,7 +478,12 @@
                 <Icon name="ask" size={11} /> {t('Demande')}
               </button>
             {/if}
+            {#if s.original_text !== null}
+              <span class="edited" title={t('Texte transcrit : « {text} »', { text: s.original_text })}>{t('Corrigée')}</span>
+              {#if canFix}<button class="restore" onclick={() => restore(s)} title={t('Texte transcrit : « {text} »', { text: s.original_text })}>{t('Rétablir le texte transcrit')}</button>{/if}
+            {/if}
           </p>
+          {/if}
         </div>
         {#if selecting}
           {#if selectable(s)}
@@ -376,7 +499,12 @@
             <span class="nopick" title={t('Aparté : jamais dans un extrait')}><Icon name="lock" size={12} /></span>
           {/if}
         {:else}
-          <button class="del" data-remove onclick={() => removeSegment(s.id, i)} title={t('Supprimer cette phrase (jamais dite)')} aria-label={t('Supprimer cette phrase')}><Icon name="trash" size={13} /></button>
+          <span class="acts">
+            {#if canFix && fixing !== s.id}
+              <button class="del fixbtn" data-fix={s.id} onclick={() => startFix(s)} title={t('Corriger le texte de cette phrase')} aria-label={t('Corriger cette phrase')}><Icon name="pencil" size={13} /></button>
+            {/if}
+            <button class="del" data-remove onclick={() => removeSegment(s.id, i)} title={t('Supprimer cette phrase (jamais dite)')} aria-label={t('Supprimer cette phrase')}><Icon name="trash" size={13} /></button>
+          </span>
         {/if}
       </li>
     {/each}
@@ -468,7 +596,16 @@
   .del { all: unset; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 6px; color: var(--text-3); opacity: 0; cursor: pointer; transition: opacity var(--t-fast) var(--ease); }
   .seg:hover .del, .del:focus-visible { opacity: 1; }
   .del:hover { color: var(--err); background: var(--err-soft); }
-  .seg { display: grid; grid-template-columns: 58px 32px 1fr 24px; column-gap: 10px; padding-top: 14px; align-items: start; }
+  .fixbtn:hover { color: var(--accent-text); background: var(--accent-soft); }
+  .acts { display: flex; gap: 2px; }
+  .fix { display: flex; flex-direction: column; gap: 6px; padding: 2px 0 6px; }
+  .fix-input { width: 100%; resize: vertical; font: inherit; font-size: var(--fs-body); line-height: 1.55; }
+  .fix-actions { gap: 6px; }
+  .edited { display: inline-flex; align-items: center; font-style: normal; font-size: var(--fs-micro); color: var(--text-2); margin-left: 6px; padding: 0 6px; border-radius: var(--r-pill); background: var(--surface-2); cursor: help; }
+  .restore { all: unset; font-size: var(--fs-micro); color: var(--accent-text); margin-left: 4px; cursor: pointer; border-radius: 4px; }
+  .restore:hover, .restore:focus-visible { text-decoration: underline; }
+  .restore:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .seg { display: grid; grid-template-columns: 58px 32px 1fr auto; column-gap: 10px; padding-top: 14px; align-items: start; }
   .seg.cont { padding-top: 0; }
   .ts { font-size: var(--fs-micro); color: var(--text-3); padding-top: 0; line-height: 24px; text-align: right; transition: opacity var(--t-fast) var(--ease); }
   .seg.cont .ts { opacity: 0; }

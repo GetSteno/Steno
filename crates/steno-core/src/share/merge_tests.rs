@@ -158,6 +158,21 @@ fn two_transcripts_of_the_same_meeting_merge_in_time_order_without_duplicates() 
     assert_eq!(count(recipient.db(), "meetings"), 1);
 }
 
+/// A sentence the recipient corrected by hand (#1025) is still recognised in the file, which gives
+/// it as it was transcribed: not added a second time.
+#[test]
+fn a_sentence_corrected_by_the_recipient_is_not_merged_twice() {
+    let file = file_of(&sender(), "2026-11-25T08:00:00Z");
+    let recipient = recipient();
+    let heard = recipient.db().segments(TARGET, true, false).unwrap();
+    let fixed = recipient.edit_segment(heard[1].id, Some("Restent : la charge, puis la recette Nova.")).unwrap();
+    let out = recipient.merge_meeting_file(&file, None, TARGET).unwrap();
+    assert_eq!((out.sentences_added, out.sentences_skipped_as_duplicates), (2, 2));
+    let t = transcript(&recipient, TARGET);
+    assert_eq!(t.len(), 5);
+    assert_eq!(t[1].0, fixed.text, "the correction stays");
+}
+
 /// Decisions, actions and links of the file that the meeting does not have are added (normalized
 /// equality, or most of a text's 4-grams in one of the meeting's); they stay when the summary or the
 /// correlation is written again, which leaves out its own duplicates of them.

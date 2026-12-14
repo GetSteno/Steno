@@ -682,6 +682,8 @@ export const api = {
   openPermissionSettings: (kind: PermissionKind) => call<null>('open_permission_settings', { kind }),
   completeOnboarding: () => call<null>('complete_onboarding'),
   deleteSegment: (id: number) => call<null>('delete_segment', { id }),
+  /** Corrects a sentence by hand; `null` restores the text it was transcribed with. */
+  editSegment: (id: number, text: string | null) => call<Segment>('edit_segment', { id, text }),
 
   // Préparation des réunions (phase 3)
   upcoming: (days = 7) => call<Upcoming>('upcoming', { days }),
