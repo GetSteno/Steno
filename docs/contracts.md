@@ -1446,7 +1446,7 @@ type TranscriptImported = { meeting_id: string; created: boolean /* false: alrea
 type TranscriptBatchPreview = { path: string /* absolute, links resolved */; name: string;
   source: "folder" | "granola_csv"; items: TranscriptBatchItem[] /* by path in a folder, by row in a CSV */;
   truncated: boolean /* files or rows left out past 2,000 files or 5,000 rows */ };
-type TranscriptBatchItem = { key: string /* its path in the folder, or `row-N` (N: its row, the header being row 1) */;
+type TranscriptBatchItem = { key: string /* its path in the folder (`/` between folders), or `row-N` (N: its row, the header being row 1) */;
   title: string; started_at: string | null /* local time */; sentences: number; notes: boolean;
   participants: number; granola: boolean /* a CSV row, or a file giving a Granola id */;
   existing: string | null /* the meeting already imported from it */;
@@ -2451,7 +2451,7 @@ is read):
   3 levels, sorted by path; names starting with `.` are skipped and symbolic links are not followed;
   at most 2,000 files (5,000 folders visited), the rest left out (`truncated`). Each file is checked
   and parsed as one transcript (above); one that is refused is listed with its error. Its `key` is
-  its path relative to the folder;
+  its path relative to the folder, `/` between folders on every system;
 - **a Granola export**: 256 MB at most, read bounded; decoded as a transcript (UTF-8 or UTF-16 with a
   byte order mark). CSV as RFC 4180: fields separated by `,` (or `;` when the header line has more
   of them), quoted with `"` (`""` inside), line breaks inside quotes kept; a quote left open is

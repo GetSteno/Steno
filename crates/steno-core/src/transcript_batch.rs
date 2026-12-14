@@ -43,7 +43,7 @@ pub struct TranscriptBatchPreview {
 /// A file or a row of a batch.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct TranscriptBatchItem {
-    /// What names it in [`TranscriptBatchRequest::keys`]: its path in the folder, or `row-N` (its
+    /// What names it in [`TranscriptBatchRequest::keys`]: its path in the folder (`/` between folders), or `row-N` (its
     /// row in the CSV, the header being row 1).
     pub key: String,
     pub title: String,
@@ -177,7 +177,9 @@ fn entries(source: &Source) -> Result<(Vec<Entry>, bool)> {
             let entries = files
                 .iter()
                 .map(|path| {
-                    let key = path.strip_prefix(root).unwrap_or(path).to_string_lossy().into_owned();
+                    // `/` between folders on every system, so a key reads the same everywhere.
+                    let relative = path.strip_prefix(root).unwrap_or(path);
+                    let key = relative.components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/");
                     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
                     match transcript::checked(&path.to_string_lossy()) {
                         Ok(file) => Entry {
