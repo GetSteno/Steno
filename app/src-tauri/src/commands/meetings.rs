@@ -777,3 +777,57 @@ pub(crate) async fn cancel_recording_import(window: tauri::WebviewWindow, st: St
 pub(crate) async fn recording_import(st: State<'_, AppState>) -> R<Option<steno_core::recording_import::RecordingImport>> {
     Ok(st.core.recording_import())
 }
+
+/// The transcript file picked in the system's file dialog (`None` when cancelled).
+#[tauri::command]
+pub(crate) async fn pick_transcript(window: tauri::WebviewWindow, app: AppHandle, st: State<'_, AppState>) -> R<Option<String>> {
+    main_window_only(&window)?;
+    use tauri_plugin_dialog::DialogExt;
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    let lang = st.core.settings().lang();
+    let title = steno_core::i18n::tr(lang, "Importer une transcription", "Import a transcript");
+    let filter = steno_core::i18n::tr(lang, "Transcriptions (VTT, SRT, texte, Markdown)", "Transcripts (VTT, SRT, text, Markdown)");
+    app.dialog().file().set_title(title).add_filter(filter, steno_core::transcript_import::EXTENSIONS).pick_file(move |f| {
+        let _ = tx.send(f);
+    });
+    let f = rx.await.map_err(e)?;
+    Ok(f.and_then(|p| p.into_path().ok()).map(|p| p.display().to_string()))
+}
+
+/// What the import window shows of a transcript: the file read and parsed, nothing written.
+#[tauri::command]
+pub(crate) async fn inspect_transcript(
+    window: tauri::WebviewWindow,
+    st: State<'_, AppState>,
+    path: String,
+) -> R<steno_core::transcript_import::TranscriptPreview> {
+    main_window_only(&window)?;
+    let core = st.core.clone();
+    tauri::async_runtime::spawn_blocking(move || core.inspect_transcript(&path)).await.map_err(e)?.map_err(er)
+}
+
+/// Imports a transcript as a done meeting.
+#[tauri::command]
+#[expect(clippy::too_many_arguments, reason = "one parameter per argument of the command (docs/contracts.md §5)")]
+pub(crate) async fn import_transcript(
+    window: tauri::WebviewWindow,
+    st: State<'_, AppState>,
+    path: String,
+    title: Option<String>,
+    started_at: Option<String>,
+    project_id: Option<i64>,
+    confidential: Option<bool>,
+    context: Option<String>,
+) -> R<steno_core::transcript_import::TranscriptImported> {
+    main_window_only(&window)?;
+    let request = steno_core::transcript_import::TranscriptImportRequest {
+        path,
+        title,
+        started_at,
+        project_id,
+        confidential: confidential.unwrap_or(false),
+        context,
+    };
+    let core = st.core.clone();
+    tauri::async_runtime::spawn_blocking(move || core.import_transcript(&request)).await.map_err(e)?.map_err(er)
+}

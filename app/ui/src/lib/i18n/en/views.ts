@@ -718,6 +718,10 @@ const en: Record<string, string> = {
   'Cette réunion est déjà à jour.': 'This meeting is already up to date.',
   'Importée de {sender} le {date} (exportée le {exported})': 'Imported from {sender} on {date} (exported on {exported})',
   'Importée le {date} (exportée le {exported})': 'Imported on {date} (exported on {exported})',
+  'Importée du fichier {name} le {date}': 'Imported from the file {name} on {date}',
+  'Importer une transcription faite par un autre outil (VTT, SRT, texte, Markdown) comme réunion (ou déposez le fichier sur la fenêtre)':
+    'Import a transcript made by another tool (VTT, SRT, text, Markdown) as a meeting (or drop the file on the window)',
+  'Importer une transcription…': 'Import a transcript…',
   'Une version plus récente de cette réunion a été reçue de {sender}.': 'A newer version of this meeting was received from {sender}.',
   'Une version plus récente de cette réunion a été reçue (expéditeur non indiqué).': 'A newer version of this meeting was received (sender not given).',
   'Import précédent : {sender}.': 'Earlier import: {sender}.',

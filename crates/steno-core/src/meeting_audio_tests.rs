@@ -439,7 +439,8 @@ fn an_imported_recording_keeps_no_audio() {
             confidential: false,
             correlation: crate::model::CorrelationMode::Auto,
             context: String::new(),
-            sentences: vec![(1.0, 4.0, "Eux-1".into(), "Le hibou compte les étoiles filantes".into())],
+            sentences: vec![(Some(1.0), Some(4.0), "Eux-1".into(), "Le hibou compte les étoiles filantes".into())],
+            ..Default::default()
         })
         .unwrap();
     assert_eq!(core.meeting_audio(&id).unwrap(), MeetingAudio::off(&id), "the default for new meetings is for listened ones");

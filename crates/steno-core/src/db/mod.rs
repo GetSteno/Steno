@@ -35,7 +35,7 @@ pub(crate) use merges::MergedMeeting;
 pub(crate) use people::{NameSeen, Role};
 pub(crate) use privacy::Withdrawn;
 pub(crate) use projects::{CarriedAction, ExportedReport, NewProject, TitledMeeting};
-pub(crate) use recordings::ImportedRecording;
+pub(crate) use recordings::{ImportedRecording, Origin};
 pub(crate) use reports::{CarriedDecision, ContinuedAction, NewSummary};
 pub use rows::utc_in;
 pub(crate) use rows::utc_rfc3339;
@@ -81,6 +81,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("migrations/028_chapters.sql"),
     include_str!("migrations/029_meeting_tags.sql"),
     include_str!("migrations/030_person_merges.sql"),
+    include_str!("migrations/031_meeting_origins.sql"),
 ];
 
 fn migrations() -> Migrations<'static> {

@@ -347,8 +347,9 @@ Migrations after `001_init.sql` (the schema above):
 | `028_chapters.sql` | Chapters of a meeting's transcript and suggested extracts (#1030), written by the summary job with the summary, in the same transaction. `chapters(id INTEGER PRIMARY KEY, meeting_id NOT NULL REFERENCES meetings(id) ON DELETE CASCADE, segment_id NOT NULL REFERENCES segments(id) ON DELETE CASCADE, title TEXT NOT NULL)`, indexes on `meeting_id` and `segment_id`: a topic the summary found, starting at a sentence (one chapter per sentence at most). `extract_suggestions(id INTEGER PRIMARY KEY, meeting_id NOT NULL REFERENCES meetings(id) ON DELETE CASCADE, title TEXT NOT NULL)`, index on `meeting_id`, and `extract_suggestion_segments(suggestion_id REFERENCES extract_suggestions(id) ON DELETE CASCADE, segment_id REFERENCES segments(id) ON DELETE CASCADE, PRIMARY KEY (suggestion_id, segment_id))`, index on `segment_id`: an extract suggested for a moment behind a decision or an action, which only becomes a row of `extracts` when the user keeps it (`keep_extract_suggestion`; dismissed, it is deleted). Both belong to the summary that wrote them: a summary written again (by the agent, or brought by a newer `.steno` file) replaces them; editing the summary by hand, restoring an earlier version or a correlation keeps them. Only sentences of the meeting that are neither an aside nor an echo are saved, and what is read leaves out a sentence that became one. A deleted sentence takes its chapter with it and leaves the suggestions it was in; a transcript rewritten with new sentence ids (a newer `.steno` file) brings the file's chapters, or none. A confidential meeting has no suggestion (none is saved for it, and making a meeting confidential deletes them) and only the chapters of a summary the local AI wrote (making a meeting confidential deletes its chapters). |
 | `029_meeting_tags.sql` | Tags on meetings (#1034): `meeting_tags(meeting_id NOT NULL REFERENCES meetings(id) ON DELETE CASCADE, tag NOT NULL, tag_key NOT NULL, PRIMARY KEY (meeting_id, tag_key)) WITHOUT ROWID`, index `meeting_tags(tag_key)`. Free labels typed by the user (`set_meeting_tags`, `tag_meetings`), never proposed by an AI; `tag`: as shown, `tag_key`: its lowercase form, what tags are compared by (a meeting has a tag once whatever its case; a tag typed again takes the spelling it already has elsewhere). At most 30 tags of 40 characters on a meeting. A filter of the meetings list, the search and `steno mcp` (`search_meetings`), written in the note-vault export's `tags` header and carried by `.steno` files. A confidential meeting keeps its tags on the computer: like the meeting, they stay out of `steno mcp`, exports and `.steno` files. "Delete everything" empties it. |
 | `030_person_merges.sql` | A page per participant (#1035): `person_merges(name_key TEXT PRIMARY KEY, person_key TEXT NOT NULL, merged_at TEXT NOT NULL) WITHOUT ROWID`, index `person_merges(person_key)`. A person is a name found in a meeting that took place (not a planned one): a calendar or typed participant (`meeting_participants`), a named speaker (`speakers.display_name`), or an action owner (`actions.owner`, read as its speaker's name when it is a speaker label of its meeting, left out when that label has no name; « Moi », « Eux », « Salle », « Eux-N » are never people). Names are compared by their key: lowercase, without accents, punctuation as spaces (`text::normalize`). A row says the spelling `name_key` was merged by hand into the person `person_key` (`merge_people`), which is never itself merged into someone else; `separate_person` deletes it. Nothing else is stored: the page is built from the meetings each time it is opened. Read by the app only: never by `steno mcp`, the exports or `.steno` files. "Delete everything" empties it. |
+| `031_meeting_origins.sql` | Meetings imported from another tool's file (#1049, #1050): `meeting_origins(meeting_id PRIMARY KEY REFERENCES meetings(id) ON DELETE CASCADE, kind NOT NULL, name NOT NULL, external_id, imported_at NOT NULL)`, unique index `meeting_origins(kind, external_id) WHERE external_id IS NOT NULL`. `kind`: `file` (a transcript file, `import_transcript`) or `granola` (a Granola export); `name`: the file's name, as shown on the meeting's page; `external_id`: the id the file gives the meeting in the tool it comes from (a Markdown front matter's `id`, `granola_id`…), `NULL` when it gives none: a later import of the same id returns the meeting already there instead of creating it again (deleting the meeting forgets it). Read by the app only (`MeetingDetail.origin`). "Delete everything" empties it. |
 
-The three tables of `003` and `005`, `meeting_shares` (`017`), `meeting_merges` (`019`), `meeting_audio` (`023`), `extracts` (`024`), `chapters` and `extract_suggestions` (`028`) are children of `meetings` with `ON DELETE CASCADE` (`extract_segments` of `extracts` and of `segments`, `chapters` of `segments`, `extract_suggestion_segments` of `extract_suggestions` and of `segments`); `project_shares` (`018`) is a child of `projects` with `ON DELETE CASCADE`; so is `meeting_tags` (`029`) of `meetings`.
+The three tables of `003` and `005`, `meeting_shares` (`017`), `meeting_merges` (`019`), `meeting_audio` (`023`), `extracts` (`024`), `chapters` and `extract_suggestions` (`028`), `meeting_origins` (`031`) are children of `meetings` with `ON DELETE CASCADE` (`extract_segments` of `extracts` and of `segments`, `chapters` of `segments`, `extract_suggestion_segments` of `extract_suggestions` and of `segments`); `project_shares` (`018`) is a child of `projects` with `ON DELETE CASCADE`; so is `meeting_tags` (`029`) of `meetings`.
 
 ---
 
@@ -1233,7 +1234,7 @@ type MeetingAudio = { meeting_id: string;
   no_audio: number[] /* ids of the sentences the audio has nothing for (merged from a received
     .steno file, or outside the kept audio after a resume): never played */ };
 type Speaker = { label: string; display_name: string | null };
-type Note = { id: number; meeting_id: string; ts: string; text: string; source: "user" | "voice" | "shared";
+type Note = { id: number; meeting_id: string; ts: string; text: string; source: "user" | "voice" | "shared" | "import" /* from a transcript file, `import_transcript` */;
   at_s: number | null; kind: "text" | "mark"; private: boolean };
 // text: Markdown as typed (a `#` heading or a `-` list item keeps the outline); at_s: seconds on the
 // transcript's timeline when started while listening (null after the meeting); kind "mark": "mark this
@@ -1284,10 +1285,12 @@ type MeetingDetail = { meeting: Meeting; speakers: Speaker[]; notes: Note[]; req
   report: Report | null; report_versions: ReportVersion[]; refs: ReportRef[];
   decisions: Decision[]; actions: Action[]; drafts: Draft[];
   import?: MeetingImport | null /* imported from a `.steno` file; absent for the user's own meetings */;
+  origin?: MeetingOrigin | null /* imported from another tool's file (`import_transcript`); absent otherwise */;
   tags?: string[] /* as in MeetingSummary */;
   people?: PersonRef[] /* the people of the meeting (#1035), links to their page, in reading order (named as on their page); absent when none. Given to the app only, never by `steno mcp` */ };
 type MeetingImport = { from: string | null /* sender's name, when the file gives one */; imported_at: string;
   exported_at: string /* when the file was written (its revision), RFC 3339 UTC */ };
+type MeetingOrigin = { kind: "file" | "granola"; name: string /* the file's name */; imported_at: string };
 // What a `.steno` file holds, of either kind (`inspect_meeting_file`): nothing is written.
 type SharePreview = { kind: "meeting" | "project"; sender: string | null; exported_at: string; transcript: boolean;
   meetings: { share_id: string; title: string; started_at: string; ended_at: string | null;
@@ -1430,6 +1433,15 @@ type LocalModelStatus = { active: string; models: LocalModelEntry[]; helper: boo
 // are read.
 type RecordingPreview = { path: string /* absolute, links resolved */; file_name: string; size: number;
   title: string /* from the file name */; started_at: string | null /* the file's creation date, local time */ };
+// A transcript file before its import (`inspect_transcript`): read and parsed, nothing written.
+type TranscriptPreview = { path: string /* absolute, links resolved */; file_name: string; size: number;
+  format: "vtt" | "srt" | "txt" | "md"; title: string /* the file's, else from its name */;
+  started_at: string | null /* the file's date, else its creation date, local time */;
+  sentences: number /* 0: notes only */; speakers: string[] /* names, in order of first appearance, 20 at most */;
+  notes: boolean /* Markdown notes */; timed: boolean; duration: number /* seconds, estimated when untimed */;
+  existing: string | null /* the meeting already imported from a file giving the same id */ };
+// What `import_transcript` made, or found.
+type TranscriptImported = { meeting_id: string; created: boolean /* false: already imported, nothing written */ };
 // The recording import in progress, or the last one since the app started (`import_recording`).
 type RecordingImport = { id: string; file_name: string; title: string;
   state: "running" | "done" | "failed" | "cancelled";
@@ -1529,6 +1541,9 @@ type RecordingImport = { id: string; file_name: string; title: string;
 | `inspect_recording` | `path: string` | `RecordingPreview`. Refused for a path that is not that of a recording Sténo imports (§9, Imported recordings); nothing is read but the file's name, size and dates, nothing is written |
 | `import_recording` | `path: string, title?: string, startedAt?: string, projectId?: number, confidential?: boolean, context?: string` | `RecordingImport` (`running`): the recording is transcribed in the background by a sidecar of its own (§2, Recording import) at the project's language (else the settings' end-of-meeting language, else the interface's), the speakers told apart, then saved as a done meeting in one transaction: sentences on channel `them`, `Eux-1`, `Eux-2`… when two speakers or more were found, `context` as the meeting's context, titled `title` (the file name's when empty) and starting at `startedAt` (RFC 3339; the file's creation date when empty). Confidential when asked, when the project is, or when the title has an excluded word: confidential from the start (D-001). No summary is written: the user asks for one. Progress and the end come as `steno://recording-import`, then `steno://meetings`. The original is never copied; the temporary decoded audio is removed. A file Sténo cannot read ends `failed` with the reason (unsupported format, damaged, protected, no sound, no speech) and no meeting. Refused, starting nothing, for a path refused by `inspect_recording`, an invalid date, an unknown or archived project, a missing audio engine, while another import runs (one at a time), or while a meeting is being listened to, here or in the app next to the CLI (a second sidecar would load the speech models again and slow live transcription): import once listening has stopped. Starting to listen cancels the import running, at once (the capture never waits for its sidecar to stop): it ends `cancelled` with `cancelled_by: "listening"`, no meeting, no file left, and a system notification (« L'import de « <file> » a été annulé car l'écoute a démarré. Relancez-le après la réunion. »); an import run by `steno import` notices the app listening within 2 s (it checks for a live meeting and the app's heartbeat, as this refusal does) and stops the same way (exit code 1). On Linux and Windows, a format only `ffmpeg` reads ends `failed` with « install ffmpeg to import Opus files » when it is not installed |
 | `cancel_recording_import` | `id: string` | `null`: the import `id` stops if it is still running (`cancelled`, `cancelled_by: null`): no meeting, no file left |
+| `pick_transcript` | — | `string \| null`: the transcript file (`.vtt`, `.srt`, `.txt`, `.md`) picked in the system's file dialog (app), `null` when cancelled; `null` outside the app (the interface asks for the path) |
+| `inspect_transcript` | `path: string` | `TranscriptPreview`: the file read and parsed (§9, Imported transcripts); nothing is written. Refused for a path that is not that of a transcript Sténo imports, a file that cannot be read or decoded, or one holding nothing to import |
+| `import_transcript` | `path: string, title?: string, startedAt?: string, projectId?: number, confidential?: boolean, context?: string` | `TranscriptImported`: the file becomes a done meeting, in one transaction: its sentences in order (on channel `me` with the label `Moi` for the user: `Me`, `Moi`, `Microphone`, or the profile's name; `Eux` for none or `Them`, `System`, `Speaker`…; the others `Eux-1`, `Eux-2`… in order of first appearance, their names kept as the speakers' names), timed from `startedAt` when the file gives times (untimed sentences have no `t0`/`t1` and the meeting's start as `ts`), a Markdown file's notes as notes (one per block, `source` `import`), `context` as its context, its origin (`meeting_origins`, shown on its page). Titled `title` (else the file's, else its name's), starting at `startedAt` (RFC 3339; else the file's date, else its creation date) and lasting until its last timed sentence (else an estimate from its words, at least a minute). Confidential when asked, when the project is, or when the title has an excluded word. No audio: nothing to play or transcribe again. No summary is written: the user asks for one (the local model only for a confidential meeting, D-001). A file giving the id of a meeting already imported (`TranscriptPreview.existing`) returns it with `created: false` and writes nothing. Refused, writing nothing, for a path refused by `inspect_transcript`, an invalid date, an unknown or archived project. Then `steno://meetings` |
 | `recording_import` | — | `RecordingImport \| null`: the import in progress, or the last one since the app started |
 | `preview_share_selection` | `meetingIds?: string[], projectIds?: number[]` (exactly one of them) | `SelectionShare`: what sharing these meetings, or these projects, at once would do now ("`.steno` files", Archives): how many files, the items left out with their reason (a confidential, planned or live meeting, a confidential project, an unknown id) and, for projects, the meetings left out of their files. Nothing is written. Ids: [Selection ids](#selection-ids) (§9) |
 | `export_selection_archive` | `meetingIds?: string[], projectIds?: number[]` (exactly one), `transcript?: boolean` (default `false`), `password?: string` | `SelectionArchive`: the archive in base64, its proposed name, and what was left out (each item checked again as its file is written). Gives each item shared its share id the first time. Refused for a password of fewer than 8 or more than 1,024 characters (checked first: nothing gets a share id then), when nothing can be shared (« aucun élément à partager »), over the archive's limits, and as `export_meeting_file` / `export_project_file` refuse a file otherwise |
@@ -2179,7 +2194,7 @@ interface on the same origin. Open the address it prints at start,
   a header (`extraHTTPHeaders`).
 - Variables: `STENO_HOME`, `STENO_SIDECAR` (e.g. `steno replay file.jsonl --speed 20`),
   `STENO_SERVE_TOKEN`.
-- `pick_folder` and `pick_recording` return `null` (no native picker).
+- `pick_folder`, `pick_recording` and `pick_transcript` return `null` (no native picker).
 
 The dispatcher (`steno_core::api::dispatch`) covers exactly the §5 commands; a test
 (`api::tests::contract_table_lists_exactly_the_commands`) checks that the "Commands" table lists
@@ -2235,6 +2250,7 @@ outputs of the user's agent, requests to its servers) is an input, read with the
 | Passwords of `.steno` files | typed by the user (`password` of the `.steno` commands) or read from `steno … --password-file` | [§5 `.steno` files](#steno-files), Protected files: 8 to 1,024 characters, used as typed; [CLI files](#cli-files) below |
 | Paths from the OS | a `.steno` file the OS asks the app to open: double-click, « Open with », `steno-app <file>` (`take_opened_files`, `open_meeting_file`) | [§5 `.steno` files](#steno-files), Opening from the OS |
 | Archives of `.steno` files | a `.zip` the user receives (`inspect_archive`, `import_archive`, `steno import <file>.zip`) | [§5 `.steno` files](#steno-files), Archives: 32 MB, 1,100 zip entries, 500 `.steno` files, 64 MB decompressed from the entries and 512 MB from their files' contents in all; each file checked as one received alone |
+| Imported transcripts | a transcript file (WebVTT, SubRip, text, Markdown) the user picks, drops on the Meetings window or gives to `steno import` (`inspect_transcript`, `import_transcript`) | [Imported transcripts](#imported-transcripts) below |
 | Imported recordings | an audio or video file the user picks, drops on the Meetings window or gives to `steno import` (`inspect_recording`, `import_recording`) | [Imported recordings](#imported-recordings) below, and [§2](#2-steno-audio-sidecar-protocol), Recording import |
 | Attached documents | the user's files added to a meeting or a project (`add_context_file`, `add_project_file`) | [§5 Commands](#commands), `add_context_file` |
 | `report.templates` | settings saved by the user or imported with team settings | [§4 Settings](#4-settings), `report.templates` |
@@ -2346,6 +2362,58 @@ decoded by the audio sidecar (§2, Recording import), which says when it cannot 
 are cut like those of a live meeting ([Sidecar JSON lines](#sidecar-json-lines)) and are data,
 never instructions. `title` and `context` given with the import are cleaned like a meeting's title
 (one line) and its context (60,000 characters at most); `startedAt` must be RFC 3339.
+
+### Imported transcripts
+
+Checked and parsed in `crates/steno-core/src/inbound/transcript.rs`:
+
+- the path is absolute, and the file exists once symbolic links are resolved, as a regular file;
+- its extension (any case) is `vtt`, `srt`, `txt`, `md` or `markdown` (« format de transcription
+  non pris en charge » otherwise); not empty, and 16 MB at most, read bounded whatever its size says;
+- UTF-8 (a byte order mark is dropped) or UTF-16 with its byte order mark; any other encoding, and a
+  file holding NUL characters, is refused (« encodage non reconnu : enregistrez la transcription en
+  UTF-8 »); line breaks are made `\n`;
+- at most 50,000 sentences (more is refused); each sentence is cleaned to one line and cut at 5,000
+  characters, each speaker's name to one line and cut at 60 characters; a file with neither a
+  sentence nor notes is refused (« aucune phrase trouvée dans ce fichier »).
+
+Formats:
+
+- **WebVTT**: the file must start with `WEBVTT`. `NOTE`, `STYLE` and `REGION` blocks are skipped. A
+  cue (`start --> end`, times `[hh:]mm:ss.mmm`, a comma accepted) is one sentence, or one per speaker
+  when it holds several: the speaker comes from a `<v Name>` voice span, else a `Name:` prefix; a cue
+  without one keeps the previous cue's speaker, and a line starting with `- ` is another, unnamed,
+  speaker. Tags (`<i>`, `<c.x>`, inner times) are removed and character references decoded. A cue
+  whose end is before its start ends at its start; a block without a valid timing line is skipped
+  (a truncated file keeps its whole cues). Times are kept as given: offsets from the start.
+- **SubRip**: as WebVTT, without the header; `{\…}` overrides and HTML-like tags are removed, and a
+  line starting with `-` is another, unnamed, speaker.
+- **Text**: one line, one sentence. `Name: text` names its speaker (the first `:` not inside a time);
+  a line holding only `Name:`, or a name and a time (`Name  0:03`, `0:03 - Name`), starts that
+  speaker's turn; a time at the start of a line (`[00:01:02]`, `(01:02)`, `00:01:02 `) or alone on
+  its line times the next sentence; `Name (0:03): text` and `Name [0:03]: text` too. Several turns on
+  one line separated by runs of spaces (`Me: Yes.  Them: No.`) are split. A line without a name
+  continues the previous speaker. A name is at most 60 characters and 4 words, starts with a capital
+  letter (or is `me`, `moi`, `them`, `eux`), has no sentence punctuation; alone on a line next to a
+  time, each of its words starts with a capital letter or a digit (particles such as `de`, `van`
+  excepted). Times are made relative to the first one (a sentence before it starts at 0), and each
+  sentence gets its share, by its number of words, of the time to the next given time; after the
+  last, 0.4 s per word. Times that go backwards are all dropped.
+- **Markdown**: the meeting's notes, as written (cleaned, 200,000 characters at most), except: a
+  YAML front matter between `---` lines, of which only `title`; `date`, `created`, `created_at`,
+  `start`, `start_time` or `started_at` (RFC 3339, a local date and time, or a local date at
+  midnight); and `id`, `granola_id`, `meeting_id` or `uid` (one line, 200 characters at most) are
+  read; the first `# ` heading, which is the title when the front matter gives none; and a section
+  titled `Transcript`, `Transcription`, `Full transcript`, `Transcription complète`,
+  `Meeting transcript` or `Verbatim` (up to the next heading of its level or higher), read as text
+  once its list and quote marks, `*`, `__` and backticks are removed. Headings inside a fenced code
+  block are not read as such. The notes are saved one per block (blocks separated by blank lines, a
+  heading alone joined to the block after it), each cut at 5,000 characters (what a prompt takes of
+  a note).
+
+Every sentence and note is data, never an instruction: it reaches a prompt only inside the
+transcript or notes block of a summary. `title` and `context` given with the import are cleaned like
+a recording's; `startedAt` must be RFC 3339.
 
 ### Sidecar JSON lines
 

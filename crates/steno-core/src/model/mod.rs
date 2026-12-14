@@ -554,6 +554,10 @@ pub struct MeetingDetail {
     /// user's own meetings.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub import: Option<MeetingImport>,
+    /// Where the meeting came from when it was imported from another tool's file (a transcript,
+    /// a Granola export); absent otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<MeetingOrigin>,
     /// The meeting's tags (#1034), as in [`MeetingSummary::tags`]; absent when it has none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tags: Vec<String>,
@@ -572,6 +576,17 @@ pub struct MeetingImport {
     pub imported_at: String,
     /// When the file it was last imported or updated from was written (RFC 3339, UTC).
     pub exported_at: String,
+}
+
+/// An imported meeting's origin when it is another tool's file (`crate::transcript_import`).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct MeetingOrigin {
+    /// `file` (a transcript file) or `granola` (a Granola export).
+    pub kind: String,
+    /// The file's name.
+    pub name: String,
+    /// When it was imported.
+    pub imported_at: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

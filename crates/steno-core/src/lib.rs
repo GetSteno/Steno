@@ -41,6 +41,7 @@ pub mod settings;
 pub mod share;
 pub mod sidecar;
 pub(crate) mod text;
+pub mod transcript_import;
 pub mod updates;
 pub mod wake;
 #[cfg(windows)]

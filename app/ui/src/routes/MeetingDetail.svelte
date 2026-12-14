@@ -274,6 +274,13 @@
           {/if}
         </p>
       {/if}
+      {#if detail.origin}
+        <!-- The file's name is plain text, never trusted. -->
+        <p class="imported small muted">
+          <Icon name="note" size={13} />
+          {t('Importée du fichier {name} le {date}', { name: detail.origin.name, date: longDate(detail.origin.imported_at) })}
+        </p>
+      {/if}
       <div class="row meta wrap">
         <span class="mi"><Icon name="calendar" size={13} />{fullDate(m.started_at)}</span>
         <span class="mi tnum"><Icon name="clock" size={13} />{time(m.started_at)}{#if m.ended_at}{' – '}{time(m.ended_at)}{/if}{#if m.status !== 'planned'}<span class="sep">·</span>{duration(m.started_at, m.ended_at)}{/if}</span>

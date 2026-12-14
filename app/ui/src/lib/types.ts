@@ -140,7 +140,7 @@ export type Note = {
   /** When it was started (RFC 3339). */
   ts: string;
   text: string;
-  source: 'user' | 'voice' | 'shared';
+  source: 'user' | 'voice' | 'shared' | 'import';
   /** Seconds on the transcript's timeline when started while listening; null after the meeting. */
   at_s: number | null;
   /** `mark`: "mark this moment" (`text`: an optional label). */
@@ -247,10 +247,21 @@ export type MeetingDetail = {
   drafts: Draft[];
   /** Origin of a meeting imported from a `.steno` file; absent for the user's own meetings. */
   import?: MeetingImport | null;
+  /** Imported from another tool's file (`import_transcript`); absent otherwise. */
+  origin?: MeetingOrigin | null;
   /** The meeting's tags (#1034), in reading order; absent when none. */
   tags?: string[];
   /** The people of the meeting (#1035), links to their page, in reading order; absent when none. */
   people?: PersonRef[];
+};
+
+/** Where a meeting imported from another tool's file comes from. */
+export type MeetingOrigin = {
+  /** `file`: a transcript file; `granola`: a Granola export. */
+  kind: 'file' | 'granola';
+  /** The file's name. */
+  name: string;
+  imported_at: string;
 };
 
 export type MeetingImport = {
@@ -994,6 +1005,38 @@ export type RecordingPreview = {
   title: string;
   /** The file's creation date, local time; `null` when the system does not tell. */
   started_at: string | null;
+};
+
+/** A transcript file before its import (`inspect_transcript`): read and parsed, nothing written. */
+export type TranscriptPreview = {
+  /** Absolute, links resolved. */
+  path: string;
+  file_name: string;
+  size: number;
+  format: 'vtt' | 'srt' | 'txt' | 'md';
+  /** The file's title, else from its name. */
+  title: string;
+  /** The file's date, else its creation date, local time; `null` when unknown. */
+  started_at: string | null;
+  /** Sentences of its transcript (0: notes only). */
+  sentences: number;
+  /** Speakers' names, in order of first appearance (20 at most). */
+  speakers: string[];
+  /** It has notes (Markdown). */
+  notes: boolean;
+  /** Its sentences are timed. */
+  timed: boolean;
+  /** Length of the meeting in seconds, estimated when untimed. */
+  duration: number;
+  /** The meeting already imported from a file giving the same id. */
+  existing: string | null;
+};
+
+/** What `import_transcript` made, or found. */
+export type TranscriptImported = {
+  meeting_id: string;
+  /** `false`: already imported, nothing written. */
+  created: boolean;
 };
 
 /** The recording import in progress, or the last one since the app started. */

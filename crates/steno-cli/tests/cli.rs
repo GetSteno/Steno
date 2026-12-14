@@ -1931,6 +1931,62 @@ fn ctrl_c_on_init_stops_the_agent_test_and_the_questions() {
     let _ = std::fs::remove_dir_all(&h);
 }
 
+/// `steno import <transcript>`: each format of the made-up meeting becomes a done meeting, without
+/// any audio engine, with its speakers named and its origin kept; a Markdown file
+/// giving an id is imported once; a file that holds nothing is refused and creates nothing.
+#[test]
+fn a_transcript_is_imported_as_a_meeting() {
+    let h = tempfile::Builder::new().prefix("steno-cli-transcript-").tempdir().unwrap();
+    let import = |file: &Path, args: &[&str]| {
+        steno(h.path()).env("TZ", "Europe/Paris").args(["import", file.to_str().unwrap()]).args(args).output().unwrap()
+    };
+    let fixtures = root().join("fixtures/transcripts");
+    let out = import(&fixtures.join("atelier-hublot.vtt"), &["--date", "2026-10-05T14:00:00+02:00", "--title", "Atelier Hublot"]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let printed = String::from_utf8_lossy(&out.stdout).to_string();
+    assert!(printed.starts_with("Réunion importée : 2026-10-05-1400-atelier-hublot"), "{printed}");
+    for name in ["atelier-hublot.srt", "atelier-hublot.txt"] {
+        let out = import(&fixtures.join(name), &["--confidential"]);
+        assert!(out.status.success(), "{name}: {}", String::from_utf8_lossy(&out.stderr));
+    }
+    let db = rusqlite::Connection::open(h.path().join("steno.db")).unwrap();
+    let names: Vec<String> = db
+        .prepare("SELECT display_name FROM speakers WHERE meeting_id='2026-10-05-1400-atelier-hublot' ORDER BY label")
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(names, ["Inès Moreau", "Sacha Lefèvre", "Lou Martin"]);
+    let (count, confidential): (i64, i64) =
+        db.query_row("SELECT COUNT(*), SUM(confidential) FROM meetings", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+    assert_eq!((count, confidential), (3, 2));
+    let origin: String =
+        db.query_row("SELECT name FROM meeting_origins WHERE meeting_id='2026-10-05-1400-atelier-hublot'", [], |r| r.get(0)).unwrap();
+    assert_eq!(origin, "atelier-hublot.vtt");
+
+    let notes = h.path().join("point.md");
+    std::fs::write(
+        &notes,
+        "---\nid: made-up-7\ntitle: Point Orion\ndate: 2026-10-06T09:30:00+02:00\n---\n## Décisions\n- On garde le verrou.\n",
+    )
+    .unwrap();
+    let out = import(&notes, &[]);
+    assert!(String::from_utf8_lossy(&out.stdout).starts_with("Réunion importée : 2026-10-06-0930-point-orion"), "{out:?}");
+    let out = import(&notes, &[]);
+    assert!(out.status.success());
+    assert!(String::from_utf8_lossy(&out.stdout).starts_with("Réunion déjà présente : 2026-10-06-0930-point-orion"), "{out:?}");
+
+    let empty = h.path().join("vide.srt");
+    std::fs::write(&empty, "1\nrien\n").unwrap();
+    let out = import(&empty, &[]);
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("aucune phrase"), "{}", String::from_utf8_lossy(&out.stderr));
+    let count: i64 = db.query_row("SELECT COUNT(*) FROM meetings", [], |r| r.get(0)).unwrap();
+    assert_eq!(count, 4);
+    assert!(!import(&notes, &["--update"]).status.success());
+}
+
 /// `steno import <recording>`: the recording is transcribed by the audio sidecar (here `steno
 /// replay`, which answers `transcribe_file` with the sample meeting's sentences, a speaker per
 /// channel) into a new meeting, confidential when asked; nothing is left in the cache. A file the

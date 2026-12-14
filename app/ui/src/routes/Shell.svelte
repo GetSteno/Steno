@@ -27,6 +27,8 @@
   import { initOpenedFiles, openStenoPath } from '../lib/stenoFiles.svelte';
   import { initRecordingDrop, initRecordingImport, recordings } from '../lib/recordingImport.svelte';
   import RecordingImportDialog from '../lib/components/RecordingImportDialog.svelte';
+  import TranscriptImportDialog from '../lib/components/TranscriptImportDialog.svelte';
+  import { isTranscriptPath, openTranscriptPath } from '../lib/transcriptImport.svelte';
   import Meetings from './Meetings.svelte';
   import Live from './Live.svelte';
   import Search from './Search.svelte';
@@ -140,10 +142,13 @@
   });
   onMount(() => initStopPrompt());
   onMount(() => {
-    // Recordings dropped on the window are imported; a dropped `.steno` file opens as from the OS.
+    // Recordings and transcripts dropped on the window are imported (the first transcript when several
+    // are dropped); a dropped `.steno` file opens as from the OS.
     const unImport = initRecordingImport();
     const unDrop = initRecordingDrop((paths) => {
       for (const p of paths.filter((x) => /\.(steno|zip)$/i.test(x))) void openStenoPath(p);
+      const transcript = paths.find(isTranscriptPath);
+      if (transcript) void openTranscriptPath(transcript);
     });
     return () => {
       unImport();
@@ -385,8 +390,9 @@
 <ShareDialog />
 <ImportDialog />
 <RecordingImportDialog />
+<TranscriptImportDialog />
 {#if recordings.dragging}
-  <div class="dropzone" aria-hidden="true"><p>{t('Déposez un enregistrement audio ou vidéo pour l’importer')}</p></div>
+  <div class="dropzone" aria-hidden="true"><p>{t('Déposez un enregistrement audio ou vidéo, ou une transcription, pour l’importer')}</p></div>
 {/if}
 <ProjectImportDialog />
 <ArchiveImportDialog />

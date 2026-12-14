@@ -44,6 +44,7 @@ impl Db {
                 "drafts",
                 "jobs",
                 "meeting_shares",
+                "meeting_origins",
                 "meeting_merges",
                 "meeting_audio",
                 "meeting_tags",

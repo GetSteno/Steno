@@ -11,7 +11,7 @@ import type {
   ImportOutcome, MeetingImport, Report, ReportRef, SharePreview, BulkOutcome,
   LeftOutMeeting, ProjectFileExport, ProjectFilePreview, ProjectImportOutcome, MergeCandidate, MergeOutcome,
   ArchiveFileOutcome, ArchiveFilePreview, ArchiveImportOutcome, ArchivePreview, SelectionArchive, SelectionShare, Extract,
-  RecordingImport, RecordingPreview, Chapter, ExtractSuggestion, Person, PersonRef, PersonSummary,
+  RecordingImport, RecordingPreview, TranscriptPreview, TranscriptImported, MeetingOrigin, Chapter, ExtractSuggestion, Person, PersonRef, PersonSummary,
 } from './types';
 import type { PersonRole } from './people';
 import {
@@ -516,6 +516,23 @@ export function createMockBackend(): Backend {
     [5.0, 9.4, 'Eux-2', 'La recette glisse d’une semaine, le banc de test arrive lundi.'],
     [10.1, 13.8, 'Eux-1', 'Alors on décale la démonstration au vendredi suivant.'],
     [14.5, 18.0, 'Eux-2', 'Je préviens l’équipe Hublot cet après-midi.'],
+  ];
+  const TRANSCRIPT_EXTENSIONS = ['vtt', 'srt', 'txt', 'md', 'markdown'];
+  /** A transcript path checked as the core does (`inbound::transcript`): absolute, a known extension. */
+  const checkedTranscript = (path: unknown): { path: string; name: string; format: TranscriptPreview['format'] } => {
+    const p = String(path ?? '').trim();
+    if (!p.startsWith('/')) throw 'Chemin de la transcription invalide.';
+    const name = p.split('/').pop() ?? '';
+    const ext = name.includes('.') ? name.split('.').pop()!.toLowerCase() : '';
+    if (!TRANSCRIPT_EXTENSIONS.includes(ext)) throw 'Format de transcription non pris en charge (vtt, srt, txt ou md).';
+    return { path: p, name, format: ext === 'markdown' ? 'md' : (ext as TranscriptPreview['format']) };
+  };
+  /** The made-up transcript every file gives in the fake backend (a Markdown file adds notes). */
+  const TRANSCRIPT_SENTENCES: [number, number, string, string][] = [
+    [2.0, 6.5, 'Inès Moreau', 'Bonjour à tous, on fait le point sur le lot deux du projet Hublot.'],
+    [7.0, 12.0, 'Sacha Lefèvre', 'La maquette est prête, il manque encore la recette.'],
+    [12.5, 16.0, 'Inès Moreau', 'Alors on décale la mise en ligne au vingt novembre.'],
+    [16.5, 21.0, 'Lou Martin', 'Je relance le fournisseur des icônes avant vendredi.'],
   ];
   let downloadTimer: ReturnType<typeof setInterval> | null = null;
   const localStatus = (): LocalModelStatus => ({
@@ -1083,6 +1100,8 @@ export function createMockBackend(): Backend {
   const projectShareIds = new Map<number, string>(); // project id → share id
   const importedAt = new Map<string, string>(); // imported meeting id → exported_at of its file
   const imports = new Map<string, MeetingImport>();
+  /** Meetings imported from a transcript file (`import_transcript`). */
+  const origins = new Map<string, MeetingOrigin>();
   /** Files merged into a meeting: share id → that meeting, the newest file's date and sender. */
   const merges = new Map<string, { meeting_id: string; exported_at: string; from: string | null }>();
   /** What a file holds of a meeting that can be shared (as the core writes it). */
@@ -1482,6 +1501,7 @@ export function createMockBackend(): Backend {
         report_versions: s.reports.map((r) => ({ version: r.version, generated_at: r.generated_at, correlated: r.correlated, edited: r.edited })),
         refs: s.refs, decisions: s.decisions, actions: s.actions.map(actionWithMeeting), drafts: s.drafts,
         ...(imports.has(s.meeting.id) ? { import: imports.get(s.meeting.id) } : {}),
+        ...(origins.has(s.meeting.id) ? { origin: origins.get(s.meeting.id) } : {}),
         ...(s.tags?.length ? { tags: sortTags(s.tags) } : {}),
         ...(() => {
           const people = meetingPeople(s.meeting.id);
@@ -2035,6 +2055,52 @@ export function createMockBackend(): Backend {
       return null;
     },
     recording_import: () => (recording ? clone(recording) : null),
+    pick_transcript: () => '/home/demo/Transcriptions/atelier-hublot.vtt',
+    inspect_transcript: (a) => {
+      const { path, name, format } = checkedTranscript(a.path);
+      const existing = [...origins].find(([, o]) => o.name === name && format === 'md')?.[0] ?? null;
+      return {
+        path, file_name: name, size: 1_240, format, title: recordingTitle(name).replace('Enregistrement importé', 'Transcription importée'),
+        started_at: iso(new Date(Date.now() - 2 * 86_400_000)), sentences: TRANSCRIPT_SENTENCES.length,
+        speakers: ['Inès Moreau', 'Sacha Lefèvre', 'Lou Martin'], notes: format === 'md', timed: format !== 'md' && format !== 'txt', duration: 21, existing,
+      } satisfies TranscriptPreview;
+    },
+    import_transcript: (a) => {
+      const { name, format } = checkedTranscript(a.path);
+      // A Markdown file giving an id is imported once (the fake backend: its name stands for the id).
+      const existing = [...origins].find(([, o]) => o.name === name && format === 'md')?.[0];
+      if (existing) return { meeting_id: existing, created: false } satisfies TranscriptImported;
+      const project = a.projectId ? findProject(Number(a.projectId)) : null;
+      if (a.projectId && !project) throw 'Projet introuvable.';
+      if (project?.archived) throw 'Ce projet est archivé.';
+      const title = String(a.title ?? '').trim() || recordingTitle(name);
+      const startedAt = String(a.startedAt ?? '').trim() || iso(new Date(Date.now() - 2 * 86_400_000));
+      const confidential = !!a.confidential || !!project?.confidential;
+      const id = `${startedAt.slice(0, 10)}-txt-${Date.now()}`;
+      const timed = format !== 'md' && format !== 'txt';
+      const at = (t: number) => iso(new Date(new Date(startedAt).getTime() + (timed ? t * 1000 : 0)));
+      const names = [...new Set(TRANSCRIPT_SENTENCES.map((s) => s[2]))];
+      const label = (n: string) => `Eux-${names.indexOf(n) + 1}`;
+      meetings.unshift({
+        meeting: {
+          id, title, title_source: 'user', started_at: startedAt, ended_at: iso(new Date(new Date(startedAt).getTime() + 60_000)),
+          status: 'done', confidential, agent_provider: null, correlation: 'auto', call_app: null, project_id: project?.id ?? null,
+        },
+        speakers: names.map((n) => ({ label: label(n), display_name: n })),
+        notes: format === 'md' ? [{ id: nextIds.note(), meeting_id: id, ts: iso(new Date()), text: '## Actions\n- Lou relance le fournisseur des icônes.', source: 'import', at_s: null, kind: 'text', private: false }] : [],
+        requests: [], refs: [], drafts: [],
+        segments: TRANSCRIPT_SENTENCES.map(([t0, t1, speaker, text], i) => ({
+          id: nextIds.seg(), meeting_id: id, seq: i + 1, ts: at(t0), t0: timed ? t0 : null, t1: timed ? t1 : null, channel: 'them' as const,
+          speaker: label(speaker), text, private: false, is_echo: false, request_id: null, original_text: null,
+        })),
+        reports: [], decisions: [], actions: [],
+      });
+      origins.set(id, { kind: 'file', name, imported_at: iso(new Date()) });
+      const context = String(a.context ?? '').trim();
+      if (context) ctxOf(id).text = context;
+      emit('steno://meetings', null);
+      return { meeting_id: id, created: true } satisfies TranscriptImported;
+    },
     open_meeting_file: () => {
       throw 'Ouvrir un fichier par son chemin : seulement dans l’app.';
     },

@@ -84,6 +84,13 @@ propose un message à coller dans le chat de l'appel. Détails dans
   modifié, et aucun compte rendu n'est rédigé sans votre demande. Sous Linux, Opus et quelques
   autres codecs demandent `ffmpeg` (`sudo apt install ffmpeg` ; le paquet ne l'installe pas). Sous
   macOS, le FLAC dans Ogg et le WebM/Matroska ne sont pas pris en charge.
+- **Import d'une transcription** faite par un autre outil : WebVTT (`.vtt`), SubRip (`.srt`), texte
+  (`.txt`, une ligne `Nom : phrase` par réplique, horaires facultatifs) ou Markdown (`.md`, gardé comme
+  notes de la réunion ; une section « Transcript » ou « Transcription » y est lue comme la
+  transcription). « Importer une transcription… » dans la fenêtre Réunions, ou le fichier déposé
+  dessus, ou `steno import <fichier>`. Les intervenants gardent leur nom, `Me` (ou `Moi`) c'est vous ;
+  la réunion n'a pas d'audio. Un fichier Markdown dont l'en-tête donne un `id` n'est importé qu'une
+  fois. Aucun compte rendu n'est rédigé sans votre demande.
 - **Réécouter une réunion** (facultatif, désactivé par défaut) : activez « Conserver l'audio de
   la réunion » avant ou pendant l'écoute (ou pour toutes les nouvelles réunions dans Réglages →
   Confidentialité), puis cliquez une phrase de la transcription pour l'entendre : lecture/pause,
@@ -602,7 +609,7 @@ autres variables d'environnement lues par Sténo :
 | Fenêtre | Réunions (compte rendu, transcription, demandes, notes, contexte), Projets, En direct, Recherche, Décisions & actions, Réglages · zoom ⌘+ / ⌘− / ⌘0 (Linux : Ctrl) |
 | Voix | « *OK Sténo, cherche / vérifie / note / résume / annule…* », « *OK Sténo, arrête l'écoute* » (français ou anglais ; mot d'appel et verbes réglables) |
 | Raccourcis | ⌃⌥S démarrer/arrêter · ⌃⌥Espace aparté (maintenir) · ⌃⌥N note rapide · ⌃⌥M marquer ce moment dans les notes (Linux : Ctrl+Alt+…, ou `steno-app --toggle / --aside / --note / --mark` liés dans les réglages du bureau). Un raccourci impossible à enregistrer (pris par une autre app, mal écrit) est signalé une fois par une notification et n’est plus affiché dans le menu |
-| CLI | `steno ask "qu'a-t-on décidé sur l'export ?"` · `steno export <id> [--format txt|srt|vtt]` · `steno export <id> --format steno [--transcript] [--password-file <fichier>] [--out <dossier>]` · `steno export-project <id> [--transcript] [--password-file <fichier>] [--out <dossier>]` · `steno import <fichier>.steno [--project <id>] [--confidential] [--update] [--password-file <fichier>]` · `steno import <fichier>.steno --merge-into <id de réunion>` · `steno export-selection --meetings <id>… | --projects <id>… --out <dossier> [--transcript] [--password-file <fichier>]` · `steno import <fichier>.zip [--project <id>] [--confidential] [--update] [--password-file <fichier>]` · `steno import <enregistrement> [--title <titre>] [--date <date>] [--project <id ou nom>] [--confidential] [--context <texte>]` · `steno meetings delete <id>… [--yes]` · `steno doctor` · `steno mcp` · `steno skill install` · toutes les commandes : [`docs/cli.md`](docs/cli.md) (en anglais) |
+| CLI | `steno ask "qu'a-t-on décidé sur l'export ?"` · `steno export <id> [--format txt|srt|vtt]` · `steno export <id> --format steno [--transcript] [--password-file <fichier>] [--out <dossier>]` · `steno export-project <id> [--transcript] [--password-file <fichier>] [--out <dossier>]` · `steno import <fichier>.steno [--project <id>] [--confidential] [--update] [--password-file <fichier>]` · `steno import <fichier>.steno --merge-into <id de réunion>` · `steno export-selection --meetings <id>… | --projects <id>… --out <dossier> [--transcript] [--password-file <fichier>]` · `steno import <fichier>.zip [--project <id>] [--confidential] [--update] [--password-file <fichier>]` · `steno import <enregistrement ou transcription> [--title <titre>] [--date <date>] [--project <id ou nom>] [--confidential] [--context <texte>]` · `steno meetings delete <id>… [--yes]` · `steno doctor` · `steno mcp` · `steno skill install` · toutes les commandes : [`docs/cli.md`](docs/cli.md) (en anglais) |
 
 `steno ask` ne sort avec 0 que s'il a affiché une réponse : 1 quand il n'y en a pas (échec de
 l'agent, demande annulée, délai dépassé), 3 quand la demande est refusée par principe (réunion ou

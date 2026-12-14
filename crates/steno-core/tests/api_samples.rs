@@ -39,6 +39,7 @@ use steno_core::share::{
     EncodedProjectFile, ExistingMeeting, ExistingProject, ImportOutcome, ImportStatus, LeftOutMeeting, LeftOutReason, MergeCandidate,
     MergeOutcome, OpenedFile, ProjectFilePreview, ProjectImportOutcome, SharePreview, SharedMeetingPreview, SharedProjectPreview,
 };
+use steno_core::transcript_import::{TranscriptImported, TranscriptPreview};
 use steno_core::updates::UpdateStatus;
 use steno_core::wake::check::WakeCheck;
 use steno_core::wake::variants::{Rejected, VariantCheck};
@@ -241,6 +242,7 @@ fn detail(full: bool) -> MeetingDetail {
             list(1)
         ],
         import: full.then(|| MeetingImport { from: some("Sacha"), imported_at: AT.into(), exported_at: AT.into() }),
+        origin: full.then(|| MeetingOrigin { kind: "file".into(), name: "atelier-hublot.vtt".into(), imported_at: AT.into() }),
         tags: vec!["à relire".into(); list(1)],
         people: vec![PersonRef { key: "lea martin".into(), name: "Léa Martin".into() }; list(1)],
     }
@@ -758,6 +760,40 @@ fn system_samples() -> Value {
             RecordingPreview { path: "/home/demo/memo.ogg".into(), file_name: "memo.ogg".into(), size: 1_200, title: "memo".into(), started_at: None },
         ),
         "RecordingImport": pair(recording_import(true), recording_import(false)),
+        "TranscriptPreview": pair(
+            TranscriptPreview {
+                path: "/home/demo/atelier-hublot.md".into(),
+                file_name: "atelier-hublot.md".into(),
+                size: 1_240,
+                format: "md".into(),
+                title: "Atelier Hublot".into(),
+                started_at: some(AT),
+                sentences: 3,
+                speakers: vec!["Inès Moreau".into(), "Sacha Lefèvre".into()],
+                notes: true,
+                timed: true,
+                duration: 24.0,
+                existing: some("2026-10-05-1400-atelier-hublot"),
+            },
+            TranscriptPreview {
+                path: "/home/demo/point.txt".into(),
+                file_name: "point.txt".into(),
+                size: 80,
+                format: "txt".into(),
+                title: "point".into(),
+                started_at: None,
+                sentences: 0,
+                speakers: vec![],
+                notes: false,
+                timed: false,
+                duration: 60.0,
+                existing: None,
+            },
+        ),
+        "TranscriptImported": pair(
+            TranscriptImported { meeting_id: "2026-10-05-1400-atelier-hublot".into(), created: true },
+            TranscriptImported { meeting_id: "2026-10-05-1400-atelier-hublot".into(), created: false },
+        ),
     })
 }
 
@@ -814,6 +850,7 @@ fn nested_samples() -> Value {
         "ReportRef": pair(detail.refs[0].clone(), bare_ref),
         "Draft": pair(detail.drafts[0].clone(), bare_draft),
         "MeetingImport": pair(detail.import.clone().unwrap(), bare_import),
+        "MeetingOrigin": detail.origin.clone().map(|o| vec![o]).unwrap_or_default(),
         "ActionCheck": checks,
         "LiveCall": pair(
             CallState { active: true, app: some("teams"), app_name: some("Teams"), title: some("Point Nova") },

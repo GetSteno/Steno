@@ -240,8 +240,9 @@ enum Cmd {
     /// (`steno export-selection`) imports each of its files the same way (its meetings into
     /// --project, each project into a new one or the one already imported from it), never merged.
     Import {
-        /// The `.steno` file, a `.zip` of `.steno` files, or an audio or video recording (WAV, MP3,
-        /// M4A, MP4, MOV, OGG, Opus, FLAC…), transcribed into a new meeting.
+        /// The `.steno` file, a `.zip` of `.steno` files, an audio or video recording (WAV, MP3,
+        /// M4A, MP4, MOV, OGG, Opus, FLAC…), transcribed into a new meeting, or a transcript made by
+        /// another tool (WebVTT `.vtt`, SubRip `.srt`, text `.txt`, Markdown `.md` for notes).
         file: PathBuf,
         /// Project the meeting, or the meetings of a project file, join (its id or its name).
         #[arg(long, conflicts_with = "merge_into")]
@@ -262,13 +263,14 @@ enum Cmd {
         /// For a file protected by a password: the password, on the first line of this file.
         #[arg(long, value_name = "FILE")]
         password_file: Option<PathBuf>,
-        /// A recording: title of the meeting (default: the file name).
+        /// A recording or a transcript: title of the meeting (default: the file's, or its name).
         #[arg(long)]
         title: Option<String>,
-        /// A recording: start of the meeting, RFC 3339 (default: the file's creation date).
+        /// A recording or a transcript: start of the meeting, RFC 3339 (default: the date the file
+        /// gives, else its creation date).
         #[arg(long, value_name = "DATE")]
         date: Option<String>,
-        /// A recording: context of the meeting (what it is about, who takes part…).
+        /// A recording or a transcript: context of the meeting (what it is about, who takes part…).
         #[arg(long)]
         context: Option<String>,
     },
@@ -887,8 +889,34 @@ async fn run() -> Result<ExitCode> {
             };
             code = import_recording(request, project).await?;
         }
+        Cmd::Import { file, project, confidential, update, merge_into, password_file, title, date, context }
+            if steno_core::transcript_import::is_transcript_path(&file) =>
+        {
+            if update || merge_into.is_some() || password_file.is_some() {
+                bail!("--update, --merge-into et --password-file ne s'appliquent qu'aux fichiers Sténo");
+            }
+            let core = open_core(None)?;
+            let lang = core.settings().lang();
+            let request = steno_core::transcript_import::TranscriptImportRequest {
+                path: std::path::absolute(&file).with_context(|| format!("impossible de lire {}", file.display()))?.display().to_string(),
+                title,
+                started_at: date,
+                project_id: project_id(&core, project.as_deref())?,
+                confidential,
+                context,
+            };
+            let done = core
+                .import_transcript(&request)
+                .map_err(|e| anyhow::anyhow!(steno_core::i18n_messages::localize(lang, &format!("{e:#}"))))?;
+            let tr = |fr: &str, en: &str| steno_core::i18n::tr(lang, fr, en);
+            if done.created {
+                outln!("{} {}", tr("Réunion importée :", "Meeting imported:"), done.meeting_id)?;
+            } else {
+                outln!("{} {}", tr("Réunion déjà présente :", "Meeting already there:"), done.meeting_id)?;
+            }
+        }
         Cmd::Import { title, date, context, .. } if title.is_some() || date.is_some() || context.is_some() => {
-            bail!("--title, --date et --context ne s'appliquent qu'aux enregistrements audio ou vidéo");
+            bail!("--title, --date et --context ne s'appliquent qu'aux enregistrements et aux transcriptions");
         }
         Cmd::Import { file, project, confidential, update, merge_into, password_file, .. }
             if steno_core::share::archive::has_archive_extension(&file) =>
