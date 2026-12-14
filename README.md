@@ -55,6 +55,12 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
 - **End-of-meeting re-transcription** with a more accurate model and a fixed language (the
   interface language by default): no more French/English mix from the live pass.
 - **Speakers**: identified at the end of the meeting ("Speaker 1, 2…"), and renamable.
+- **Speaking time** (Transcript tab): each speaker's share and the total, worked out on your
+  computer from the sentences' times. Until the speakers are told apart at the end of the meeting:
+  you against the others. Asides, echoes and silences do not count; when two people talk at once,
+  that moment is split between them. It follows a renamed speaker, a deleted sentence and the
+  re-transcription; no AI call, nothing sent anywhere, shown for confidential meetings too, and not
+  in the summary, the exports or `steno mcp`.
 - **Correct a sentence by hand** once the meeting is over (Transcript tab, pencil): search, exports,
   `.steno` files and a new summary read the correction; the transcribed text can be restored, the
   end-of-meeting re-transcription never undoes it, and the word you fixed can be added to the

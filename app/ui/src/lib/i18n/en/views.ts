@@ -340,6 +340,10 @@ const en: Record<string, string> = {
   'Les phrases privées sont masquées.': 'Private sentences are hidden.',
   '{n} écho masqué (votre micro a capté le son de l’appel).': '{n} echo hidden (your microphone picked up the call audio).',
   '{n} échos masqués (votre micro a capté le son de l’appel).': '{n} echoes hidden (your microphone picked up the call audio).',
+  // Speaking time (issue #1031)
+  'Temps de parole': 'Speaking time',
+  '« Eux » regroupe les autres participants jusqu’à ce que les intervenants soient distingués, à la fin de la réunion.': '“Them” groups the other participants until the speakers are told apart, at the end of the meeting.',
+  'Calculé sur l’ordinateur à partir des heures des phrases, sans les apartés ; les silences ne comptent pas.': 'Worked out on this computer from the sentences’ times, without the asides; silences do not count.',
 
   // Onglet Compte rendu
   'Réunion confidentielle : aucun appel à l’IA.': 'Confidential meeting: no AI calls.',
