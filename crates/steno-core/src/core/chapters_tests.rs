@@ -327,7 +327,10 @@ async fn chapters_travel_in_a_steno_file() {
     let mut agent = FakeAgent::install(&sender);
     atlas(&sender, false);
     summarize(&sender, &mut agent, &the_usual()).await;
+    // Tags (#1034) travel in the same file, next to the chapters.
+    sender.set_meeting_tags(ID, &["Atlas".into(), "à relire".into()]).unwrap();
     let file = crate::share::read(&sender.export_meeting_file(ID, true, None).unwrap()).unwrap();
+    assert_eq!(file.meetings[0].tags, ["à relire", "Atlas"]);
     let shared: Vec<(usize, &str)> = file.meetings[0].chapters.iter().map(|c| (c.segment, c.title.as_str())).collect();
     // Positions in the file's transcript, which has no aside.
     assert_eq!(shared, [(0, "Devis"), (2, "Mise en production")]);
@@ -352,7 +355,9 @@ async fn chapters_travel_in_a_steno_file() {
         ]
     );
     assert!(recipient.list_extract_suggestions(&id).unwrap().is_empty(), "suggestions stay with the sender");
-    // Without the transcript, no chapter.
+    assert_eq!(recipient.db().meeting_tags(&id).unwrap(), ["à relire", "Atlas"]);
+    // Without the transcript, no chapter; the tags still go.
     let summary_only = crate::share::read(&sender.export_meeting_file(ID, false, None).unwrap()).unwrap();
     assert!(summary_only.meetings[0].chapters.is_empty());
+    assert_eq!(summary_only.meetings[0].tags, ["à relire", "Atlas"]);
 }
