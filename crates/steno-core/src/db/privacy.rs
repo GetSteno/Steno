@@ -216,8 +216,8 @@ fn cancel_project_jobs(t: &Transaction<'_>, project_id: i64) -> rusqlite::Result
 }
 
 /// Makes a meeting confidential: its requests and AI jobs are cancelled, a summary being written
-/// is dropped (the meeting does not stay "in progress"), its extracts are deleted, and its project
-/// forgets what it derived.
+/// is dropped (the meeting does not stay "in progress"), its extracts, suggested extracts and
+/// chapters are deleted, and its project forgets what it derived.
 fn make_confidential(t: &Transaction<'_>, meeting_id: &str, w: &mut Withdrawn) -> rusqlite::Result<()> {
     let Some((project, already)) = membership(t, meeting_id)? else { return Ok(()) };
     t.execute(
@@ -229,6 +229,12 @@ fn make_confidential(t: &Transaction<'_>, meeting_id: &str, w: &mut Withdrawn) -
     t.execute("DELETE FROM meeting_audio WHERE meeting_id=?1", [meeting_id])?;
     // Its extracts go with it (issue #947): a confidential meeting has none to pass on.
     t.execute("DELETE FROM extracts WHERE meeting_id=?1", [meeting_id])?;
+    // So do its suggested extracts and, when it was not confidential yet, its chapters (issue
+    // #1030): a confidential meeting only has those of a summary the local AI writes (D-001).
+    t.execute("DELETE FROM extract_suggestions WHERE meeting_id=?1", [meeting_id])?;
+    if !already {
+        t.execute("DELETE FROM chapters WHERE meeting_id=?1", [meeting_id])?;
+    }
     t.execute(
         &format!(
             "UPDATE jobs SET status='cancelled' WHERE meeting_id=?1 AND type IN ({}) AND status IN ('pending','running')",

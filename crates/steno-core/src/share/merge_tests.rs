@@ -207,6 +207,8 @@ fn actions_decisions_and_links_are_added_without_duplicates_and_stay() {
         ],
         continued: &[],
         replaced: &[],
+        chapters: &[],
+        suggestions: &[],
     })
     .unwrap();
     assert_eq!(texts(db.decisions(TARGET).unwrap(), |d| d.text), ["Nouvelle décision", "Sortie le 15 décembre"]);

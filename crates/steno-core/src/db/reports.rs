@@ -59,6 +59,10 @@ pub(crate) struct NewSummary<'a> {
     pub actions: &'a [NewAction],
     pub continued: &'a [ContinuedAction],
     pub replaced: &'a [ReplacedDecision],
+    /// The transcript's chapters and the extracts it suggests (issue #1030): they replace the
+    /// meeting's.
+    pub chapters: &'a [super::NewChapter],
+    pub suggestions: &'a [super::NewSuggestion],
 }
 
 /// A version of a summary as the tables hold it: `report_versions`, and `reports` for the current one.
@@ -322,6 +326,7 @@ impl Db {
             }
             replace_decisions_actions(t, s.meeting_id, s.decisions, s.actions)?;
             set_replaced_decisions(t, s.meeting_id, s.replaced)?;
+            super::chapters::replace_outline(t, s.meeting_id, s.chapters, s.suggestions)?;
             Ok(version)
         })
     }

@@ -17,6 +17,10 @@ export type MeetingStore = {
   decisions: Decision[];
   actions: Action[];
   drafts: Draft[];
+  /** Chapters of the transcript written by its summary (issue #1030): the sentence each starts at. */
+  chapters?: { id: number; segment_id: number; title: string }[];
+  /** Extracts the summary suggests, not kept nor dismissed yet (issue #1030). */
+  suggestions?: { id: number; title: string; segment_ids: number[] }[];
 };
 
 // ---------- Dates ----------
@@ -47,6 +51,8 @@ let refId = 1;
 let decisionId = 1;
 let actionId = 1;
 let draftId = 1;
+let chapterId = 1;
+let suggestionId = 1;
 export const nextIds = {
   seg: () => segId++,
   note: () => noteId++,
@@ -54,6 +60,8 @@ export const nextIds = {
   decision: () => decisionId++,
   action: () => actionId++,
   draft: () => draftId++,
+  chapter: () => chapterId++,
+  suggestion: () => suggestionId++,
 };
 
 type Line = [t0: number, speaker: string, text: string, opts?: { priv?: boolean; echo?: boolean; req?: string }];
@@ -213,6 +221,17 @@ function daily(): MeetingStore {
       { id: nextIds.action(), meeting_id: id, owner: 'Moi', text: 'Ajouter la reprise sur erreur dans ms-booking', due: iso(dayAt(-2, 18, 0)).slice(0, 10), status: 'open' },
       { id: nextIds.action(), meeting_id: id, owner: 'Eux-2', text: 'Mettre à jour APP-1251 avec les résultats Datadog', due: iso(dayAt(0, 18, 0)).slice(0, 10), status: 'done' },
       { id: nextIds.action(), meeting_id: id, owner: 'Moi', text: "Vérifier le quota de l'API des stations avec l'équipe plateforme", due: null, status: 'open' },
+    ],
+    chapters: [
+      [0, 'Tour de table'],
+      [2, 'Blocage sur APP-1251'],
+      [8, 'Pagination du batch de stations'],
+      [12, 'Résultats Datadog et répartition'],
+      [18, 'Mise en production de mardi'],
+    ].map(([i, title]) => ({ id: nextIds.chapter(), segment_id: segments[i as number].id, title: title as string })),
+    suggestions: [
+      { id: nextIds.suggestion(), title: 'Le batch de stations (APP-1251) passe en pagination par 500, avec reprise sur erreur.', segment_ids: [8, 9, 10].map((i) => segments[i].id) },
+      { id: nextIds.suggestion(), title: 'Ajouter la reprise sur erreur dans ms-booking', segment_ids: [segments[14].id] },
     ],
     drafts: [
       { id: nextIds.draft(), kind: 'jira_comment', target: 'APP-1251', created_at: iso(plus(start, 26 * 60)),

@@ -187,6 +187,8 @@ pub(super) fn kept_check(file: Option<&SharedCheck>, local: Option<&ActionCheck>
 /// the file's.
 fn write_content(t: &Transaction<'_>, meeting_id: &str, m: &ImportedMeeting<'_>) -> Result<()> {
     let s = m.meeting;
+    // Ids of the file's sentences once written, in its order (the chapters point to them).
+    let mut written: Vec<i64> = vec![];
     if m.manifest.transcript {
         // The user's hand corrections (#1025): a sentence the newer file still gives as it was
         // transcribed (same time, same text) keeps the user's text; one the sender changed takes
@@ -209,6 +211,7 @@ fn write_content(t: &Transaction<'_>, meeting_id: &str, m: &ImportedMeeting<'_>)
                 None => (seg.text.as_str(), None),
             };
             insert.execute(params![meeting_id, seq, ts, seg.t0, seg.t1, seg.speaker, text, original])?;
+            written.push(t.last_insert_rowid());
         }
         // New sentence ids: the meeting's extracts find their passage again by its time range.
         super::extracts::remap_extracts(t, meeting_id)?;
@@ -237,6 +240,20 @@ fn write_content(t: &Transaction<'_>, meeting_id: &str, m: &ImportedMeeting<'_>)
     }
     if let Some(summary) = &s.summary {
         save_report(t, meeting_id, &summary.markdown, summary.provider.as_deref(), summary.model.as_deref(), false)?;
+    }
+    // The chapters belong to the summary (issue #1030): a summary from the file brings the file's,
+    // on its transcript, and none to a confidential meeting (D-001). Suggested extracts never travel.
+    if s.summary.is_some() {
+        let confidential: bool = t.query_row("SELECT confidential <> 0 FROM meetings WHERE id=?1", [meeting_id], |r| r.get(0))?;
+        let chapters: Vec<super::NewChapter> = if confidential {
+            vec![]
+        } else {
+            s.chapters
+                .iter()
+                .filter_map(|c| written.get(c.segment).map(|id| super::NewChapter { segment_id: *id, title: c.title.clone() }))
+                .collect()
+        };
+        super::chapters::replace_outline(t, meeting_id, &chapters, &[])?;
     }
     let refs: Vec<ReportRef> = s
         .refs

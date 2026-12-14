@@ -1,7 +1,7 @@
 //! Compte rendu de fin de réunion : génération et analyse de la sortie de l'agent (PLAN §7.1).
 
 use crate::core::{AgentCall, Inner, RunOrigin, SourcesChanged};
-use crate::db::{ContinuedAction, NewSummary};
+use crate::db::{ContinuedAction, NewChapter, NewSuggestion, NewSummary};
 use crate::events::CoreEvent;
 use crate::model::{ActionFilter, JobKind, Meeting, NewAction, ReplacedDecision, Tier};
 use anyhow::{Context, Result};
@@ -181,6 +181,35 @@ pub(crate) struct DraftJson {
     pub body: String,
 }
 
+/// A topic of the meeting (issue #1030): the time of the transcript line where it starts (`at`,
+/// `mm:ss` as the transcript writes it) and a short title. It becomes a chapter of the transcript.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub(crate) struct TopicJson {
+    pub at: String,
+    pub title: String,
+}
+
+/// A moment behind a decision or an action (issue #1030): the passage from the transcript line at
+/// `from` to the one at `to` (the same line without it), and what it is about. It becomes an
+/// extract the user may keep.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub(crate) struct MomentJson {
+    pub from: String,
+    pub to: Option<String>,
+    pub title: String,
+}
+
+/// A list an agent may get wrong without spoiling the rest of its block: anything but a list reads
+/// as none, and an item that does not read as `T` is left out.
+fn lenient_list<'de, D: serde::Deserializer<'de>, T: serde::de::DeserializeOwned>(d: D) -> std::result::Result<Vec<T>, D::Error> {
+    Ok(match serde_json::Value::deserialize(d)? {
+        serde_json::Value::Array(items) => items.into_iter().filter_map(|i| serde_json::from_value(i).ok()).collect(),
+        _ => vec![],
+    })
+}
+
 #[derive(Debug, Default, Deserialize)]
 #[serde(default)]
 pub(crate) struct ReportJson {
@@ -193,6 +222,12 @@ pub(crate) struct ReportJson {
     pub refs: Vec<crate::model::ReportRef>,
     /// Standing decisions of the project that the meeting replaced.
     pub replaces: Vec<ReplaceJson>,
+    /// The meeting's topics, each where it starts: the transcript's chapters.
+    #[serde(deserialize_with = "lenient_list")]
+    pub topics: Vec<TopicJson>,
+    /// The moments behind its decisions and actions: suggested extracts.
+    #[serde(deserialize_with = "lenient_list")]
+    pub moments: Vec<MomentJson>,
 }
 
 /// Most decisions, actions, replaced decisions and drafts of a summary saved: the first ones.
@@ -211,6 +246,18 @@ const MAX_DRAFT_KIND_CHARS: usize = 60;
 const MAX_DRAFT_TARGET_CHARS: usize = 200;
 /// Longest draft, in characters.
 const MAX_DRAFT_BODY_CHARS: usize = 20_000;
+/// Most topics (chapters) and moments (suggested extracts) of a summary read: the first ones.
+const MAX_TOPICS: usize = 30;
+const MAX_MOMENTS: usize = 20;
+/// Longest chapter title, and longest title of a suggested extract, in characters.
+const MAX_TOPIC_CHARS: usize = 120;
+const MAX_MOMENT_CHARS: usize = 200;
+/// Longest time read (`at`, `from`, `to`), in characters.
+const MAX_TIME_CHARS: usize = 20;
+/// Most sentences of a suggested extract: a moment, not a whole meeting.
+const MAX_MOMENT_SENTENCES: usize = 200;
+/// Most topics the local AI writes (its block is generated under a grammar with a token limit).
+const MAX_LOCAL_TOPICS: usize = 12;
 
 impl ReportJson {
     /// The block as a report: only a JSON object is one (serde would also read a list, such as
@@ -248,6 +295,19 @@ impl ReportJson {
             d.target = line(d.target.as_deref(), MAX_DRAFT_TARGET_CHARS);
             d.body = block(&d.body, MAX_DRAFT_BODY_CHARS);
         }
+        self.topics.truncate(MAX_TOPICS);
+        for t in &mut self.topics {
+            t.at = single_line(&t.at, MAX_TIME_CHARS);
+            t.title = single_line(&t.title, MAX_TOPIC_CHARS);
+        }
+        self.topics.retain(|t| !t.title.is_empty());
+        self.moments.truncate(MAX_MOMENTS);
+        for m in &mut self.moments {
+            m.from = single_line(&m.from, MAX_TIME_CHARS);
+            m.to = line(m.to.as_deref(), MAX_TIME_CHARS);
+            m.title = single_line(&m.title, MAX_MOMENT_CHARS);
+        }
+        self.moments.retain(|m| !m.title.is_empty());
         self
     }
 }
@@ -350,9 +410,52 @@ pub(crate) fn summary_schema() -> serde_json::Value {
             // block's fence). `ReportJson` reads both forms.
             "speakers": list(object(serde_json::json!({ "label": text(), "name": text() }), &["label", "name"])),
             "drafts": list(object(serde_json::json!({ "kind": text(), "target": nullable(), "body": text() }), &["kind", "target", "body"])),
+            // The chapters (issue #1030), a few short items: the block's keys are written in the
+            // order of their names, so they come last and a block cut by the token limit loses
+            // them first. No `moments` here: the local AI writes the confidential meetings'
+            // summaries, which never have suggested extracts, and its block stays small.
+            "topics": {
+                "type": "array",
+                "maxItems": MAX_LOCAL_TOPICS,
+                "items": object(serde_json::json!({ "at": text(), "title": text() }), &["at", "title"]),
+            },
         }),
-        &["decisions", "actions", "replaces", "speakers", "drafts"],
+        &["decisions", "actions", "replaces", "speakers", "drafts", "topics"],
     )
+}
+
+/// The chapters of a summary: its topics anchored in the transcript `lines` it was written from
+/// (`inbound::anchor`), each at the first sentence of its line, in the transcript's order. A topic
+/// whose time is not the time of one of those lines is dropped, as is a second topic at the same
+/// line.
+pub(crate) fn chapters(topics: &[TopicJson], lines: &[crate::prompts::TranscriptLine]) -> Vec<NewChapter> {
+    let mut found: Vec<(usize, NewChapter)> = vec![];
+    for t in topics {
+        let Some(i) = crate::inbound::anchor::line_at(lines, &t.at) else { continue };
+        let Some(&segment_id) = lines[i].segments.first() else { continue };
+        if !found.iter().any(|(j, _)| *j == i) {
+            found.push((i, NewChapter { segment_id, title: t.title.clone() }));
+        }
+    }
+    found.sort_by_key(|(i, _)| *i);
+    found.into_iter().map(|(_, c)| c).collect()
+}
+
+/// The extracts a summary suggests: its moments anchored in the transcript `lines` it was written
+/// from (`inbound::anchor::passage`), at most [`MAX_MOMENT_SENTENCES`] sentences each. A moment
+/// whose times point nowhere, or that runs backwards, is dropped, as is a second one with the same
+/// sentences.
+pub(crate) fn suggestions(moments: &[MomentJson], lines: &[crate::prompts::TranscriptLine]) -> Vec<NewSuggestion> {
+    let mut out: Vec<NewSuggestion> = vec![];
+    for m in moments {
+        let Some(segment_ids) = crate::inbound::anchor::passage(lines, &m.from, m.to.as_deref(), MAX_MOMENT_SENTENCES) else {
+            continue;
+        };
+        if !out.iter().any(|s| s.segment_ids == segment_ids) {
+            out.push(NewSuggestion { title: m.title.clone(), segment_ids });
+        }
+    }
+    out
 }
 
 /// Actions of a report split into those that restate an open action listed in the request
@@ -886,7 +989,9 @@ async fn write(inner: &Inner, meeting: &Meeting, limit: Option<&RunOrigin>, supe
     let segments = inner.db.segments(meeting_id, false, false)?;
     let speakers = inner.db.speakers(meeting_id)?;
     let names = crate::prompts::speaker_names(&speakers);
-    let transcript = crate::prompts::format_transcript(&segments, &names);
+    // The lines sent: the chapters and suggested extracts of the answer point to them.
+    let lines = crate::prompts::transcript_lines(&segments, &names, &std::collections::HashSet::new());
+    let transcript = crate::prompts::render_lines(&lines, " : ");
     // Notes typed during an aside stay private, as the aside's sentences: never in the summary.
     let notes = inner.db.public_notes(meeting_id)?;
     // Requests made in an aside stay private: never in the summary.
@@ -964,6 +1069,11 @@ async fn write(inner: &Inner, meeting: &Meeting, limit: Option<&RunOrigin>, supe
         a.owner = a.owner.as_deref().and_then(owner_name);
     }
     let (continued, new) = split_continued(&parsed.actions, &carried_ids);
+    // Chapters point to lines that were sent, so never to an aside. A confidential meeting never
+    // has suggested extracts (its summary is the local AI's, whose schema has none: this is the
+    // rule whatever the answer holds).
+    let chapters = chapters(&parsed.topics, &lines);
+    let suggestions = if meeting.confidential { vec![] } else { suggestions(&parsed.moments, &lines) };
     let sent_text = |id: i64| ctx.carried.as_ref().and_then(|c| c.actions.iter().find(|a| a.id == id)).map(|a| a.text.clone());
     let continued: Vec<ContinuedAction> = continued
         .iter()
@@ -1001,6 +1111,8 @@ async fn write(inner: &Inner, meeting: &Meeting, limit: Option<&RunOrigin>, supe
             // Decisions of earlier meetings that this one replaced (a new version first restores
             // those the previous version had marked).
             replaced: &replaced_decisions(&parsed.replaces, &standing_ids),
+            chapters: &chapters,
+            suggestions: &suggestions,
         })
         .map_err(|e| SourcesChanged::with_origin(e, origin.clone()))?;
     for (label, name) in proposed_names(&speakers, &parsed.speakers) {
@@ -1279,9 +1391,14 @@ mod tests {
     fn the_summary_schema_describes_what_is_parsed() {
         let schema = summary_schema();
         let props = schema["properties"].as_object().unwrap();
-        for key in ["decisions", "actions", "replaces", "speakers", "drafts"] {
+        for key in ["decisions", "actions", "replaces", "speakers", "drafts", "topics"] {
             assert!(props.contains_key(key), "{key}");
         }
+        // Topics (#1030): a few, each a clock and a title; no moments, which a confidential
+        // meeting, the only one the local AI summarizes on its own, never keeps.
+        assert_eq!(schema["properties"]["topics"]["maxItems"], MAX_LOCAL_TOPICS);
+        assert_eq!(schema["properties"]["topics"]["items"]["properties"]["at"]["pattern"], TEXT_PATTERN);
+        assert!(!props.contains_key("moments"));
         // An answer that follows the schema reads as a report.
         let answer = serde_json::json!({
             "decisions": ["Garder Postgres"],
@@ -1307,6 +1424,58 @@ mod tests {
         // No quote, backslash or control character either: what the grammar allows in a text
         // always ends the string and parses.
         assert_eq!(TEXT_PATTERN, r#"^[^`"\\\x00-\x1F\x7F]*$"#);
+    }
+
+    /// Topics and moments that are not what they should be are skipped one by one: the rest of
+    /// the block (decisions, actions) is read as before (#1030).
+    #[test]
+    fn odd_topics_and_moments_spoil_nothing_else() {
+        let r: ReportJson = serde_json::from_value(serde_json::json!({
+            "decisions": ["Garder Postgres"],
+            "topics": "pas une liste",
+            "moments": [{ "from": "00:10", "title": "Postgres" }, 4, { "from": ["00:10"] }, null],
+        }))
+        .unwrap();
+        assert_eq!(r.decisions, ["Garder Postgres"]);
+        assert!(r.topics.is_empty());
+        assert_eq!(r.moments.len(), 1);
+        assert_eq!((r.moments[0].from.as_str(), r.moments[0].to.as_deref()), ("00:10", None));
+    }
+
+    /// Topics and moments anchored in the lines sent: an unknown time, a backwards passage and a
+    /// repeated line are dropped, and a chapter starts at its line's first sentence.
+    #[test]
+    fn topics_and_moments_point_to_the_lines_sent_or_are_dropped() {
+        use crate::prompts::TranscriptLine;
+        let line = |t0: f64, segments: Vec<i64>| TranscriptLine { t0, who: "Eux-1".into(), text: "…".into(), segments };
+        let lines = [line(5.0, vec![1, 2]), line(65.0, vec![4]), line(3725.0, vec![7])];
+        let topic = |at: &str, title: &str| TopicJson { at: at.into(), title: title.into() };
+        let got = chapters(
+            &[
+                topic("1:02:05", "Fin"),
+                topic("00:05", "Début"),
+                topic("00:06", "Nulle part"),
+                topic("[01:05]", "Milieu"),
+                topic("00:05", "Encore"),
+            ],
+            &lines,
+        );
+        let got: Vec<(i64, &str)> = got.iter().map(|c| (c.segment_id, c.title.as_str())).collect();
+        assert_eq!(got, [(1, "Début"), (4, "Milieu"), (7, "Fin")]);
+
+        let moment = |from: &str, to: Option<&str>| MomentJson { from: from.into(), to: to.map(Into::into), title: "M".into() };
+        let got = suggestions(
+            &[
+                moment("00:05", Some("01:05")),
+                moment("01:05", None),
+                moment("01:05", Some("")),
+                moment("01:05", Some("00:05")),
+                moment("00:07", None),
+            ],
+            &lines,
+        );
+        let got: Vec<Vec<i64>> = got.into_iter().map(|s| s.segment_ids).collect();
+        assert_eq!(got, [vec![1, 2, 4], vec![4]]);
     }
 
     #[test]

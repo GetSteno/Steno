@@ -344,8 +344,9 @@ Migrations after `001_init.sql` (the schema above):
 | `024_meeting_extracts.sql` | Extracts of a meeting (#947). `extracts(id INTEGER PRIMARY KEY, meeting_id NOT NULL REFERENCES meetings(id) ON DELETE CASCADE, t0 REAL, t1 REAL, title TEXT, share_id TEXT UNIQUE, created_at NOT NULL, updated_at NOT NULL)`, index `extracts(meeting_id)`: a passage of the transcript the user saved. `t0` / `t1`: its start and end on the transcript's timeline (the base of `segments.t0`; `NULL` when its sentences have no time); `title`: the user's one-line title or comment (`NULL`: none); `share_id`: the UUID of its own `.steno` file, given at its first export. `extract_segments(extract_id REFERENCES extracts(id) ON DELETE CASCADE, segment_id REFERENCES segments(id) ON DELETE CASCADE, PRIMARY KEY (extract_id, segment_id))`, index on `segment_id`: the sentences it points at (never copied: a retranscribed sentence or a renamed speaker shows in it). A sentence deleted from the transcript leaves the extract. When none of its sentences is left (a newer `.steno` file of an imported meeting rewrote the transcript with new ids), it shows the sentences of `[t0 - 1 s, t1 + 1 s]` (start not before, end not after), and the import that rewrote the transcript points it at them again, in the same transaction. Aside sentences and echoes are never in an extract, however its sentences are found. Making the meeting confidential deletes its extracts (`db/privacy.rs`), and an extract of a confidential meeting is refused. `extracts_fts` (FTS5 on `extracts.title`, kept by triggers): found by the user's search only. "Delete everything" empties both tables. |
 | `025_segment_edits.sql` | `segments.original_text TEXT`: a sentence corrected by hand (#1025, `edit_segment`) keeps there the text it was transcribed with (`NULL`: never corrected, or restored). `segments.text` stays what everything reads (search and its full-text index, extracts, exports, `.steno` files, the MCP server, a summary written again); the sentence's times, speaker and aside mark never change. The end-of-meeting re-transcription leaves a corrected sentence alone; a newer `.steno` file of an imported meeting keeps the correction on a sentence the file still gives as it was transcribed (same `ts`, same text). |
 | `026_report_edits.sql` | A summary edited by hand (#1026, `edit_report`): `edited INTEGER NOT NULL DEFAULT 0` on `report_versions` and on `reports` (the current version). An edit is a new version, marked `edited = 1`, with the agent and correlation of the version it changes and the date of the edit; the same text adds nothing. `restore_report_version` adds a copy of an earlier version as the newest one, with its text, agent, date, correlation and `edited` mark. What everything reads is the current text: exports, the copy for chat and mail, the vault export, `.steno` files, `steno mcp`, a correlation and the project status. A `.steno` file does not carry the mark. The decisions and actions are not changed by an edit (first step). |
+| `028_chapters.sql` | Chapters of a meeting's transcript and suggested extracts (#1030), written by the summary job with the summary, in the same transaction. `chapters(id INTEGER PRIMARY KEY, meeting_id NOT NULL REFERENCES meetings(id) ON DELETE CASCADE, segment_id NOT NULL REFERENCES segments(id) ON DELETE CASCADE, title TEXT NOT NULL)`, indexes on `meeting_id` and `segment_id`: a topic the summary found, starting at a sentence (one chapter per sentence at most). `extract_suggestions(id INTEGER PRIMARY KEY, meeting_id NOT NULL REFERENCES meetings(id) ON DELETE CASCADE, title TEXT NOT NULL)`, index on `meeting_id`, and `extract_suggestion_segments(suggestion_id REFERENCES extract_suggestions(id) ON DELETE CASCADE, segment_id REFERENCES segments(id) ON DELETE CASCADE, PRIMARY KEY (suggestion_id, segment_id))`, index on `segment_id`: an extract suggested for a moment behind a decision or an action, which only becomes a row of `extracts` when the user keeps it (`keep_extract_suggestion`; dismissed, it is deleted). Both belong to the summary that wrote them: a summary written again (by the agent, or brought by a newer `.steno` file) replaces them; editing the summary by hand, restoring an earlier version or a correlation keeps them. Only sentences of the meeting that are neither an aside nor an echo are saved, and what is read leaves out a sentence that became one. A deleted sentence takes its chapter with it and leaves the suggestions it was in; a transcript rewritten with new sentence ids (a newer `.steno` file) brings the file's chapters, or none. A confidential meeting has no suggestion (none is saved for it, and making a meeting confidential deletes them) and only the chapters of a summary the local AI wrote (making a meeting confidential deletes its chapters). |
 
-The three tables of `003` and `005`, `meeting_shares` (`017`), `meeting_merges` (`019`), `meeting_audio` (`023`) and `extracts` (`024`) are children of `meetings` with `ON DELETE CASCADE` (`extract_segments` of `extracts` and of `segments`); `project_shares` (`018`) is a child of `projects` with `ON DELETE CASCADE`.
+The three tables of `003` and `005`, `meeting_shares` (`017`), `meeting_merges` (`019`), `meeting_audio` (`023`), `extracts` (`024`), `chapters` and `extract_suggestions` (`028`) are children of `meetings` with `ON DELETE CASCADE` (`extract_segments` of `extracts` and of `segments`, `chapters` of `segments`, `extract_suggestion_segments` of `extract_suggestions` and of `segments`); `project_shares` (`018`) is a child of `projects` with `ON DELETE CASCADE`.
 
 ---
 
@@ -1228,6 +1229,15 @@ type Extract = { id: number; meeting_id: string; meeting_title: string | null; m
 // no longer in the transcript.
 type ExtractSentence = { segment_id: number; ts: string; t0: number | null; t1: number | null;
   speaker: string /* label */; display_name: string | null /* the name given to that speaker */; text: string };
+type Chapter = { id: number; meeting_id: string; segment_id: number; ts: string; t0: number | null; title: string };
+// A chapter of a meeting's transcript (#1030): a topic its summary found, starting at the sentence
+// segment_id (ts and t0 are that sentence's); title: one line, 120 characters at most. Written by the
+// summary job, replaced when the summary is written again, kept when it is edited by hand (§1, 028).
+type ExtractSuggestion = { id: number; meeting_id: string; title: string; t0: number | null; t1: number | null;
+  sentences: ExtractSentence[] };
+// An extract the summary suggests for a moment behind a decision or an action (#1030): not an
+// extract until the user keeps it (keep_extract_suggestion). title: what it is about, one line, 200
+// characters at most; sentences as in Extract, never an aside or an echo.
 type Request = { id: string; meeting_id: string | null; created_at: string;
   origin: "voice" | "text" | "hotkey" | "cli"; intent: "search" | "check" | "note" | "recap" | "cancel" | "stop" | "history";
   query: string; context_seconds: number | null; tier: "quick" | "search" | "summary";
@@ -1450,6 +1460,10 @@ type RecordingImport = { id: string; file_name: string; title: string;
 | `export_extract_file` | `id: number, password?: string` | `string`: the extract as a `.steno` file, in base64 ("`.steno` files", Extract files below), protected by `password` when one is given. Gives the extract its share id the first time. Refused for an unknown extract, one whose passage is no longer in the transcript, a confidential meeting (also when it becomes so while the file is written), a planned or live one, and a password of fewer than 8 or more than 1,024 characters (checked first) |
 | `save_extract_file` | `id: number, password?: string` | `string \| null` (app: "Save as…" window — default name `<date>-<meeting title slug>-extrait-<HHMM>.steno` (`extract` in English), `.steno` filter — then the file written by the core, the same as `export_extract_file`'s, with the same refusals checked once the path is chosen, a password's length before the window opens; the path, or null if cancelled or outside the app) |
 | `save_extract_audio` | `id: number` | `string \| null` (app only: "Save as…" window — default name `<date>-<meeting title slug>-extrait-<HHMM>.m4a` on macOS, `.ogg` on Linux, `extract` in English — then the extract's audio written by the core: "Audio of an extract" below; the path, or null if cancelled or outside the app). Refused before the window opens, and again once the audio is cut: an unknown extract, a confidential meeting (« réunion confidentielle : pas d'audio d'extrait »), a meeting whose audio is not kept (« l'audio de cette réunion n'est pas conservé sur cet ordinateur »), an extract whose passage is no longer in the transcript, or whose sentences all lack audio (« aucune phrase de cet extrait n'a d'audio sur cet ordinateur »). The audio itself never goes through the API: `steno serve` answers `null` |
+| `list_chapters` | `meetingId: string` | `Chapter[]`: the chapters of the meeting's transcript (#1030), in its order; none without a summary. A chapter whose sentence is now an aside or an echo is left out |
+| `list_extract_suggestions` | `meetingId: string` | `ExtractSuggestion[]`: the extracts the meeting's summary suggests (#1030), not kept nor dismissed yet, in the order of the transcript; one whose sentences are all gone is left out. Never any for a confidential meeting |
+| `keep_extract_suggestion` | `id: number, title?: string` (empty or absent: the suggestion's title; same bounds as `create_extract`'s) | `Extract`: the suggestion's sentences still in the transcript saved as an extract, as `create_extract` would; the suggestion is gone. Refused, nothing written: an unknown suggestion (« extrait suggéré introuvable »), one whose passage is no longer in the transcript, a confidential meeting. `steno://meetings` follows |
+| `dismiss_extract_suggestion` | `id: number` | `null`: the suggestion is deleted, nothing else changes. Refused for an unknown one. `steno://meetings` follows |
 | `regenerate_report` | `id` | `null` (a summary waiting for the agent's quota starts at once instead of being queued twice) |
 | `get_meeting_context` | `id` | `MeetingContext` `{meeting_id, resumable_until, text, template, files: ContextFile[], report_at, inherited_template, inherited_source, series?, series_title?, series_project_id?}` (without the documents' text; `resumable_until`: UTC time until which `resume_stopped_meeting` accepts this meeting, else `null`; `report_at`: UTC time when writing starts if it is still waiting; without a format of its own, `inherited_template` is the project's format (`inherited_source = "project"`), else the last meeting with the same title's (`"title"`); `series`: calendar series of the recurring event the meeting comes from, its title, and the project the series is linked to; `quota`: `QuotaWait {kind: "report" \| "correlate", agent, until}` when the summary or the correlation waits for the agent's quota, `until` being the next try in UTC, `report_at` is then `null`; `in_progress: ("report" \| "correlate")[]`: the summary and the correlation being written or queued to start now, not those waiting for `report_at` or `quota`; `report` also while a summary asked for waits for the diarization (the report tab shows them in progress whatever tab was open when they were asked); `failure`: `JobFailure {kind: "report" \| "correlate", error}` when the meeting's last summary or correlation failed, `error` in the user's language (500 characters at most), `null` once a newer one is queued). A `steno://meetings` follows the end of every summary and correlation, whatever the outcome |
 | `set_meeting_context` | `id, text, template?` | `MeetingContext` (`template`: a format's id, `null` = the settings' default format) |
@@ -1645,14 +1659,16 @@ the file; the user passes it on as they like, nothing is sent anywhere. Version 
   url, verified: bool, note }], decisions: [{ text }], actions: [{ owner, text, due, status: "open" | "done",
   check: { status, evidence, url, checked_at } | null }], speakers: [{ label, display_name }],
   participants: [{ name }], segments: [{ ts, t0, t1, speaker, text }], notes: [{ ts, at_s, kind: "text" | "mark",
-  text }] }`. `segments` and `notes` only when `transcript` is true (`notes`: the sender's notepad, its
+  text }], chapters: [{ segment, title }] }`. `segments` and `notes` only when `transcript` is true; `chapters` (#1030) only
+  with the transcript and a summary: the transcript's chapters, each at the sentence `segment` (its position in
+  `segments`, from 0) (`notes`: the sender's notepad, its
   outline as typed, without the notes of an aside; `at_s` on the timeline of `t0`, may be `null`). `refs` are the summary's links to code and tools (`report_refs`, `ReportRef`
   without its `id`; `kind`, `ref`, `title`, `note` may be `null`); `check` is the agent's last check of
   the action (`ActionCheck`, `evidence` may be `null`).
 
 Unknown fields are ignored (a later version 1 may add some); a higher `version` is refused with « this
-file was made by a newer version of Sténo ». `refs`, `check` and `notes` were added within version 1: a
-file without them has no references, no checks and no notes.
+file was made by a newer version of Sténo ». `refs`, `check`, `notes` and `chapters` were added within version 1: a
+file without them has no references, no checks, no notes and no chapters.
 
 **Export** (`export_meeting_file`, `steno export <id> --format steno [--password-file <file>]`,
 protected by a password when one is given: "Protected files" below): refused for a confidential
@@ -1687,10 +1703,12 @@ recipient would refuse.
 A reference's `url`, and a check's `url` when it is not `null`, must be an https link of at most 500
 bytes with a host and no user name or password (« invalid link in refs / check »); a check's `status`
 must be one of the four above (« unknown status in check ») and its `checked_at` an RFC 3339 time not
-more than 24 hours after the reader's clock, as `exported_at`. Such a file is refused, not cleaned.
+more than 24 hours after the reader's clock, as `exported_at`; a chapter's `segment` must be the
+position of one of the file's `segments` (« chapitre hors de la transcription »). Such a file is refused, not cleaned.
 Limits: 200,000 segments, 5,000 decisions or actions, 5,000 notes (a note 20,000 characters, multi-line;
 `at_s` absent or finite and not negative, `ts` RFC 3339; an unknown `kind` is `text`, an empty `text`
-note is left out), 1,000 speakers or participants, 500 references;
+note is left out), 1,000 speakers or participants, 500 references, 500 chapters (a title 120 characters,
+single line; an empty one is left out);
 title 500 characters, a name, owner, due date, provider, model or call app 200, a segment 20,000, a
 decision or an action 5,000, the summary 2 MB; a reference's `kind` or `ref` 200, its `title` 300, its
 `note` 600, a check's `evidence` 600. Single-line fields (title, names, speaker, owner, due date,
@@ -1750,7 +1768,9 @@ previews and imports the plain file). A
 `share_id` already known (the user's own meeting, or imported before) writes nothing (`existing`),
 unless the file is a newer export (`exported_at`) of an imported meeting and `update` is asked
 (`updated`): its transcript (when the file has one), speakers' names, participants, summary (a new
-version), the summary's references, decisions and actions are replaced; a sentence the recipient
+version), the summary's references, decisions and actions are replaced; with a summary, the file's
+chapters replace the meeting's (none for a confidential meeting) and its suggested extracts are
+dropped; a sentence the recipient
 corrected by hand (`edit_segment`) keeps the correction when the file still gives it as it was
 transcribed (same `ts`, same text), and takes the file's text otherwise; an action the meeting had done
 stays done (same text), and an action keeps the check the meeting had for it (same text) when that
@@ -1760,7 +1780,7 @@ meeting (`created`): id `YYYY-MM-DD-HHMM-<slug>` from the local time of `started
 `title_source = "user"`, times in the local zone, sentences on channel `them` (none private, none an
 echo), the file's notes with `source = "shared"` (an update replaces those, never the recipient's own
 notes; a merge does not bring notes), participants as `manual` without email, the summary as a version not correlated and its
-references (`report_refs`), actions with their status and their check (`checked_at` in the local
+references (`report_refs`), its chapters (none when the meeting is confidential), actions with their status and their check (`checked_at` in the local
 zone). It is confidential when asked, when its project is, or when its title has an excluded word
 (Settings → Privacy); its project must exist and not be archived. `get_meeting` then returns `import`.
 A file merged into one of the user's meetings (Merge, below) is that meeting: `existing` without
@@ -2477,9 +2497,25 @@ count, the first items are kept and the others dropped; a longer text is cut.
 | `replaces` | 200 | `by` 500 characters, single line |
 | `speakers` | names proposed for the meeting's first 100 speakers `Eux…` the user did not name | `name` 120 characters, single line |
 | `drafts` | 20 | `kind` 60 characters and `target` 200, single lines; `body` 20,000 characters, multi-line |
+| `topics` | 30 (12 in the local AI's schema) | `at` 20 characters, `title` 120, single lines; a topic without a title is dropped |
+| `moments` | 20 | `from` and `to` 20 characters, `title` 200, single lines; an empty `to` is none; a moment without a title is dropped |
 
 Single-line texts cut to their limit end with `…`; a draft's body is cut as a multi-line text. A
 proposed name is saved followed by « ? », for a label the meeting has.
+
+`topics` and `moments` (#1030) point into the transcript the agent was sent, by the time of one of
+its lines as the transcript writes it (`mm:ss`, or `h:mm:ss` from an hour on; `inbound::anchor`):
+two-digit minutes and seconds below 60 (`00:12:34` and `[12:34]` are read too), anything else
+points nowhere. A time matches the first line sent at that whole second; asides and echoes are never
+sent, so nothing points to them. A list that is not a list, or an item of the wrong shape, is read as
+nothing without spoiling the rest of the block. Each topic becomes a chapter at the first sentence
+of its line; a topic whose time matches no line is dropped, as is a second topic at the same line.
+Each moment becomes a suggested extract of the sentences from the line at `from` to the line at
+`to` (the line at `from` alone without `to`); it is dropped when a time matches no line, when `to`
+comes before `from`, when the passage holds more than 200 sentences, or when it holds the same
+sentences as an earlier one. A confidential meeting's summary saves no moment, whatever its answer
+holds. When the sentences are saved, those that became an aside or an echo meanwhile, or that are
+gone, are left out (`db/chapters.rs`).
 
 ### Correlation references
 

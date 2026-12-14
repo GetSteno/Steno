@@ -211,13 +211,42 @@ fn markdown_with(
     let names = export_names(&d.speakers, segs, lang);
     out.push_str(&notes_markdown(&db.public_notes(&d.meeting.id)?, segs, &names, lang));
     if !segs.is_empty() {
-        out.push_str(&format!("\n---\n\n## {}\n\n", crate::i18n::tr(lang, "Transcription", "Transcript")));
-        for line in crate::prompts::transcript_with(segs, &names, separator(lang)).lines() {
-            out.push_str(line);
+        out.push_str(&transcript_markdown(segs, &db.chapters(&d.meeting.id)?, &names, lang));
+    }
+    Ok(out)
+}
+
+/// The transcript section of the Markdown export (`segments`: without asides or echoes): its
+/// chapters first (issue #1030), `- [mm:ss] Title`, then the transcript with each chapter's title
+/// as a heading before the line it starts at.
+fn transcript_markdown(segs: &[Segment], chapters: &[crate::model::Chapter], names: &HashMap<String, String>, lang: &str) -> String {
+    let mut out = String::new();
+    let starts: HashMap<i64, &str> = chapters.iter().map(|c| (c.segment_id, c.title.as_str())).collect();
+    let breaks = starts.keys().copied().collect();
+    let lines = crate::prompts::transcript_lines(segs, names, &breaks);
+    // Only the chapters whose sentence is in this transcript.
+    let listed: Vec<(&str, f64)> =
+        lines.iter().filter_map(|l| l.segments.first().and_then(|s| starts.get(s)).map(|t| (*t, l.t0))).collect();
+    if !listed.is_empty() {
+        out.push_str(&format!("\n## {}\n\n", crate::i18n::tr(lang, "Chapitres", "Chapters")));
+        for (title, t0) in &listed {
+            out.push_str(&format!("- [{}] {title}\n", crate::prompts::clock(Some(*t0))));
+        }
+    }
+    out.push_str(&format!("\n---\n\n## {}\n\n", crate::i18n::tr(lang, "Transcription", "Transcript")));
+    for line in &lines {
+        if let Some(title) = line.segments.first().and_then(|s| starts.get(s)) {
+            if !out.ends_with("\n\n") {
+                out.push('\n');
+            }
+            out.push_str(&format!("### {title}\n\n"));
+        }
+        for l in crate::prompts::render_line(line, separator(lang)).lines() {
+            out.push_str(l);
             out.push_str("  \n");
         }
     }
-    Ok(out)
+    out
 }
 
 /// Seconds before a note (or a marked moment) in which the sentences of the passage it relates to start.

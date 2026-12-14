@@ -2,7 +2,9 @@
 // enregistrement de fichier (fenêtre « Enregistrer sous… » dans l'app, téléchargement sinon).
 
 import { api, isTauri } from './api';
+import { offset } from './format';
 import { renderMarkdown } from './markdown';
+import type { Chapter, Segment } from './types';
 import { downloadText } from './ui.svelte';
 
 export type ExportFormat = 'markdown' | 'txt' | 'srt' | 'vtt';
@@ -22,6 +24,41 @@ function escapeHtml(s: string): string {
 /** HTML autonome d'un compte rendu : titre, date, corps rendu (assaini). */
 export function reportHtml(title: string, date: string, markdown: string): string {
   return `<h1>${escapeHtml(title)}</h1><p><em>${escapeHtml(date)}</em></p>${renderMarkdown(markdown)}`;
+}
+
+/**
+ * Printable transcript (issue #1030): title, date, the table of chapters, then the sentences, each
+ * chapter's title as a heading before the sentence it starts at. Asides and echoes are never in it.
+ * `nameOf` gives a speaker's shown name; `labels` the two headings, in the interface language.
+ */
+export function transcriptHtml(
+  title: string,
+  date: string,
+  segments: Segment[],
+  chapters: Chapter[],
+  nameOf: (label: string) => string,
+  labels: { chapters: string; transcript: string },
+): string {
+  const said = segments.filter((s) => !s.private && !s.is_echo);
+  const starts = new Map(chapters.map((c) => [c.segment_id, c]));
+  const listed = said.map((s) => starts.get(s.id)).filter((c): c is Chapter => !!c);
+  let out = `<h1>${escapeHtml(title)}</h1><p><em>${escapeHtml(date)}</em></p>`;
+  if (listed.length) {
+    out += `<h2>${escapeHtml(labels.chapters)}</h2><ol>`;
+    out += listed.map((c) => `<li>${escapeHtml(offset(c.t0))} — ${escapeHtml(c.title)}</li>`).join('');
+    out += '</ol>';
+  }
+  out += `<h2>${escapeHtml(labels.transcript)}</h2>`;
+  let last = '';
+  for (const s of said) {
+    const chapter = starts.get(s.id);
+    if (chapter) out += `<h3>${escapeHtml(chapter.title)}</h3>`;
+    const who = nameOf(s.speaker);
+    const head = chapter || who !== last ? `<strong>${escapeHtml(who)}</strong> ` : '';
+    out += `<p>${s.t0 != null ? `[${escapeHtml(offset(s.t0))}] ` : ''}${head}${escapeHtml(s.text)}</p>`;
+    last = who;
+  }
+  return out;
 }
 
 /** Texte brut lisible d'un markdown (repli de la copie mise en forme). */

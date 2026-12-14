@@ -348,6 +348,19 @@ async fn daily_complete_compte_rendu_et_correlation() {
     let actions = c.db().actions(&id).unwrap();
     assert!(actions.iter().any(|a| a.owner.as_deref() == Some("Marie") && a.text.contains("APP-1234")));
     assert!(actions.len() >= 2);
+    // #1030: the same answer's topics are the transcript's chapters, each at a sentence that was
+    // said (never an aside nor an echo); a topic pointing nowhere is dropped. Its moments are
+    // suggested extracts, none saved until the user keeps one.
+    assert_said_chapters(&c, &id, &["Tour de table", "Verrou de créneau (APP-1234)", "Export Brindille", "Décision sur le verrou"]);
+    let suggested = c.list_extract_suggestions(&id).unwrap();
+    assert_eq!(suggested.len(), 2, "{suggested:?}");
+    assert!(
+        suggested.iter().all(|x| !x.sentences.is_empty()
+            && x.sentences.iter().all(|y| segs.iter().any(|s| s.id == y.segment_id && !s.private && !s.is_echo)))
+    );
+    assert!(c.list_extracts(Some(&id), None).unwrap().is_empty(), "nothing saved without the user");
+    let md = c.export_meeting_as(&id, "markdown").unwrap();
+    assert!(md.contains("## Chapitres") && md.contains("### Export Brindille"), "{md}");
 
     // Corrélation « à la demande » (défaut) : aucune tâche sans clic.
     assert!(!c.db().has_job(JobKind::Correlate, &id, &["pending", "running", "done", "error"]).unwrap());
@@ -389,6 +402,44 @@ fn install_test_model() {
         // A file put in place by hand is used only once its checksum was checked.
         assert!(steno_core::local_model::verify_installed(id).unwrap());
     }
+}
+
+/// The chapters of meeting `id`, by title, each at a sentence said in it (not an aside, not an echo).
+fn assert_said_chapters(c: &Core, id: &str, titles: &[&str]) {
+    let segs = c.db().segments(id, true, true).unwrap();
+    let chapters = c.list_chapters(id).unwrap();
+    let got: Vec<&str> = chapters.iter().map(|ch| ch.title.as_str()).collect();
+    assert_eq!(got, titles);
+    for ch in &chapters {
+        let s = segs.iter().find(|s| s.id == ch.segment_id).unwrap();
+        assert!(!s.private && !s.is_echo, "{ch:?}");
+    }
+}
+
+/// #1030 and D-001: a confidential daily gets its chapters from the local AI, from the same summary
+/// run, and never a suggested extract, even from an answer that holds moments.
+#[tokio::test(flavor = "multi_thread")]
+async fn confidential_daily_gets_local_chapters_and_no_suggestion() {
+    if run_in_child("confidential_daily_gets_local_chapters_and_no_suggestion") {
+        return;
+    }
+    install_test_model();
+    let c = core("confidential-daily", Some(cat_sidecar()));
+    c.set_live_confidential(true).unwrap();
+    let id = replay_fixture(&c).await;
+    wait_until("compte rendu local", 60, || c.db().get_report(&id).unwrap().is_some()).await;
+    assert!(c.db().get_meeting(&id).unwrap().unwrap().confidential);
+    assert!(last_prompt_with("verrou de créneau").is_none(), "never sent to the cloud agent");
+    let job: serde_json::Value = std::fs::read_to_string(env().join("fake-llm.log"))
+        .unwrap()
+        .lines()
+        .map(|l| serde_json::from_str::<serde_json::Value>(l).unwrap())
+        .find(|j| j["mode"] == "markdown_json")
+        .expect("a summary run");
+    assert!(job["json_schema"]["properties"]["topics"].is_object(), "the local AI is asked for topics");
+    assert_said_chapters(&c, &id, &["Ouverture", "Verrou de créneau"]);
+    assert!(c.list_extract_suggestions(&id).unwrap().is_empty());
+    c.shutdown();
 }
 
 /// D-001: a confidential meeting gets a summary written by the local AI only, whatever the
@@ -574,6 +625,8 @@ async fn local_ai_writes_the_summary_and_nothing_else() {
         .expect("a summary run");
     assert!(job["json_schema"]["properties"]["actions"].is_object());
     assert!(job["user"].as_str().unwrap().contains("verrou"), "the transcript is in the request");
+    // #1030: its topics are the chapters, from the same run.
+    assert_said_chapters(&c, &id, &["Ouverture", "Verrou de créneau"]);
     assert!(!job["user"].as_str().unwrap().contains("entretien annuel"), "asides never reach the model");
     assert!(job["system"].as_str().unwrap().contains("Sténo"), "the instructions come as the system prompt");
     // The request goes on stdin, never into a file left behind; ggml never starts a debugger.

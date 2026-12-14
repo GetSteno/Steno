@@ -763,5 +763,14 @@ const en: Record<string, string> = {
   'Aucun extrait dans ce projet.': 'No extracts in this project.',
   'Dans la transcription d’une réunion, « Choisir un passage » garde des phrases comme extrait ; un moment marqué aussi, depuis les notes.': 'In a meeting’s transcript, “Choose a passage” keeps sentences as an extract; so does a marked moment, from the notes.',
   'Extrait': 'Extract',
+  'Chapitres': 'Chapters',
+  'Extraits suggérés': 'Suggested extracts',
+  'Le compte rendu propose ces passages, où une décision a été prise ou une action donnée. Aucun n’est gardé sans vous.': 'The summary suggests these passages, where a decision was taken or an action given. None is kept without you.',
+  'Voir ce passage dans la transcription': 'Show this passage in the transcript',
+  'Garder': 'Keep',
+  'Garder l’extrait suggéré « {title} »': 'Keep the suggested extract “{title}”',
+  'Écarter l’extrait suggéré « {title} »': 'Dismiss the suggested extract “{title}”',
+  'Aller à ce chapitre': 'Go to this chapter',
+  'Aller à ce chapitre et l’écouter': 'Go to this chapter and play it',
 };
 export default en;

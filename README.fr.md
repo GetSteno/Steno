@@ -211,6 +211,16 @@ propose un message à coller dans le chat de l'appel. Détails dans
   renommé s'y voit. Supprimer une réunion ou la rendre confidentielle supprime ses extraits, et
   une réunion confidentielle n'en a aucun. Rien n'est envoyé nulle part : vous transmettez
   vous-même le texte ou le fichier.
+- **Chapitres et extraits suggérés** : le compte rendu découpe aussi la réunion en sujets, sans
+  appel d'IA de plus (même agent, même politique). La transcription affiche alors une courte table
+  des matières et un titre à chaque chapitre ; un clic y mène, et lit l'audio à partir de là quand
+  il est conservé. Les chapitres figurent dans les exports Markdown et PDF de la transcription et
+  dans les fichiers `.steno`, suivent le compte rendu (réécrit : nouveaux chapitres ; modifié à la
+  main : les mêmes), et un chapitre dont la phrase est supprimée disparaît. Le compte rendu propose
+  aussi des extraits pour les moments où ses décisions et actions ont été prises : « Garder »
+  l'enregistre comme extrait, « Écarter » l'abandonne, et rien ne devient un extrait sans vous. Les
+  apartés ne sont jamais dans un chapitre ni dans une suggestion. Une réunion confidentielle n'a de
+  chapitres que de l'IA locale, et jamais d'extrait suggéré.
 - **Partager une réunion avec un autre utilisateur de Sténo** : dans le menu d'export d'une
   réunion, « Partager en fichier Sténo… » demande si la transcription en fait partie, puis
   enregistre un fichier `.steno` (compte rendu avec ses liens https vers le code et les outils,

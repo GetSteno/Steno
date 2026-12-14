@@ -1880,6 +1880,8 @@ fn a_summary_is_saved_whole() {
             actions: &[NewAction { text: "nouvelle".into(), ..Default::default() }],
             continued: &[],
             replaced,
+            chapters: &[],
+            suggestions: &[],
         })
     };
     let state = || {

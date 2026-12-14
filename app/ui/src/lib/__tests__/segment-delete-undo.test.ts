@@ -30,6 +30,8 @@ vi.mock('../api', () => ({
     suggestProject: async () => null,
     deleteSegment: (id: number) => backend.deleteSegment(id),
     listExtracts: async () => [],
+    listChapters: async () => [],
+    listExtractSuggestions: async () => [],
   },
   onEvent: () => () => {},
   onResync: () => () => {},
