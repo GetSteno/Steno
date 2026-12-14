@@ -18,6 +18,7 @@
   import ExtractList from '../../lib/components/ExtractList.svelte';
   import { MAX_EXTRACT_TITLE, extractLabel } from '../../lib/extracts';
   import { vocabularyCandidate } from '../../lib/segmentEdits';
+  import SpeakingTime from './SpeakingTime.svelte';
 
   // `focusId`: the sentence to open at (`?segment=<id>`, a Search result).
   let { detail, focusId }: { detail: MeetingDetail; focusId?: string } = $props();
@@ -48,8 +49,12 @@
     }
   }
 
+  // The status too: once the meeting ends, the speakers told apart (`Eux-1`, `Eux-2`…) are only
+  // in a fresh copy of the transcript.
+  const status = $derived(detail.meeting.status);
   $effect(() => {
     void showPrivate;
+    void status;
     load();
   });
 
@@ -419,6 +424,8 @@
     ><Icon name="flag" size={13} />{t('Choisir un passage')}</button>
     <Menu icon="share" items={exportItems} title={t('Exporter la transcription (apartés exclus)')} />
   </div>
+
+  <SpeakingTime segments={kept} speakers={detail.speakers} pending={status === 'live' || status === 'ended' || status === 'processing'} />
 
   {#if extracts.length}
     <section class="extracts-sec" aria-labelledby="extracts-title">

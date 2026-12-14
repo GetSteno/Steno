@@ -56,6 +56,13 @@ propose un message à coller dans le chat de l'appel. Détails dans
 - **Retranscription de fin de réunion** avec un modèle plus précis et la langue imposée
   (celle de l'interface par défaut) : fini le mélange français/anglais du direct.
 - **Intervenants** : identification en fin de réunion (« Intervenant 1, 2… »), renommables.
+- **Temps de parole** (onglet Transcription) : la part de chaque intervenant et le total, calculés sur
+  votre ordinateur à partir des heures des phrases. Tant que les intervenants ne sont pas distingués,
+  en fin de réunion : vous face aux autres. Les apartés, les échos et les silences ne comptent pas ;
+  quand deux personnes parlent en même temps, ce moment est partagé entre elles. Il suit un
+  intervenant renommé, une phrase supprimée et la retranscription ; aucun appel à une IA, rien n'est
+  envoyé, affiché aussi pour une réunion confidentielle, et absent du compte rendu, des exports et de
+  `steno mcp`.
 - **Correction d'une phrase à la main** une fois la réunion terminée (onglet Transcription, crayon) :
   la recherche, les exports, les fichiers `.steno` et un nouveau compte rendu lisent la correction ; le
   texte transcrit peut être rétabli, la retranscription de fin de réunion ne la défait jamais, et le mot
