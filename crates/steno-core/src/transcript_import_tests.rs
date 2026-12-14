@@ -61,7 +61,9 @@ fn each_format_previews_and_imports_the_same_meeting() {
         assert!(done.created);
         let d = core.db().meeting_detail(&done.meeting_id).unwrap().unwrap();
         assert_eq!(d.meeting.status, "done");
-        assert_eq!(d.meeting.started_at, "2026-10-05T14:00:00+02:00");
+        // Written in the computer's time zone: the same instant whatever it is.
+        let at: jiff::Timestamp = d.meeting.started_at.parse().unwrap();
+        assert_eq!(at, "2026-10-05T12:00:00Z".parse::<jiff::Timestamp>().unwrap(), "{name}");
         let origin = d.origin.unwrap();
         assert_eq!((origin.kind.as_str(), origin.name.as_str()), ("file", name));
         let names: Vec<_> = d.speakers.iter().filter_map(|s| s.display_name.clone()).collect();
