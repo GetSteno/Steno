@@ -31,6 +31,10 @@ pub const COMMANDS: &[&str] = &[
     "set_meeting_tags",
     "tag_meetings",
     "list_tags",
+    "get_person",
+    "find_people",
+    "merge_people",
+    "separate_person",
     "set_confidential",
     "get_meeting_audio",
     "set_keep_audio",
@@ -375,6 +379,10 @@ async fn run(core: &Core, cmd: &str, args: Value) -> Result<Value, ApiError> {
             ok(core.tag_meetings(&ids, &add, &remove).map_err(e)?)
         }
         "list_tags" => ok(db.list_tags(true).map_err(e)?),
+        "get_person" => ok(core.person(&a.s("key")?).map_err(e)?),
+        "find_people" => ok(core.find_people(&a.s("query")?).map_err(e)?),
+        "merge_people" => ok(core.merge_people(&a.s("key")?, &a.s("other")?).map_err(e)?),
+        "separate_person" => ok(core.separate_person(&a.s("key")?).map_err(e)?),
         "set_confidential" => ok(core.set_confidential(&a.s("id")?, a.get("on")?).map_err(e)?),
         "get_meeting_audio" => ok(core.meeting_audio(&a.s("id")?).map_err(e)?),
         "set_keep_audio" => ok(core.set_keep_audio(&a.s("id")?, a.get("on")?).map_err(e)?),
@@ -1001,6 +1009,11 @@ mod tests {
         assert!(matches!(err, ApiError::InvalidArgument(_)), "{err}");
         let err = dispatch(&core, "get_meeting", json!({ "id": "absent" })).await.unwrap_err();
         assert_eq!(err, ApiError::Failed("meeting not found".into()));
+        // A person no meeting holds: no page, not an error (#1035); a name too long is refused.
+        assert_eq!(dispatch(&core, "get_person", json!({ "key": "Léa Martin" })).await.unwrap(), Value::Null);
+        assert_eq!(dispatch(&core, "find_people", json!({ "query": "lea" })).await.unwrap(), json!([]));
+        let err = dispatch(&core, "get_person", json!({ "key": "x".repeat(201) })).await.unwrap_err();
+        assert_eq!(err, ApiError::Failed("name too long (over 200 characters)".into()));
         let err = dispatch(&core, "nope", Value::Null).await.unwrap_err();
         assert_eq!(err, ApiError::UnknownCommand { command: "nope".into(), message: "unknown command: nope".into() });
     }
@@ -1018,6 +1031,7 @@ mod tests {
             ("add_note", json!({ "meetingId": "absent", "text": "Relire le devis" }), "meeting not found"),
             ("rename_speaker", json!({ "meetingId": "absent", "label": "Eux-1", "displayName": "Lena" }), "meeting not found"),
             ("rename_meeting", json!({ "id": "absent", "title": "Point Nova" }), "meeting not found"),
+            ("merge_people", json!({ "key": "Léa Martin", "other": "L. Martin" }), "person not found"),
             ("update_connector", json!({ "id": 999, "useLive": true, "useCorrelation": true }), "connector not found"),
             (
                 "update_repo",

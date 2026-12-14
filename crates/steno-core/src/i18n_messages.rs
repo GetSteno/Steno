@@ -75,6 +75,9 @@ static TABLE: &[(&str, &str)] = &[
     // Tags on meetings (issue #1034).
     ("étiquette trop longue (plus de {} caractères)", "tag too long (over {} characters)"),
     ("trop d'étiquettes sur une réunion (plus de {})", "too many tags on a meeting (over {})"),
+    // A page per participant (issue #1035).
+    ("personne introuvable", "person not found"),
+    ("c'est déjà la même personne", "this is already the same person"),
     // A summary edited by hand (issue #1026).
     ("le compte rendu est vide", "the summary is empty"),
     ("pas encore de compte rendu à modifier", "there is no summary to edit yet"),

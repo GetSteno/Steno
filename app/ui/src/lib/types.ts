@@ -33,6 +33,24 @@ export type MeetingSummary = Meeting & {
 /** A tag used on meetings, with how many meetings have it (`list_tags`). */
 export type TagCount = { tag: string; meetings: number };
 
+/** A person met in meetings (#1035), as a link to their page (`#/people/<key>`). */
+export type PersonRef = { key: string; name: string };
+/** A person found by `find_people`. */
+export type PersonSummary = { key: string; name: string; meetings: number; last_met: string };
+/** One way a person's name is written in the meetings; `merged`: merged by hand into them. */
+export type PersonSpelling = { name: string; key: string; merged: boolean };
+/** A meeting of a person's page, with what they were in it. */
+export type PersonMeeting = Meeting & { roles: ('guest' | 'speaker' | 'owner')[] };
+/** A person's page (`get_person`), built from the meetings only. */
+export type Person = {
+  key: string;
+  name: string;
+  spellings: PersonSpelling[];
+  meetings: PersonMeeting[];
+  open_actions: Action[];
+  decisions: Decision[];
+};
+
 export type Segment = {
   id: number;
   meeting_id: string;
@@ -231,6 +249,8 @@ export type MeetingDetail = {
   import?: MeetingImport | null;
   /** The meeting's tags (#1034), in reading order; absent when none. */
   tags?: string[];
+  /** The people of the meeting (#1035), links to their page, in reading order; absent when none. */
+  people?: PersonRef[];
 };
 
 export type MeetingImport = {

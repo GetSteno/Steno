@@ -1508,6 +1508,12 @@
           "ts": "2026-03-02T09:00:00+01:00"
         }
       ],
+      "people": [
+        {
+          "key": "lea martin",
+          "name": "Léa Martin"
+        }
+      ],
       "refs": [
         {
           "id": 1,
@@ -1841,6 +1847,163 @@
       "session": null,
       "sound_server": null,
       "system_audio": "denied"
+    }
+  ],
+  "Person": [
+    {
+      "decisions": [
+        {
+          "created_at": "2026-03-02T09:00:00+01:00",
+          "id": 1,
+          "meeting_id": "m1",
+          "meeting_title": "Point Nova",
+          "replaced_by": "Livrer lundi",
+          "replaced_in": "m2",
+          "text": "Livrer vendredi"
+        }
+      ],
+      "key": "lea martin",
+      "meetings": [
+        {
+          "agent_provider": "claude",
+          "agent_session_id": "session-1",
+          "call_app": "teams",
+          "confidential": false,
+          "correlation": "on_demand",
+          "ended_at": "2026-03-02T09:00:00+01:00",
+          "id": "m1",
+          "project_id": 1,
+          "roles": [
+            "guest"
+          ],
+          "started_at": "2026-03-02T09:00:00+01:00",
+          "status": "done",
+          "title": "Point Nova",
+          "title_source": "calendar"
+        }
+      ],
+      "name": "Léa Martin",
+      "open_actions": [
+        {
+          "check": {
+            "checked_at": "2026-03-02T09:00:00+01:00",
+            "evidence": "Brouillon présent",
+            "status": "in_progress",
+            "url": "https://example.com/note"
+          },
+          "due": "2026-03-06",
+          "id": 1,
+          "meeting_id": "m1",
+          "meeting_started_at": "2026-03-02T09:00:00+01:00",
+          "meeting_title": "Point Nova",
+          "owner": "Eux-2",
+          "owner_display_name": "Sacha",
+          "status": "open",
+          "text": "Publier la note"
+        }
+      ],
+      "spellings": [
+        {
+          "key": "lea martin",
+          "merged": false,
+          "name": "Léa Martin"
+        },
+        {
+          "key": "l martin",
+          "merged": true,
+          "name": "L. Martin"
+        }
+      ]
+    },
+    {
+      "decisions": [],
+      "key": "lea martin",
+      "meetings": [
+        {
+          "agent_provider": null,
+          "agent_session_id": null,
+          "call_app": null,
+          "confidential": false,
+          "correlation": null,
+          "ended_at": null,
+          "id": "m1",
+          "project_id": null,
+          "roles": [
+            "speaker"
+          ],
+          "started_at": "2026-03-02T09:00:00+01:00",
+          "status": "done",
+          "title": null,
+          "title_source": null
+        }
+      ],
+      "name": "Léa Martin",
+      "open_actions": [],
+      "spellings": [
+        {
+          "key": "lea martin",
+          "merged": false,
+          "name": "Léa Martin"
+        }
+      ]
+    }
+  ],
+  "PersonMeeting": [
+    {
+      "agent_provider": "claude",
+      "agent_session_id": "session-1",
+      "call_app": "teams",
+      "confidential": false,
+      "correlation": "on_demand",
+      "ended_at": "2026-03-02T09:00:00+01:00",
+      "id": "m1",
+      "project_id": 1,
+      "roles": [
+        "guest",
+        "owner"
+      ],
+      "started_at": "2026-03-02T09:00:00+01:00",
+      "status": "done",
+      "title": "Point Nova",
+      "title_source": "calendar"
+    },
+    {
+      "agent_provider": null,
+      "agent_session_id": null,
+      "call_app": null,
+      "confidential": false,
+      "correlation": null,
+      "ended_at": null,
+      "id": "m1",
+      "project_id": null,
+      "roles": [
+        "speaker"
+      ],
+      "started_at": "2026-03-02T09:00:00+01:00",
+      "status": "done",
+      "title": null,
+      "title_source": null
+    }
+  ],
+  "PersonRef": [
+    {
+      "key": "lea martin",
+      "name": "Léa Martin"
+    }
+  ],
+  "PersonSpelling": [
+    {
+      "key": "l martin",
+      "merged": true,
+      "name": "L. Martin"
+    }
+  ],
+  "PersonSummary": [
+    {
+      "key": "lea martin",
+      "last_met": "2026-03-02T09:00:00+01:00",
+      "meetings": 3,
+      "name": "Léa Martin"
     }
   ],
   "PrepAnswer": [

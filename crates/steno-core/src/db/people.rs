@@ -1,0 +1,175 @@
+//! People (issue #1035): the names the meetings already hold (calendar guests, named speakers,
+//! action owners), read for a person's page, and the spellings the user merged by hand
+//! (`person_merges`). The keys given here are already normalized (`core::people`).
+
+use super::Db;
+use super::rows::{MEETING_COLS, action_row, meeting_row};
+use crate::model::{Action, Decision, Meeting};
+use crate::now_iso;
+use anyhow::Result;
+use rusqlite::params;
+use std::collections::HashMap;
+
+/// What a name was in a meeting.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub(crate) enum Role {
+    /// A calendar guest or a participant typed by the user.
+    Guest,
+    /// A speaker the user or the summary named.
+    Speaker,
+    /// The owner of one of its actions.
+    Owner,
+}
+
+impl Role {
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Role::Guest => "guest",
+            Role::Speaker => "speaker",
+            Role::Owner => "owner",
+        }
+    }
+}
+
+/// A name found in a meeting that took place.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct NameSeen {
+    pub meeting_id: String,
+    pub name: String,
+    pub role: Role,
+    /// The action a [`Role::Owner`] name owns.
+    pub action_id: Option<i64>,
+}
+
+/// The names of the meetings that took place (planned ones left out), most recent meeting first.
+/// A speaker counts once named; an action owner is read as its speaker's name when it is a speaker
+/// label of its meeting, and left out when that label has no name.
+const NAMES_SEEN: &str = "\
+    SELECT m.id, p.name, 0, NULL, unixepoch(m.started_at) AS t FROM meeting_participants p JOIN meetings m ON m.id = p.meeting_id \
+      WHERE m.status <> 'planned' AND (?1 IS NULL OR m.id = ?1) \
+    UNION ALL \
+    SELECT m.id, s.display_name, 1, NULL, unixepoch(m.started_at) FROM speakers s JOIN meetings m ON m.id = s.meeting_id \
+      WHERE m.status <> 'planned' AND (?1 IS NULL OR m.id = ?1) AND COALESCE(s.display_name, '') <> '' \
+    UNION ALL \
+    SELECT m.id, COALESCE(NULLIF(s.display_name, ''), a.owner), 2, a.id, unixepoch(m.started_at) FROM actions a \
+      JOIN meetings m ON m.id = a.meeting_id \
+      LEFT JOIN speakers s ON s.meeting_id = a.meeting_id AND s.label = a.owner \
+      WHERE m.status <> 'planned' AND (?1 IS NULL OR m.id = ?1) AND COALESCE(a.owner, '') <> '' \
+        AND (COALESCE(s.display_name, '') <> '' \
+             OR NOT EXISTS (SELECT 1 FROM segments g WHERE g.meeting_id = a.meeting_id AND g.speaker = a.owner)) \
+    ORDER BY t DESC, 1, 3, 4";
+
+impl Db {
+    /// The names seen in the meetings that took place, or in the meeting `meeting_id` only, most
+    /// recent meeting first.
+    pub(crate) fn names_seen(&self, meeting_id: Option<&str>) -> Result<Vec<NameSeen>> {
+        self.with(|c| {
+            let mut st = c.prepare(NAMES_SEEN)?;
+            let rows = st.query_map(params![meeting_id], |r| {
+                Ok(NameSeen {
+                    meeting_id: r.get(0)?,
+                    name: r.get::<_, Option<String>>(1)?.unwrap_or_default(),
+                    role: match r.get::<_, i64>(2)? {
+                        0 => Role::Guest,
+                        1 => Role::Speaker,
+                        _ => Role::Owner,
+                    },
+                    action_id: r.get(3)?,
+                })
+            })?;
+            rows.collect()
+        })
+    }
+
+    /// The spellings merged by hand: a name key → the key of the person it belongs to.
+    pub(crate) fn person_merges(&self) -> Result<HashMap<String, String>> {
+        self.with(|c| {
+            let mut st = c.prepare("SELECT name_key, person_key FROM person_merges")?;
+            let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+            rows.collect()
+        })
+    }
+
+    /// Merges the person `other` into the person `keep` (both keys of people not merged into
+    /// anyone): `other` and the spellings merged into it now belong to `keep`.
+    pub(crate) fn merge_people(&self, keep: &str, other: &str) -> Result<()> {
+        self.tx(|t| {
+            t.execute("UPDATE person_merges SET person_key = ?1 WHERE person_key = ?2", params![keep, other])?;
+            // `keep` was its own person: it never stays merged into someone else.
+            t.execute("DELETE FROM person_merges WHERE name_key = ?1", [keep])?;
+            t.execute(
+                "INSERT INTO person_merges (name_key, person_key, merged_at) VALUES (?1, ?2, ?3) \
+                 ON CONFLICT(name_key) DO UPDATE SET person_key = excluded.person_key, merged_at = excluded.merged_at",
+                params![other, keep, now_iso()],
+            )?;
+            Ok(())
+        })
+    }
+
+    /// The spelling `name_key` is its own person again. `false` when it was not merged.
+    pub(crate) fn separate_person(&self, name_key: &str) -> Result<bool> {
+        let n = self.with(|c| c.execute("DELETE FROM person_merges WHERE name_key = ?1", [name_key]))?;
+        Ok(n > 0)
+    }
+
+    /// The meetings `ids`, most recent first.
+    pub(crate) fn meetings_by_ids(&self, ids: &[String]) -> Result<Vec<Meeting>> {
+        let ids = serde_json::to_string(ids)?;
+        self.with(|c| {
+            let mut st = c.prepare(&format!(
+                "SELECT {MEETING_COLS} FROM meetings WHERE id IN (SELECT value FROM json_each(?1)) \
+                 ORDER BY unixepoch(started_at) DESC, id"
+            ))?;
+            let rows = st.query_map([&ids], meeting_row)?;
+            rows.collect()
+        })
+    }
+
+    /// The open actions among `ids`, with their meeting, most recent meeting first.
+    pub(crate) fn open_actions_by_ids(&self, ids: &[i64]) -> Result<Vec<Action>> {
+        let ids = serde_json::to_string(ids)?;
+        self.with(|c| {
+            let mut st = c.prepare(
+                "SELECT a.id, a.meeting_id, a.owner, a.text, a.due, a.status, a.check_status, a.check_evidence, a.check_url, a.checked_at, \
+                 m.title, m.started_at, s.display_name \
+                 FROM actions a JOIN meetings m ON m.id = a.meeting_id \
+                 LEFT JOIN speakers s ON s.meeting_id = a.meeting_id AND s.label = a.owner \
+                 WHERE a.id IN (SELECT value FROM json_each(?1)) AND COALESCE(a.status, 'open') = 'open' \
+                 ORDER BY unixepoch(m.started_at) DESC, a.id",
+            )?;
+            let rows = st.query_map([&ids], |r| {
+                let mut a = action_row(r)?;
+                a.meeting_title = r.get(10)?;
+                a.meeting_started_at = r.get(11)?;
+                a.owner_display_name = r.get(12)?;
+                Ok(a)
+            })?;
+            rows.collect()
+        })
+    }
+
+    /// The decisions of the meetings `ids`, most recent meeting first.
+    pub(crate) fn decisions_of_meetings(&self, ids: &[String]) -> Result<Vec<Decision>> {
+        let ids = serde_json::to_string(ids)?;
+        self.with(|c| {
+            let mut st = c.prepare(
+                "SELECT d.id, d.meeting_id, d.text, m.started_at, d.replaced_in, d.replaced_by, m.title FROM decisions d \
+                 JOIN meetings m ON m.id = d.meeting_id \
+                 WHERE m.id IN (SELECT value FROM json_each(?1)) AND COALESCE(d.text, '') <> '' \
+                 ORDER BY unixepoch(m.started_at) DESC, d.id",
+            )?;
+            let rows = st.query_map([&ids], |r| {
+                Ok(Decision {
+                    id: r.get(0)?,
+                    meeting_id: r.get(1)?,
+                    text: r.get::<_, Option<String>>(2)?.unwrap_or_default(),
+                    created_at: r.get::<_, Option<String>>(3)?.unwrap_or_default(),
+                    replaced_in: r.get(4)?,
+                    replaced_by: r.get::<_, Option<String>>(4)?.and(r.get(5)?),
+                    meeting_title: r.get(6)?,
+                })
+            })?;
+            rows.collect()
+        })
+    }
+}

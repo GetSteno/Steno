@@ -1406,3 +1406,32 @@ fn tags_migration_keeps_meetings_without_tags() {
     db.with(|c| c.execute("DELETE FROM meetings WHERE id='old'", [])).unwrap();
     assert!(db.list_tags(true).unwrap().is_empty(), "deleted with the meeting");
 }
+
+/// Spellings merged by hand (issue #1035): the table is added to an existing database whose
+/// meetings already name people, without merging anyone, a merge flattens the person it merges,
+/// and « delete everything » empties it.
+#[test]
+fn person_merges_migration() {
+    use rusqlite_migration::{M, Migrations};
+    let mut conn = Connection::open_in_memory().unwrap();
+    conn.pragma_update(None, "foreign_keys", "ON").unwrap();
+    // Every migration before `030_person_merges.sql`.
+    Migrations::new(MIGRATIONS[..28].iter().map(|sql| M::up(sql)).collect()).to_latest(&mut conn).unwrap();
+    conn.execute_batch(
+        "INSERT INTO meetings (id, title, started_at, status, confidential) VALUES ('old', 'Daily', '2026-11-02T09:30:00+01:00', 'done', 0);
+         INSERT INTO meeting_participants (meeting_id, name, source) VALUES ('old', 'Léa Martin', 'calendar');",
+    )
+    .unwrap();
+    migrations().to_latest(&mut conn).unwrap();
+    let db = Db { conn: Arc::new(Mutex::new(conn)), path: None };
+    assert!(db.person_merges().unwrap().is_empty());
+    let seen = db.names_seen(Some("old")).unwrap();
+    assert_eq!(seen.iter().map(|n| n.name.as_str()).collect::<Vec<_>>(), ["Léa Martin"]);
+    db.merge_people("l martin", "martin l").unwrap();
+    db.merge_people("lea martin", "l martin").unwrap();
+    let merges = db.person_merges().unwrap();
+    assert_eq!((merges["martin l"].as_str(), merges["l martin"].as_str()), ("lea martin", "lea martin"));
+    assert!(!merges.contains_key("lea martin"));
+    db.delete_all().unwrap();
+    assert!(db.person_merges().unwrap().is_empty());
+}

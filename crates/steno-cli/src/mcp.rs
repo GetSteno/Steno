@@ -533,6 +533,35 @@ mod tests {
         }
     }
 
+    /// The person pages (issue #1035) stay in the app: no tool gives them, and no answer about a
+    /// meeting says which person a name is or which spellings the user merged.
+    #[test]
+    fn person_pages_are_absent_from_every_tool() {
+        let db = Db::open_in_memory().unwrap();
+        db.insert_meeting(&meeting("pub", "Revue Nova")).unwrap();
+        let core = steno_core::core::Core::new(db.clone(), Default::default()).unwrap();
+        let guest = |name: &str| steno_core::planning::Participant { name: name.into(), email: None, source: "calendar".into() };
+        core.set_participants("pub", &[guest("Léa Martin"), guest("L. Martin")]).unwrap();
+        core.merge_people("Léa Martin", "L. Martin").unwrap();
+        assert_eq!(core.meeting_detail("pub").unwrap().unwrap().people.len(), 1, "the app's own page links the person");
+        let names = tools().to_string();
+        for word in ["person", "people", "personne", "participant"] {
+            assert!(!names.to_lowercase().contains(word), "{word}: {names}");
+        }
+        let args = json!({"id": "pub", "query": "Martin", "project": null});
+        for tool in tools().as_array().unwrap() {
+            let name = tool["name"].as_str().unwrap();
+            if name == "get_project" {
+                continue;
+            }
+            let msg = json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name": name, "arguments": args}});
+            let answer = handle(&db, &msg).unwrap().to_string();
+            for word in ["\"people\"", "lea martin", "l martin", "spellings", "merged"] {
+                assert!(!answer.contains(word), "{name}: {answer}");
+            }
+        }
+    }
+
     #[test]
     fn malformed_tool_calls_are_invalid_params() {
         let db = Db::open_in_memory().unwrap();

@@ -31,6 +31,7 @@
   import Live from './Live.svelte';
   import Search from './Search.svelte';
   import Actions from './Actions.svelte';
+  import Person from './Person.svelte';
   import Projects from './Projects.svelte';
   import Settings from './Settings.svelte';
   import { t, tn } from '../lib/i18n.svelte';
@@ -366,6 +367,8 @@
           <Search />
         {:else if section === 'actions'}
           <Actions />
+        {:else if section === 'people'}
+          {#key router.route.parts[1]}<Person personKey={router.route.parts[1] ?? ''} />{/key}
         {:else if section === 'projects'}
           <Projects />
         {:else if section === 'settings'}

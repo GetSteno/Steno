@@ -3,7 +3,8 @@
   import { onMount, untrack } from 'svelte';
   import { api, onEvent, onResync } from '../lib/api';
   import { router, href, setQuery } from '../lib/router.svelte';
-  import type { Request, SearchHit, TagCount } from '../lib/types';
+  import type { PersonSummary, Request, SearchHit, TagCount } from '../lib/types';
+  import { personHref } from '../lib/people';
   import { cleanSnippet, debounce, highlight, requestAnnouncement, shortDate, time, dayLabel } from '../lib/format';
   import { prefs } from '../lib/prefs.svelte';
   import { toastError } from '../lib/ui.svelte';
@@ -21,6 +22,8 @@
   let tag = $state(router.route.query.tag ?? '');
   let tagList = $state<TagCount[]>([]);
   let hits = $state<SearchHit[]>([]);
+  // People whose name matches the query (#1035): a link to their page.
+  let people = $state<PersonSummary[]>([]);
   let searched = $state('');
   let aiReq = $state<Request | null>(null);
   /** Read out by screen readers when the AI answers or fails (#289). */
@@ -38,16 +41,27 @@
     setQuery({ q: q || null, project: projectId || null, tag: tag || null });
     if (!q) {
       hits = [];
+      people = [];
       searched = '';
       return;
     }
     try {
+      void findPeople(q, my);
       const h = await api.search(q, scope, tag || undefined);
       if (my !== seq) return;
       hits = h;
       searched = q;
     } catch (e) {
       if (my === seq) toastError(e);
+    }
+  }
+  /** The people whose name matches (#1035), apart from the hits: a failure here hides none of them. */
+  async function findPeople(q: string, my: number) {
+    try {
+      const p = await api.findPeople(q);
+      if (my === seq) people = p ?? [];
+    } catch {
+      if (my === seq) people = [];
     }
   }
   const runSoon = debounce(run, 200);
@@ -198,6 +212,22 @@
     {/if}
 
     <p class="sr-only" role="status">{resultsStatus}</p>
+    {#if searched && people.length}
+      <section class="people" aria-labelledby="people-title">
+        <h2 id="people-title" class="label">{t('Personnes')}</h2>
+        <ul class="row wrap">
+          {#each people as p (p.key)}
+            <li>
+              <a class="person" href={personHref(p.key)}>
+                <Icon name="user" size={13} />
+                <span>{p.name}</span>
+                <span class="faint small tnum">{tn(p.meetings, '{n} réunion', '{n} réunions')}</span>
+              </a>
+            </li>
+          {/each}
+        </ul>
+      </section>
+    {/if}
     {#if searched}
       <p class="faint small count tnum">{tn(hits.length, '{n} résultat', '{n} résultats')} {tn(groups.length, 'dans {n} réunion', 'dans {n} réunions')}</p>
       {#if capped}<p class="faint small count">{t('Seuls les {n} résultats les plus pertinents de chaque type sont affichés : affinez la recherche pour voir les autres.', { n: SEARCH_LIMIT })}</p>{/if}
@@ -268,6 +298,12 @@
   .ai { margin-bottom: 24px; animation: appear var(--t) var(--ease); }
   .ai .label { margin-bottom: 8px; }
   .count { margin-bottom: 10px; }
+  .people { margin-bottom: 18px; }
+  .people .label { margin-bottom: 8px; }
+  .people ul { gap: 8px; padding: 0; }
+  .person { display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 12px; border-radius: var(--r-pill); border: 1px solid var(--line); background: var(--surface); color: inherit; text-decoration: none; box-shadow: var(--shadow-sm); }
+  .person :global(.icon) { color: var(--text-3); }
+  .person:hover { background: var(--hover); color: var(--accent-text); }
   .group {
     margin-bottom: 14px;
     border: 1px solid var(--line);

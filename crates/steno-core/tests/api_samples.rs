@@ -242,6 +242,7 @@ fn detail(full: bool) -> MeetingDetail {
         ],
         import: full.then(|| MeetingImport { from: some("Sacha"), imported_at: AT.into(), exported_at: AT.into() }),
         tags: vec!["à relire".into(); list(1)],
+        people: vec![PersonRef { key: "lea martin".into(), name: "Léa Martin".into() }; list(1)],
     }
 }
 
@@ -976,6 +977,34 @@ fn samples() -> Value {
         "Meeting": pair(meeting(true), meeting(false)),
         "MeetingSummary": pair(summary(true), summary(false)),
         "TagCount": json!([TagCount { tag: "recrutement".into(), meetings: 3 }]),
+        "PersonRef": json!([PersonRef { key: "lea martin".into(), name: "Léa Martin".into() }]),
+        "PersonSummary": json!([PersonSummary { key: "lea martin".into(), name: "Léa Martin".into(), meetings: 3, last_met: AT.into() }]),
+        "PersonSpelling": json!([PersonSpelling { name: "L. Martin".into(), key: "l martin".into(), merged: true }]),
+        "PersonMeeting": pair(
+            PersonMeeting { meeting: meeting(true), roles: vec!["guest".into(), "owner".into()] },
+            PersonMeeting { meeting: meeting(false), roles: vec!["speaker".into()] },
+        ),
+        "Person": pair(
+            Person {
+                key: "lea martin".into(),
+                name: "Léa Martin".into(),
+                spellings: vec![
+                    PersonSpelling { name: "Léa Martin".into(), key: "lea martin".into(), merged: false },
+                    PersonSpelling { name: "L. Martin".into(), key: "l martin".into(), merged: true },
+                ],
+                meetings: vec![PersonMeeting { meeting: meeting(true), roles: vec!["guest".into()] }],
+                open_actions: vec![action(true)],
+                decisions: vec![decision(true)],
+            },
+            Person {
+                key: "lea martin".into(),
+                name: "Léa Martin".into(),
+                spellings: vec![PersonSpelling { name: "Léa Martin".into(), key: "lea martin".into(), merged: false }],
+                meetings: vec![PersonMeeting { meeting: meeting(false), roles: vec!["speaker".into()] }],
+                open_actions: vec![],
+                decisions: vec![],
+            },
+        ),
         "Segment": pair(segment(true), segment(false)),
         "Request": pair(request(true), request(false)),
         "MeetingDetail": pair(detail(true), detail(false)),

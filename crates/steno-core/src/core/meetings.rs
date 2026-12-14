@@ -10,12 +10,12 @@ impl Core {
     // ------------------------------------------------------------------ réunions
 
     /// A meeting as the interface shows it: its requests' errors and refusals in the language of
-    /// the settings (`Inner::localized_request`).
+    /// the settings (`Inner::localized_request`), and its people as links to their page (#1035).
     pub fn meeting_detail(&self, id: &str) -> Result<Option<MeetingDetail>> {
-        Ok(self.inner.db.meeting_detail(id)?.map(|mut d| {
-            d.requests = d.requests.into_iter().map(|r| self.inner.localized_request(r)).collect();
-            d
-        }))
+        let Some(mut d) = self.inner.db.meeting_detail(id)? else { return Ok(None) };
+        d.requests = d.requests.into_iter().map(|r| self.inner.localized_request(r)).collect();
+        d.people = self.meeting_people(id)?;
+        Ok(Some(d))
     }
 
     /// Makes a meeting confidential, or not. Becoming confidential also removes its automatic

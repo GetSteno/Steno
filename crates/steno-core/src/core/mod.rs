@@ -12,6 +12,9 @@ mod extracts_tests;
 mod meetings;
 #[cfg(test)]
 mod notepad_tests;
+mod people;
+#[cfg(test)]
+mod people_tests;
 #[cfg(test)]
 mod privacy_tests;
 mod projects;
