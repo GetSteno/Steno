@@ -290,6 +290,14 @@ propose un message à coller dans le chat de l'appel. Détails dans
   pouvez retirer) et dans `search_meetings` de `steno mcp` (un filtre `tag`). Vous seul les tapez :
   l'IA n'en propose jamais. Une réunion confidentielle garde ses étiquettes sur cet ordinateur et
   reste hors de `steno mcp` et des exports, comme avant.
+- **Personnes** : le nom d'un participant, sous le titre d'une réunion ou dans la Recherche, ouvre
+  sa page : ses réunions, tous projets confondus (la plus récente d'abord), les actions qu'il doit
+  encore (celles en retard d'abord) et les décisions de ces réunions. Elle est réunie sur cet
+  ordinateur à partir des invités du calendrier, des intervenants nommés et des responsables
+  d'actions, sans appel à une IA, sans photo ni recherche ailleurs. Le même nom écrit autrement
+  (« L. Martin ») se réunit à la main avec « Même personne qu'un autre nom… », et se sépare d'un
+  clic. Les réunions confidentielles y figurent (la page reste sur l'ordinateur) ; `steno mcp` ne
+  donne pas cette page.
 - **Historique** : recherche plein texte, décisions et actions, questions en langage naturel,
   et serveur MCP `steno mcp` (lecture seule) pour vos agents, qui expose aussi les projets (état,
   actions en attente avec leur vérification, décisions valables) et vos extraits, et filtre chaque

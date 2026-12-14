@@ -161,6 +161,64 @@ pub struct TagCount {
     pub meetings: i64,
 }
 
+/// A person met in meetings (#1035), as a link: the page `get_person` opens with `key`.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct PersonRef {
+    /// What the person is found by: the key of their main spelling (lowercase, accents and
+    /// punctuation aside).
+    pub key: String,
+    /// As shown: their spelling used in the most meetings.
+    pub name: String,
+}
+
+/// A person found by `find_people`.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct PersonSummary {
+    pub key: String,
+    pub name: String,
+    /// Meetings they were in (as a guest, a named speaker or an action owner).
+    pub meetings: i64,
+    /// Start of the most recent one.
+    pub last_met: String,
+}
+
+/// One way a person's name is written in the meetings.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct PersonSpelling {
+    /// As shown (the most used form of this key).
+    pub name: String,
+    pub key: String,
+    /// Merged by hand into the person (`separate_person` undoes it); `false` for the main one.
+    pub merged: bool,
+}
+
+/// A meeting of a person's page, with what they were in it.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct PersonMeeting {
+    #[serde(flatten)]
+    pub meeting: Meeting,
+    /// `guest` (calendar or typed participant), `speaker` (a named speaker), `owner` (owns one of
+    /// its actions), in that order.
+    pub roles: Vec<String>,
+}
+
+/// A person's page (`get_person`), built from the meetings only: no AI, no lookup elsewhere.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Person {
+    pub key: String,
+    pub name: String,
+    /// Every spelling of the person, the main one first, then the merged ones in reading order.
+    pub spellings: Vec<PersonSpelling>,
+    /// Their meetings, most recent first (confidential ones included: the page stays on the
+    /// computer).
+    pub meetings: Vec<PersonMeeting>,
+    /// Open actions they own: late ones first (oldest due date first), then most recent meeting
+    /// first.
+    pub open_actions: Vec<Action>,
+    /// Decisions of their meetings, most recent meeting first.
+    pub decisions: Vec<Decision>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Segment {
     pub id: i64,
@@ -499,6 +557,10 @@ pub struct MeetingDetail {
     /// The meeting's tags (#1034), as in [`MeetingSummary::tags`]; absent when it has none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tags: Vec<String>,
+    /// The people of the meeting (#1035), links to their page, in reading order: given to the
+    /// app's interface only (`Core::meeting_detail`), never to `steno mcp`; absent when none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub people: Vec<PersonRef>,
 }
 
 /// An imported meeting's origin (`.steno` file, see `crate::share`).

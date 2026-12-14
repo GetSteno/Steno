@@ -7,6 +7,7 @@ import { MAIN_SECTIONS, SETTINGS_SECTIONS } from './sections';
 /** Window title of a route: `<view> — Sténo`, translated. Unknown sections show the meetings. */
 export function documentTitle(route: Route): string {
   const id = route.parts[0];
+  if (id === 'people') return `${t('Personne')} — Sténo`;
   const main = MAIN_SECTIONS.find((s) => s.id === id) ?? MAIN_SECTIONS[0];
   let label: string = main.label;
   if (main.id === 'settings') {

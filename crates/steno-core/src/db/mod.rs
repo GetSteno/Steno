@@ -10,6 +10,7 @@ mod maintenance;
 mod meeting_audio;
 mod meetings;
 mod merges;
+mod people;
 mod privacy;
 mod projects;
 mod recordings;
@@ -31,6 +32,7 @@ pub use extracts::{ExtractFilter, MAX_EXTRACT_SENTENCES, MAX_EXTRACT_TITLE};
 pub(crate) use jobs::{AbandonedJob, RecoveredJobs};
 pub(crate) use meetings::AgentSession;
 pub(crate) use merges::MergedMeeting;
+pub(crate) use people::{NameSeen, Role};
 pub(crate) use privacy::Withdrawn;
 pub(crate) use projects::{CarriedAction, ExportedReport, NewProject, TitledMeeting};
 pub(crate) use recordings::ImportedRecording;
@@ -78,6 +80,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("migrations/026_report_edits.sql"),
     include_str!("migrations/028_chapters.sql"),
     include_str!("migrations/029_meeting_tags.sql"),
+    include_str!("migrations/030_person_merges.sql"),
 ];
 
 fn migrations() -> Migrations<'static> {

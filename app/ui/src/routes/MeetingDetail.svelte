@@ -15,6 +15,7 @@
   import PlannedPanel from './meeting/PlannedPanel.svelte';
   import MeetingAudioBar from '../lib/components/MeetingAudioBar.svelte';
   import MeetingTags from '../lib/components/MeetingTags.svelte';
+  import { personHref } from '../lib/people';
   import { player } from '../lib/audioPlayer.svelte';
   import { i18n, t, tk, tn } from '../lib/i18n.svelte';
   import { loadProjects, pickable, projects } from '../lib/projects.svelte';
@@ -305,6 +306,14 @@
       </div>
       {#if m.status !== 'planned'}
         <div class="row tagsrow"><Icon name="tag" size={13} /><MeetingTags meetingId={m.id} tags={detail.tags ?? []} /></div>
+        {#if detail.people?.length}
+          <div class="row peoplerow">
+            <Icon name="users" size={13} />
+            <ul class="people" aria-label={t('Participants')}>
+              {#each detail.people as p (p.key)}<li><a href={personHref(p.key)} title={t('Réunions, actions et décisions de {name}', { name: p.name })}>{p.name}</a></li>{/each}
+            </ul>
+          </div>
+        {/if}
       {/if}
       {#if audio}<MeetingAudioBar meeting={m} {audio} changed={setAudio} />{/if}
       {#if update}
@@ -383,6 +392,10 @@
   .tools { gap: 2px; color: var(--text-2); }
   .btn.on { color: var(--warn); background: var(--warn-soft); }
   .tagsrow { gap: 6px; margin-top: 6px; color: var(--text-2); align-items: center; }
+  .peoplerow { gap: 6px; margin-top: 6px; color: var(--text-2); align-items: center; }
+  .people { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 6px; font-size: var(--fs-meta); }
+  .people a { display: inline-flex; align-items: center; height: 22px; padding: 0 9px; border-radius: var(--r-pill); background: var(--surface-2); color: var(--text-2); text-decoration: none; }
+  .people a:hover { background: var(--accent-soft); color: var(--accent-text); }
   .meta { gap: 6px 14px; margin-top: 8px; color: var(--text-2); font-size: 12.5px; }
   .imported { display: flex; align-items: center; gap: 6px; margin-top: 4px; overflow-wrap: anywhere; }
   .imported :global(.icon) { color: var(--text-3); flex: none; }

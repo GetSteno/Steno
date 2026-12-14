@@ -720,6 +720,7 @@ impl Db {
             drafts: self.drafts(id)?,
             import: self.meeting_import(id)?,
             tags: self.meeting_tags(id)?,
+            people: vec![],
             meeting,
         }))
     }

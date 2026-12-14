@@ -11,8 +11,9 @@ import type {
   ImportOutcome, MeetingImport, Report, ReportRef, SharePreview, BulkOutcome,
   LeftOutMeeting, ProjectFileExport, ProjectFilePreview, ProjectImportOutcome, MergeCandidate, MergeOutcome,
   ArchiveFileOutcome, ArchiveFilePreview, ArchiveImportOutcome, ArchivePreview, SelectionArchive, SelectionShare, Extract,
-  RecordingImport, RecordingPreview, Chapter, ExtractSuggestion,
+  RecordingImport, RecordingPreview, Chapter, ExtractSuggestion, Person, PersonRef, PersonSummary,
 } from './types';
+import type { PersonRole } from './people';
 import {
   LIVE_SCRIPT, TEAMS_TITLE, defaultSettings, iso, nextIds, seedAgents, seedAudioDevices, seedConnectors,
   seedHistoryRequests, seedLocalModels, seedMeetings, seedModels, seedRepos, type MeetingStore, MOCK_BUILTIN_TEMPLATES,
@@ -914,6 +915,97 @@ export function createMockBackend(): Backend {
   // --- Préparation des réunions : calendrier, réunions prévues, participants ---
   const participants = new Map<string, Participant[]>();
   const eventLinks = new Map<string, string>();
+
+  // --- People (#1035): a person's page, from the guests, the named speakers and the action owners ---
+  // Seeded guests: « Sophie Bernard » of the calendar is the « Sophie » who speaks, two spellings
+  // to merge by hand.
+  participants.set('revue-archi-brindille', [
+    { name: 'Sophie Bernard', email: 'sophie@brindille.example', source: 'calendar' },
+    { name: 'Marie', email: null, source: 'calendar' },
+  ]);
+  participants.set('daily-orion', [{ name: 'Marie', email: null, source: 'calendar' }]);
+  const personMerges = new Map<string, string>();
+  /** As the core's `text::normalize`: lowercase, no accents, punctuation as spaces. */
+  const personKey = (s: string) =>
+    s.normalize('NFD').replace(/\p{M}/gu, '').replace(/œ/gi, 'oe').replace(/æ/gi, 'ae').toLowerCase()
+      .replace(/[^\p{L}\p{N}_-]+/gu, ' ').split(' ').map((w) => w.replace(/^[-_]+|[-_]+$/g, '')).filter(Boolean).join(' ');
+  const isSpeakerLabel = (n: string) => ['Moi', 'Eux', 'Salle'].includes(n) || /^Eux-\d+$/.test(n);
+  const personRoot = (key: string) => personMerges.get(key) ?? key;
+  type Seen = { m: MeetingStore; name: string; key: string; role: PersonRole; action?: Action };
+  /** The names of the meetings that took place, most recent meeting first. */
+  function namesSeen(): Seen[] {
+    const out: Seen[] = [];
+    const done = meetings.filter((x) => x.meeting.status !== 'planned').sort((a, b) => Date.parse(b.meeting.started_at) - Date.parse(a.meeting.started_at));
+    for (const m of done) {
+      const add = (raw: string, role: PersonRole, action?: Action) => {
+        const name = raw.trim();
+        const key = personKey(name);
+        if (key && !isSpeakerLabel(name)) out.push({ m, name, key, role, action });
+      };
+      for (const p of participants.get(m.meeting.id) ?? []) add(p.name, 'guest');
+      for (const s of m.speakers) if (s.display_name) add(s.display_name, 'speaker');
+      for (const a of m.actions) {
+        if (!a.owner) continue;
+        const named = m.speakers.find((s) => s.label === a.owner)?.display_name;
+        if (named) add(named, 'owner', a);
+        else if (!m.speakers.some((s) => s.label === a.owner) && !m.segments.some((g) => g.speaker === a.owner)) add(a.owner, 'owner', a);
+      }
+    }
+    return out;
+  }
+  /** What is known of the person `root`: spellings (key → form → meetings), meetings and roles, actions. */
+  function personFound(root: string, seen: Seen[]) {
+    const forms = new Map<string, Map<string, Set<string>>>();
+    const met = new Map<string, Set<PersonRole>>();
+    const actions: Action[] = [];
+    for (const x of seen.filter((s) => personRoot(s.key) === root)) {
+      const f = forms.get(x.key) ?? new Map<string, Set<string>>();
+      forms.set(x.key, f.set(x.name, (f.get(x.name) ?? new Set()).add(x.m.meeting.id)));
+      met.set(x.m.meeting.id, (met.get(x.m.meeting.id) ?? new Set()).add(x.role));
+      if (x.action && !actions.includes(x.action)) actions.push(x.action);
+    }
+    const form = (key: string) => {
+      let best: [string, number] | null = null;
+      for (const [name, ms] of forms.get(key) ?? []) if (!best || ms.size > best[1]) best = [name, ms.size];
+      return best?.[0];
+    };
+    const keyMeetings = (key: string) => new Set([...(forms.get(key)?.values() ?? [])].flatMap((s) => [...s])).size;
+    const name = form(root) ?? form([...forms.keys()].sort((a, b) => keyMeetings(b) - keyMeetings(a) || a.localeCompare(b))[0] ?? root) ?? root;
+    return { forms, met, actions, form, name };
+  }
+  function personPage(given: string): Person | null {
+    const root = personRoot(personKey(given));
+    if (!root) return null;
+    const seen = namesSeen();
+    const f = personFound(root, seen);
+    if (!f.met.size) return null;
+    const order: PersonRole[] = ['guest', 'speaker', 'owner'];
+    const today = iso(new Date()).slice(0, 10);
+    const late = (a: Action) => !!a.due && /^\d{4}-\d{2}-\d{2}/.test(a.due) && a.due.slice(0, 10) < today;
+    const ms = meetings.filter((x) => f.met.has(x.meeting.id)).sort((a, b) => Date.parse(b.meeting.started_at) - Date.parse(a.meeting.started_at));
+    const open = f.actions.filter((a) => a.status === 'open').map(actionWithMeeting)
+      .sort((a, b) => Date.parse(b.meeting_started_at ?? '') - Date.parse(a.meeting_started_at ?? ''));
+    return clone({
+      key: root,
+      name: f.name,
+      spellings: [...f.forms.keys()]
+        .sort((a, b) => Number(a !== root) - Number(b !== root) || personKey(f.form(a) ?? a).localeCompare(personKey(f.form(b) ?? b)))
+        .map((k) => ({ name: f.form(k) ?? k, key: k, merged: k !== root })),
+      meetings: ms.map((x) => ({ ...x.meeting, roles: order.filter((r) => f.met.get(x.meeting.id)!.has(r)) })),
+      open_actions: [...open.filter(late).sort((a, b) => (a.due ?? '').localeCompare(b.due ?? '')), ...open.filter((a) => !late(a))],
+      decisions: ms.flatMap((x) => x.decisions.filter((d) => d.text).map((d) => ({ ...d, meeting_title: x.meeting.title }))),
+    });
+  }
+  function meetingPeople(id: string): PersonRef[] {
+    const seen = namesSeen();
+    const roots = [...new Set(seen.filter((s) => s.m.meeting.id === id).map((s) => personRoot(s.key)))];
+    return roots.map((r) => ({ key: r, name: personFound(r, seen).name })).sort((a, b) => personKey(a.name).localeCompare(personKey(b.name)));
+  }
+  const personGiven = (v: unknown) => {
+    const s = String(v ?? '');
+    if ([...s].length > 200) throw 'Nom trop long (plus de 200 caractères).';
+    return s;
+  };
   const at = (days: number, h: number, m = 0) => {
     const d = new Date();
     d.setDate(d.getDate() + days);
@@ -1391,6 +1483,10 @@ export function createMockBackend(): Backend {
         refs: s.refs, decisions: s.decisions, actions: s.actions.map(actionWithMeeting), drafts: s.drafts,
         ...(imports.has(s.meeting.id) ? { import: imports.get(s.meeting.id) } : {}),
         ...(s.tags?.length ? { tags: sortTags(s.tags) } : {}),
+        ...(() => {
+          const people = meetingPeople(s.meeting.id);
+          return people.length ? { people } : {};
+        })(),
       };
       return clone(detail);
     },
@@ -1471,6 +1567,39 @@ export function createMockBackend(): Backend {
       }
       const order = sortTags([...counts.values()].map((c) => c.tag));
       return order.map((t) => counts.get(tagKey(t))!);
+    },
+    get_person: (a) => personPage(personGiven(a.key)),
+    find_people: (a) => {
+      const q = personKey(personGiven(a.query));
+      if (!q) return [];
+      const seen = namesSeen();
+      const roots: string[] = [];
+      for (const s of seen) if (!roots.includes(personRoot(s.key))) roots.push(personRoot(s.key));
+      const out: PersonSummary[] = [];
+      for (const r of roots) {
+        const f = personFound(r, seen);
+        if (![...f.forms.keys()].some((k) => k.includes(q))) continue;
+        const last = seen.find((s) => personRoot(s.key) === r)!.m.meeting.started_at;
+        out.push({ key: r, name: f.name, meetings: f.met.size, last_met: last });
+      }
+      return out.slice(0, 20);
+    },
+    merge_people: (a) => {
+      const [k, o] = [personKey(personGiven(a.key)), personKey(personGiven(a.other))];
+      const seen = namesSeen();
+      const [keep, other] = [personRoot(k), personRoot(o)];
+      if (!k || !o || !personFound(keep, seen).met.size || !personFound(other, seen).met.size) throw 'Personne introuvable.';
+      if (keep === other) throw 'C’est déjà la même personne.';
+      for (const [name, root] of personMerges) if (root === other) personMerges.set(name, keep);
+      personMerges.delete(keep);
+      personMerges.set(other, keep);
+      emit('steno://meetings', null);
+      return personPage(keep)!;
+    },
+    separate_person: (a) => {
+      const done = personMerges.delete(personKey(personGiven(a.key)));
+      if (done) emit('steno://meetings', null);
+      return done;
     },
     set_confidential: (a) => {
       const m = find(a.id as string).meeting;

@@ -83,6 +83,35 @@ pub(crate) fn list_tags(st: State<'_, AppState>) -> R<Vec<TagCount>> {
     st.core.db().list_tags(true).map_err(er)
 }
 
+/// A person's page (#1035): their meetings, open actions and decisions; `None` when no meeting
+/// holds that name.
+#[tauri::command(async)]
+pub(crate) fn get_person(window: tauri::WebviewWindow, st: State<'_, AppState>, key: String) -> R<Option<Person>> {
+    main_window_only(&window)?;
+    st.core.person(&key).map_err(er)
+}
+
+/// The people whose name contains `query` (the Search page, the merge field of a person's page).
+#[tauri::command(async)]
+pub(crate) fn find_people(window: tauri::WebviewWindow, st: State<'_, AppState>, query: String) -> R<Vec<PersonSummary>> {
+    main_window_only(&window)?;
+    st.core.find_people(&query).map_err(er)
+}
+
+/// The same person under two spellings: `other` now belongs to the person `key`.
+#[tauri::command(async)]
+pub(crate) fn merge_people(window: tauri::WebviewWindow, st: State<'_, AppState>, key: String, other: String) -> R<Person> {
+    main_window_only(&window)?;
+    st.core.merge_people(&key, &other).map_err(er)
+}
+
+/// A spelling merged by hand is its own person again.
+#[tauri::command(async)]
+pub(crate) fn separate_person(window: tauri::WebviewWindow, st: State<'_, AppState>, key: String) -> R<bool> {
+    main_window_only(&window)?;
+    st.core.separate_person(&key).map_err(er)
+}
+
 #[tauri::command(async)]
 pub(crate) fn set_confidential(window: tauri::WebviewWindow, st: State<'_, AppState>, id: String, on: bool) -> R<()> {
     main_window_only(&window)?;

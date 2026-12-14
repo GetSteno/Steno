@@ -262,6 +262,14 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
   mcp`'s `search_meetings` (a `tag` filter). Only you type them: the AI never proposes any. A
   confidential meeting keeps its tags on this computer and stays out of `steno mcp` and the exports
   as before.
+- **People**: a participant's name, under a meeting's title or on the Search page, opens their
+  page: their meetings across projects (most recent first), the actions they still owe (late ones
+  first) and the decisions of those meetings. It is gathered on this computer from the calendar
+  guests, the named speakers and the action owners, with no AI call, no photo and no lookup
+  elsewhere. The same name written another way ("L. Martin") is merged by hand with "Same person as
+  another name…", and separated again in one click.
+  Confidential meetings are listed there (the page stays on the computer); `steno mcp` does not
+  give this page.
 - **History**: full-text search, decisions and actions, natural-language questions, and a
   read-only MCP server (`steno mcp`) for your agents, which also exposes projects (status, open
   actions with their checks, standing decisions) and your extracts, and filters every tool by

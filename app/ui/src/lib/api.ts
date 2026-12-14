@@ -14,7 +14,7 @@ import type {
   AgentCapabilities, LocalModelStatus, ImportOutcome, OpenedMeetingFile, SharePreview, BulkOutcome,
   ProjectFilePreview, ProjectFileExport, ProjectImportOutcome, MergeOutcome,
   ShareSelection, SelectionShare, SelectionArchive, SavedSelectionArchive, ArchivePreview, ArchiveImportOutcome, Extract,
-  RecordingImport, RecordingPreview, Chapter, ExtractSuggestion, TagCount,
+  RecordingImport, RecordingPreview, Chapter, ExtractSuggestion, TagCount, Person, PersonSummary,
 } from './types';
 import { normalizeLiveState, normalizeSettings } from './listening';
 import { ApiError, apiError } from './errors';
@@ -395,6 +395,14 @@ export const api = {
   tagMeetings: (ids: string[], add: string[], remove: string[]) => call<number>('tag_meetings', { ids, add, remove }),
   /** Every tag used on a meeting, with its number of meetings. */
   listTags: () => call<TagCount[]>('list_tags'),
+  /** A person's page (#1035): their meetings, open actions and decisions; null when no meeting holds that name. */
+  getPerson: (key: string) => call<Person | null>('get_person', { key }),
+  /** The people whose name contains `query`, most recently met first (at most 20). */
+  findPeople: (query: string) => call<PersonSummary[]>('find_people', { query }),
+  /** The same person under two spellings: `other` now belongs to the person `key`. */
+  mergePeople: (key: string, other: string) => call<Person>('merge_people', { key, other }),
+  /** A spelling merged by hand is its own person again; false when it was not merged. */
+  separatePerson: (key: string) => call<boolean>('separate_person', { key }),
   setConfidential: (id: string, on: boolean) => call<null>('set_confidential', { id, on }),
   /** Whether the meeting keeps its audio (D-004): its state, size, length and cuts, never the audio. */
   getMeetingAudio: (id: string) => call<MeetingAudio>('get_meeting_audio', { id }),
