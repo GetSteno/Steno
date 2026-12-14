@@ -1,0 +1,175 @@
+#![cfg(test)]
+//! Tags on meetings (issue #1034): typed on a meeting or on several at once, a filter of the
+//! meetings list and of the search, counted for the suggestions, kept by a confidential meeting
+//! for the user only, and deleted with the meeting. Invented data only.
+
+use super::Core;
+use crate::Db;
+use crate::model::*;
+
+fn core() -> Core {
+    Core::new(Db::open_in_memory().unwrap(), Default::default()).unwrap()
+}
+
+fn meeting(id: &str, title: &str, confidential: bool) -> Meeting {
+    Meeting {
+        id: id.into(),
+        title: Some(title.into()),
+        title_source: Some("user".into()),
+        started_at: format!("2026-11-{}T10:00:00+01:00", &id[id.len() - 2..]),
+        ended_at: None,
+        status: "done".into(),
+        confidential,
+        agent_provider: None,
+        agent_session_id: None,
+        correlation: None,
+        call_app: None,
+        project_id: None,
+    }
+}
+
+fn tags(list: &[&str]) -> Vec<String> {
+    list.iter().map(|t| t.to_string()).collect()
+}
+
+/// Ids of the meetings `list_meetings` gives with the tag filter `tag`.
+fn listed(core: &Core, tag: &str) -> Vec<String> {
+    let f = MeetingFilter { tag: Some(tag.into()), ..Default::default() };
+    core.db().list_meetings(&f).unwrap().into_iter().map(|m| m.meeting.id).collect()
+}
+
+/// Three meetings: Nova (« Recrutement », « à relire »), Orion (« incident »), and a confidential
+/// one (« recrutement »), each with a summary saying « Brindille ».
+fn three() -> Core {
+    let core = core();
+    for (id, title, confidential) in
+        [("nova-21", "Entretien Nova", false), ("orion-22", "Daily Orion", false), ("paie-23", "Point paie", true)]
+    {
+        core.db().insert_meeting(&meeting(id, title, confidential)).unwrap();
+        core.db().save_report(id, &format!("# {title}\n\nBrindille"), None, None, false).unwrap();
+    }
+    core.set_meeting_tags("nova-21", &tags(&["Recrutement", "à relire"])).unwrap();
+    core.set_meeting_tags("orion-22", &tags(&["incident"])).unwrap();
+    core.set_meeting_tags("paie-23", &tags(&["recrutement"])).unwrap();
+    core
+}
+
+#[test]
+fn typed_tags_are_cleaned_and_one_tag_reads_the_same_everywhere() {
+    let core = core();
+    core.db().insert_meeting(&meeting("nova-21", "Entretien Nova", false)).unwrap();
+    core.db().insert_meeting(&meeting("orion-22", "Daily Orion", false)).unwrap();
+    let mut rx = core.subscribe();
+    let saved = core.set_meeting_tags("nova-21", &tags(&["  Recrutement ", "#à   relire", "recrutement", ""])).unwrap();
+    assert_eq!(saved, ["à relire", "Recrutement"]);
+    let events: Vec<_> = std::iter::from_fn(|| rx.try_recv().ok()).filter_map(|e| e.to_wire().map(|(name, _)| name)).collect();
+    assert!(events.contains(&"steno://meetings"), "{events:?}");
+    // Typed in another case on another meeting: the spelling already used.
+    assert_eq!(core.set_meeting_tags("orion-22", &tags(&["RECRUTEMENT", "Incident"])).unwrap(), ["Incident", "Recrutement"]);
+    assert_eq!(core.db().meeting_detail("orion-22").unwrap().unwrap().tags, ["Incident", "Recrutement"]);
+    // Replaced, not added to.
+    assert_eq!(core.set_meeting_tags("orion-22", &tags(&["incident"])).unwrap(), ["incident"]);
+    assert!(core.set_meeting_tags("orion-22", &[]).unwrap().is_empty());
+    assert!(core.db().meeting_detail("orion-22").unwrap().unwrap().tags.is_empty());
+
+    // Refused, nothing changed.
+    let err = core.set_meeting_tags("nova-21", &["x".repeat(41)]).unwrap_err().to_string();
+    assert_eq!(err, "étiquette trop longue (plus de 40 caractères)");
+    let many: Vec<String> = (0..31).map(|i| format!("t{i}")).collect();
+    assert_eq!(core.set_meeting_tags("nova-21", &many).unwrap_err().to_string(), "trop d'étiquettes sur une réunion (plus de 30)");
+    assert_eq!(core.set_meeting_tags("inconnue-01", &tags(&["x"])).unwrap_err().to_string(), "réunion introuvable");
+    assert_eq!(core.db().meeting_tags("nova-21").unwrap(), ["à relire", "Recrutement"]);
+}
+
+#[test]
+fn several_meetings_at_once() {
+    let core = three();
+    let ids = tags(&["nova-21", "orion-22", "absente-09"]);
+    // Added where missing (whatever its case), removed where present; an unknown id is left out.
+    assert_eq!(core.tag_meetings(&ids, &tags(&["À relire", "Revue Q4"]), &tags(&["INCIDENT"])).unwrap(), 2);
+    assert_eq!(core.db().meeting_tags("nova-21").unwrap(), ["à relire", "Recrutement", "Revue Q4"]);
+    assert_eq!(core.db().meeting_tags("orion-22").unwrap(), ["à relire", "Revue Q4"]);
+    // Nothing to change: nothing changed.
+    assert_eq!(core.tag_meetings(&ids, &tags(&["revue q4"]), &tags(&["absente"])).unwrap(), 0);
+    // A tag both added and removed is removed.
+    assert_eq!(core.tag_meetings(&tags(&["orion-22"]), &tags(&["Revue Q4"]), &tags(&["revue q4"])).unwrap(), 1);
+    assert_eq!(core.db().meeting_tags("orion-22").unwrap(), ["à relire"]);
+
+    // A meeting would go past 30 tags: refused as a whole, nothing changed.
+    let filler: Vec<String> = (0..28).map(|i| format!("lot {i}")).collect();
+    core.set_meeting_tags("nova-21", &[tags(&["Recrutement", "à relire"]), filler].concat()).unwrap();
+    let err = core.tag_meetings(&tags(&["orion-22", "nova-21"]), &tags(&["budget"]), &[]).unwrap_err().to_string();
+    assert_eq!(err, "trop d'étiquettes sur une réunion (plus de 30)");
+    assert_eq!(core.db().meeting_tags("orion-22").unwrap(), ["à relire"], "rolled back");
+    assert!(core.tag_meetings(&tags(&["../nova"]), &tags(&["x"]), &[]).is_err());
+}
+
+#[test]
+fn a_tag_filters_the_list_and_the_search() {
+    let core = three();
+    let db = core.db();
+    assert_eq!(listed(&core, "recrutement"), ["paie-23", "nova-21"], "the user's own list has the confidential one");
+    assert_eq!(listed(&core, " #À RELIRE "), ["nova-21"]);
+    assert!(listed(&core, "inconnue").is_empty());
+    assert_eq!(listed(&core, "  ").len(), 3, "an empty filter filters nothing");
+    let all = db.list_meetings(&MeetingFilter::default()).unwrap();
+    let nova = all.iter().find(|m| m.meeting.id == "nova-21").unwrap();
+    assert_eq!(nova.tags, ["à relire", "Recrutement"]);
+    let json = serde_json::to_value(&all).unwrap();
+    assert!(
+        json.as_array()
+            .unwrap()
+            .iter()
+            .all(|m| m["id"] == "nova-21" || m["id"] == "paie-23" || m["tags"] == serde_json::json!(["incident"]))
+    );
+    // With a query and other filters.
+    let f = MeetingFilter { query: Some("Brindille".into()), tag: Some("incident".into()), ..Default::default() };
+    assert_eq!(db.list_meetings(&f).unwrap().iter().map(|m| m.meeting.id.as_str()).collect::<Vec<_>>(), ["orion-22"]);
+
+    let ids = |hits: Vec<SearchHit>| {
+        let mut v: Vec<String> = hits.into_iter().map(|h| h.meeting_id).collect();
+        v.sort();
+        v.dedup();
+        v
+    };
+    assert_eq!(ids(db.search_filtered("Brindille", 100, None, Some("Recrutement")).unwrap()), ["nova-21", "paie-23"]);
+    assert_eq!(ids(db.search_filtered("Brindille", 100, None, None).unwrap()).len(), 3);
+    assert_eq!(ids(db.search_filtered("Brindille", 100, None, Some("")).unwrap()).len(), 3);
+    // What the agent and steno mcp read: never the confidential meeting, whatever its tags.
+    assert_eq!(ids(db.search_public_filtered("Brindille", 100, None, Some("recrutement")).unwrap()), ["nova-21"]);
+    let p = core.create_project("Nova").unwrap().project.id;
+    core.set_meeting_project("nova-21", Some(p)).unwrap();
+    assert!(db.search_filtered("Brindille", 100, Some(p), Some("incident")).unwrap().is_empty());
+}
+
+#[test]
+fn tags_are_counted_for_the_suggestions_and_deleted_with_their_meeting() {
+    let core = three();
+    let count = |all: bool| core.db().list_tags(all).unwrap().into_iter().map(|t| (t.tag, t.meetings)).collect::<Vec<_>>();
+    assert_eq!(count(true), [("à relire".to_string(), 1), ("incident".into(), 1), ("Recrutement".into(), 2)]);
+    // Without the confidential meetings: their tags are not counted, and one only they have is left out.
+    core.set_meeting_tags("paie-23", &tags(&["recrutement", "salaires"])).unwrap();
+    assert!(count(true).iter().any(|(t, _)| t == "salaires"));
+    assert_eq!(count(false), [("à relire".to_string(), 1), ("incident".into(), 1), ("Recrutement".into(), 1)]);
+
+    core.delete_meeting("nova-21").unwrap();
+    assert_eq!(count(true), [("incident".to_string(), 1), ("Recrutement".into(), 1), ("salaires".into(), 1)]);
+    let rows = |c: &Core| c.db().with(|c| c.query_row("SELECT COUNT(*) FROM meeting_tags", [], |r| r.get::<_, i64>(0))).unwrap();
+    assert_eq!(rows(&core), 3);
+    core.delete_all_data().unwrap();
+    assert_eq!(rows(&core), 0);
+}
+
+/// A confidential meeting keeps its tags (the user's own lists show them), and making it
+/// confidential or not changes nothing to them.
+#[test]
+fn a_confidential_meeting_keeps_its_tags_locally() {
+    let core = three();
+    core.set_confidential("nova-21", true).unwrap();
+    assert_eq!(core.db().meeting_tags("nova-21").unwrap(), ["à relire", "Recrutement"]);
+    assert_eq!(listed(&core, "à relire"), ["nova-21"]);
+    assert!(core.db().search_public_filtered("Brindille", 100, None, Some("à relire")).unwrap().is_empty());
+    assert!(core.export_meeting_file("nova-21", true, None).is_err(), "never in a .steno file");
+    core.set_confidential("nova-21", false).unwrap();
+    assert_eq!(core.db().meeting_tags("nova-21").unwrap(), ["à relire", "Recrutement"]);
+}

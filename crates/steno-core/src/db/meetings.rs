@@ -106,7 +106,7 @@ impl Db {
                 // affichée, bornée par les identifiants de ses segments).
                 args.push(q.clone().into());
             }
-            sql.push_str("NULL AS snip ");
+            sql.push_str(&format!("NULL AS snip, {} ", super::tags::TAGS_OF_M));
             sql.push_str("FROM meetings m WHERE 1=1 ");
             if fts.is_some() {
                 sql.push_str(
@@ -147,6 +147,10 @@ impl Db {
             } else if f.no_project == Some(true) {
                 sql.push_str("AND m.project_id IS NULL ");
             }
+            if let Some(key) = f.tag.as_deref().and_then(crate::inbound::tags::filter_key) {
+                sql.push_str(&format!("AND {} ", super::tags::has_tag(args.len() + 1)));
+                args.push(key.into());
+            }
             // The id breaks ties between equal start times, so the pages asked with `offset` follow one
             // order: no meeting shown twice, none skipped.
             sql.push_str(&format!("ORDER BY unixepoch(m.started_at) DESC, m.id DESC LIMIT {limit} OFFSET {offset}"));
@@ -158,6 +162,7 @@ impl Db {
                     open_actions: r.get(13)?,
                     segment_count: r.get(14)?,
                     snippet: r.get(15)?,
+                    tags: super::tags::split(r.get(16)?),
                 })
             })?;
             let mut list: Vec<MeetingSummary> = rows.collect::<rusqlite::Result<_>>()?;

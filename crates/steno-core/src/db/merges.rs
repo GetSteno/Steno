@@ -80,6 +80,8 @@ pub(super) fn merge_content(
     if transcript && !s.segments.is_empty() {
         merge_sentences(t, meeting_id, s, origin, labels, &mut counts)?;
     }
+    // The file's tags are added, as by an import.
+    super::tags::add_tags(t, meeting_id, &s.tags, false)?;
     let texts = |table: &str| -> rusqlite::Result<Vec<String>> {
         let mut st = t.prepare(&format!("SELECT COALESCE(text, '') FROM {table} WHERE meeting_id=?1"))?;
         let rows = st.query_map([meeting_id], |r| r.get(0))?;

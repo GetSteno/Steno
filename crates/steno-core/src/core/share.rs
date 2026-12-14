@@ -211,6 +211,7 @@ impl Core {
             chapters: if transcript && !segments.is_empty() { self.shared_chapters(m)? } else { vec![] },
             segments,
             notes,
+            tags: db.meeting_tags(id)?,
         })
     }
 
@@ -307,6 +308,7 @@ impl Core {
             segments,
             notes: vec![],
             chapters: vec![],
+            tags: vec![],
         };
         let manifest = manifest(share::KIND_MEETING, &sender, true, vec![meeting.share_id.clone()], now)?;
         let bytes = finished(share::write(&manifest, None, &[meeting])?, password)?;

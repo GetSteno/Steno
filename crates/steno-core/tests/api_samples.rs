@@ -241,6 +241,7 @@ fn detail(full: bool) -> MeetingDetail {
             list(1)
         ],
         import: full.then(|| MeetingImport { from: some("Sacha"), imported_at: AT.into(), exported_at: AT.into() }),
+        tags: vec!["à relire".into(); list(1)],
     }
 }
 
@@ -792,6 +793,7 @@ fn nested_samples() -> Value {
         planned: Some(false),
         project_id: Some(1),
         no_project: Some(false),
+        tag: some("recrutement"),
         limit: Some(20),
         offset: Some(0),
     };
@@ -884,6 +886,7 @@ fn samples() -> Value {
         open_actions: 1,
         segment_count: 2,
         snippet: full.then(|| "vendredi".into()),
+        tags: if full { vec!["à relire".into(), "recrutement".into()] } else { Vec::new() },
     };
     let hit = |full: bool| SearchHit {
         meeting_id: "m1".into(),
@@ -972,6 +975,7 @@ fn samples() -> Value {
         "MeetingAudio": pair(audio, audio_failed),
         "Meeting": pair(meeting(true), meeting(false)),
         "MeetingSummary": pair(summary(true), summary(false)),
+        "TagCount": json!([TagCount { tag: "recrutement".into(), meetings: 3 }]),
         "Segment": pair(segment(true), segment(false)),
         "Request": pair(request(true), request(false)),
         "MeetingDetail": pair(detail(true), detail(false)),

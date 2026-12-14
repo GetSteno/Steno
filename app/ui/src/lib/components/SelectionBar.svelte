@@ -1,7 +1,7 @@
 <script lang="ts">
   // Actions on the rows checked in a list (meetings, projects), shown while some are: "select
-  // all" for the rows shown, how many are checked, Share (one archive of Sténo files), Delete, and
-  // clearing (Escape too).
+  // all" for the rows shown, how many are checked, Tags (meetings only), Share (one archive of Sténo
+  // files), Delete, and clearing (Escape too).
   import Icon from './Icon.svelte';
   import { t } from '../i18n.svelte';
 
@@ -12,6 +12,7 @@
     onall,
     onclear,
     onshare,
+    ontag,
     ondelete,
   }: {
     /** Rows checked. */
@@ -23,6 +24,8 @@
     onall: (on: boolean) => void;
     onclear: () => void;
     onshare: () => void;
+    /** Tags of the rows checked (meetings): the button is shown only with it. */
+    ontag?: () => void;
     ondelete: () => void;
   } = $props();
 
@@ -42,6 +45,7 @@
     title={t('Tout sélectionner')}
   />
   <span class="count grow" aria-live="polite">{label}</span>
+  {#if ontag}<button class="btn sm" onclick={ontag} title={t('Ajouter ou retirer une étiquette sur chaque réunion sélectionnée')}><Icon name="tag" size={13} />{t('Étiquettes…')}</button>{/if}
   <button class="btn sm" onclick={onshare} title={t('Un fichier Sténo par élément, réunis dans une archive .zip')}><Icon name="share" size={13} />{t('Partager…')}</button>
   <button class="btn sm danger" onclick={ondelete}><Icon name="trash" size={13} />{t('Supprimer…')}</button>
   <button class="btn ghost sm icon" onclick={onclear} title={t('Annuler la sélection (Échap)')} aria-label={t('Annuler la sélection')}><Icon name="x" size={13} /></button>

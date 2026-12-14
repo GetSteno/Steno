@@ -1380,3 +1380,29 @@ fn list_meetings_pages_are_stable_on_equal_start_times() {
     let all: Vec<String> = [0, 2, 4].into_iter().flat_map(page).collect();
     assert_eq!(all, ["e", "d", "c", "b", "a"]);
 }
+
+/// A database written before tags (#1034) keeps its meetings, without tags, and takes tags after
+/// the migration; deleting a meeting deletes its tags.
+#[test]
+fn tags_migration_keeps_meetings_without_tags() {
+    use rusqlite_migration::{M, Migrations};
+    let mut conn = Connection::open_in_memory().unwrap();
+    conn.pragma_update(None, "foreign_keys", "ON").unwrap();
+    // Every migration before `029_meeting_tags.sql` (001 to 026, then 028; there is no 027).
+    Migrations::new(MIGRATIONS[..27].iter().map(|sql| M::up(sql)).collect()).to_latest(&mut conn).unwrap();
+    conn.execute(
+        "INSERT INTO meetings (id, title, started_at, status, confidential) VALUES ('old', 'Daily', '2026-11-02T09:30:00+01:00', 'done', 0)",
+        [],
+    )
+    .unwrap();
+    migrations().to_latest(&mut conn).unwrap();
+    let db = Db { conn: Arc::new(Mutex::new(conn)), path: None };
+    assert!(db.meeting_tags("old").unwrap().is_empty());
+    let listed = db.list_meetings(&MeetingFilter::default()).unwrap();
+    assert!(listed[0].tags.is_empty());
+    assert!(serde_json::to_value(&listed[0]).unwrap().get("tags").is_none(), "absent when none");
+    assert_eq!(db.set_meeting_tags("old", &["Revue".into()]).unwrap(), ["Revue"]);
+    assert_eq!(db.list_meetings(&MeetingFilter { tag: Some("revue".into()), ..Default::default() }).unwrap().len(), 1);
+    db.with(|c| c.execute("DELETE FROM meetings WHERE id='old'", [])).unwrap();
+    assert!(db.list_tags(true).unwrap().is_empty(), "deleted with the meeting");
+}

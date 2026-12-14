@@ -23,6 +23,7 @@ pub(crate) mod date;
 pub(crate) mod lines;
 pub(crate) mod list;
 pub(crate) mod recording;
+pub(crate) mod tags;
 pub(crate) mod text;
 pub(crate) mod url;
 pub(crate) mod version;

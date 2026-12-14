@@ -27,6 +27,9 @@ pub(crate) use session::RESUMABLE;
 mod share;
 mod share_selection;
 mod system;
+mod tags;
+#[cfg(test)]
+mod tags_tests;
 #[cfg(test)]
 pub(crate) mod tests;
 

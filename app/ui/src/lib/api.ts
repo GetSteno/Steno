@@ -14,7 +14,7 @@ import type {
   AgentCapabilities, LocalModelStatus, ImportOutcome, OpenedMeetingFile, SharePreview, BulkOutcome,
   ProjectFilePreview, ProjectFileExport, ProjectImportOutcome, MergeOutcome,
   ShareSelection, SelectionShare, SelectionArchive, SavedSelectionArchive, ArchivePreview, ArchiveImportOutcome, Extract,
-  RecordingImport, RecordingPreview, Chapter, ExtractSuggestion,
+  RecordingImport, RecordingPreview, Chapter, ExtractSuggestion, TagCount,
 } from './types';
 import { normalizeLiveState, normalizeSettings } from './listening';
 import { ApiError, apiError } from './errors';
@@ -389,6 +389,12 @@ export const api = {
   editReport: (id: string, markdown: string) => call<Report>('edit_report', { id, markdown }),
   restoreReportVersion: (id: string, version: number) => call<Report>('restore_report_version', { id, version }),
   renameMeeting: (id: string, title: string) => call<null>('rename_meeting', { id, title }),
+  /** Gives the meeting exactly these tags; returns them as saved (#1034). */
+  setMeetingTags: (id: string, tags: string[]) => call<string[]>('set_meeting_tags', { id, tags }),
+  /** Adds and removes tags on several meetings; returns how many changed. */
+  tagMeetings: (ids: string[], add: string[], remove: string[]) => call<number>('tag_meetings', { ids, add, remove }),
+  /** Every tag used on a meeting, with its number of meetings. */
+  listTags: () => call<TagCount[]>('list_tags'),
   setConfidential: (id: string, on: boolean) => call<null>('set_confidential', { id, on }),
   /** Whether the meeting keeps its audio (D-004): its state, size, length and cuts, never the audio. */
   getMeetingAudio: (id: string) => call<MeetingAudio>('get_meeting_audio', { id }),
@@ -555,8 +561,9 @@ export const api = {
   resumeMeeting: () => call<null>('resume_meeting'),
 
   // Recherche, décisions, actions
-  /** Recherche plein texte ; `projectId` : dans les réunions de ce projet seulement. */
-  search: (query: string, projectId?: number) => call<SearchHit[]>('search', projectId ? { query, projectId } : { query }),
+  /** Recherche plein texte ; `projectId` : dans les réunions de ce projet seulement ; `tag` : dans celles qui ont cette étiquette. */
+  search: (query: string, projectId?: number, tag?: string) =>
+    call<SearchHit[]>('search', { query, ...(projectId ? { projectId } : {}), ...(tag ? { tag } : {}) }),
   listActions: (filter: ActionFilter = {}) => call<Action[]>('list_actions', { filter }),
   setActionStatus: (id: number, status: 'open' | 'done') => call<null>('set_action_status', { id, status }),
   listDecisions: (since?: string, projectId?: number) =>

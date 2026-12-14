@@ -28,6 +28,9 @@ pub const COMMANDS: &[&str] = &[
     "edit_report",
     "restore_report_version",
     "rename_meeting",
+    "set_meeting_tags",
+    "tag_meetings",
+    "list_tags",
     "set_confidential",
     "get_meeting_audio",
     "set_keep_audio",
@@ -365,6 +368,13 @@ async fn run(core: &Core, cmd: &str, args: Value) -> Result<Value, ApiError> {
         "edit_report" => ok(core.edit_report(&a.s("id")?, &a.s("markdown")?).map_err(e)?),
         "restore_report_version" => ok(core.restore_report_version(&a.s("id")?, a.get("version")?).map_err(e)?),
         "rename_meeting" => ok(core.rename_meeting(&a.s("id")?, &a.s("title")?).map_err(e)?),
+        "set_meeting_tags" => ok(core.set_meeting_tags(&a.s("id")?, &a.get::<Vec<String>>("tags")?).map_err(e)?),
+        "tag_meetings" => {
+            let ids = a.ids("ids", crate::core::checked_meeting_ids)?;
+            let (add, remove) = (a.opt::<Vec<String>>("add")?.unwrap_or_default(), a.opt::<Vec<String>>("remove")?.unwrap_or_default());
+            ok(core.tag_meetings(&ids, &add, &remove).map_err(e)?)
+        }
+        "list_tags" => ok(db.list_tags(true).map_err(e)?),
         "set_confidential" => ok(core.set_confidential(&a.s("id")?, a.get("on")?).map_err(e)?),
         "get_meeting_audio" => ok(core.meeting_audio(&a.s("id")?).map_err(e)?),
         "set_keep_audio" => ok(core.set_keep_audio(&a.s("id")?, a.get("on")?).map_err(e)?),
@@ -554,7 +564,7 @@ async fn run(core: &Core, cmd: &str, args: Value) -> Result<Value, ApiError> {
         | "print_window"
         | "open_main"
         | "set_unsaved_changes" => ok(Value::Null),
-        "search" => ok(db.search_in(&a.s("query")?, 100, a.opt("projectId")?).map_err(e)?),
+        "search" => ok(db.search_filtered(&a.s("query")?, 100, a.opt("projectId")?, a.opt::<String>("tag")?.as_deref()).map_err(e)?),
         "list_actions" => ok(db.list_actions(&a.opt::<ActionFilter>("filter")?.unwrap_or_default()).map_err(e)?),
         "set_action_status" => {
             let st = a.s("status")?;
@@ -928,6 +938,8 @@ mod tests {
             ("delete_meetings", json!({ "ids": "m1" })),
             ("delete_meetings", json!({ "ids": ["m1", 2] })),
             ("preview_delete_meetings", json!({ "ids": ["m1", ""] })),
+            ("tag_meetings", json!({ "ids": ["m1", "../m2"], "add": ["Revue"] })),
+            ("tag_meetings", json!({ "ids": too_many, "add": ["Revue"] })),
             ("delete_projects", json!({ "ids": [1, 0] })),
             ("delete_projects", json!({ "ids": ["1"] })),
         ] {

@@ -58,6 +58,31 @@ pub(crate) fn rename_meeting(window: tauri::WebviewWindow, st: State<'_, AppStat
     st.core.rename_meeting(&id, &title).map_err(er)
 }
 
+/// Gives the meeting exactly these tags; returns them as saved.
+#[tauri::command(async)]
+pub(crate) fn set_meeting_tags(window: tauri::WebviewWindow, st: State<'_, AppState>, id: String, tags: Vec<String>) -> R<Vec<String>> {
+    main_window_only(&window)?;
+    st.core.set_meeting_tags(&id, &tags).map_err(er)
+}
+
+/// Adds and removes tags on several meetings (the selection of the meetings list).
+#[tauri::command(async)]
+pub(crate) fn tag_meetings(
+    window: tauri::WebviewWindow,
+    st: State<'_, AppState>,
+    ids: Vec<String>,
+    add: Option<Vec<String>>,
+    remove: Option<Vec<String>>,
+) -> R<usize> {
+    main_window_only(&window)?;
+    st.core.tag_meetings(&ids, &add.unwrap_or_default(), &remove.unwrap_or_default()).map_err(er)
+}
+
+#[tauri::command(async)]
+pub(crate) fn list_tags(st: State<'_, AppState>) -> R<Vec<TagCount>> {
+    st.core.db().list_tags(true).map_err(er)
+}
+
 #[tauri::command(async)]
 pub(crate) fn set_confidential(window: tauri::WebviewWindow, st: State<'_, AppState>, id: String, on: bool) -> R<()> {
     main_window_only(&window)?;
@@ -630,8 +655,8 @@ pub(crate) async fn import_archive(
 }
 
 #[tauri::command(async)]
-pub(crate) fn search(st: State<'_, AppState>, query: String, project_id: Option<i64>) -> R<Vec<SearchHit>> {
-    st.core.db().search_in(&query, 100, project_id).map_err(er)
+pub(crate) fn search(st: State<'_, AppState>, query: String, project_id: Option<i64>, tag: Option<String>) -> R<Vec<SearchHit>> {
+    st.core.db().search_filtered(&query, 100, project_id, tag.as_deref()).map_err(er)
 }
 
 #[tauri::command(async)]

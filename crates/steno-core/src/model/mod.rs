@@ -147,6 +147,18 @@ pub struct MeetingSummary {
     pub open_actions: i64,
     pub segment_count: i64,
     pub snippet: Option<String>,
+    /// The tags the user put on the meeting (#1034), in reading order (case, accents and punctuation
+    /// aside); absent when it has none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<String>,
+}
+
+/// A tag used on meetings (`list_tags`), with the number of meetings that have it.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct TagCount {
+    /// As shown (the spelling every meeting with it shares).
+    pub tag: String,
+    pub meetings: i64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -484,6 +496,9 @@ pub struct MeetingDetail {
     /// user's own meetings.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub import: Option<MeetingImport>,
+    /// The meeting's tags (#1034), as in [`MeetingSummary::tags`]; absent when it has none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<String>,
 }
 
 /// An imported meeting's origin (`.steno` file, see `crate::share`).
@@ -569,6 +584,8 @@ pub struct MeetingFilter {
     pub project_id: Option<i64>,
     /// Meetings without a project only (ignored with `project_id`).
     pub no_project: Option<bool>,
+    /// Meetings with this tag only (compared without case; empty: no filter).
+    pub tag: Option<String>,
     pub limit: Option<i64>,
     pub offset: Option<i64>,
 }

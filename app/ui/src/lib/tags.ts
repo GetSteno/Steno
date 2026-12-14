@@ -1,0 +1,37 @@
+// Tags on meetings (#1034): the same rules as the core (`inbound/tags.rs`), for the suggestions
+// while typing and the fake backend. The core cleans and checks what it saves.
+
+/** Characters of a tag. */
+export const MAX_TAG_CHARS = 40;
+
+/** A tag as kept: on one line, white space collapsed, without a leading `#`; `null` when empty. */
+export function cleanTag(s: string): string | null {
+  const t = s.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, ' ').replace(/\s+/g, ' ').trim().replace(/^#+/, '').trim();
+  return t || null;
+}
+
+/** What tags are compared by: lowercase. */
+export const tagKey = (s: string) => s.toLowerCase();
+
+/** Case and accents aside, for the reading order and the suggestions. */
+const folded = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+
+/** Tags in reading order (case and accents aside), as the core gives them. */
+export function sortTags(list: string[]): string[] {
+  return [...list].sort((a, b) => folded(a).localeCompare(folded(b)) || tagKey(a).localeCompare(tagKey(b)));
+}
+
+/**
+ * The known tags to suggest for what is being typed: those that start with it come first, then
+ * those holding it, case and accents aside; never one already `taken`; at most `max`. With nothing
+ * typed, the first known tags.
+ */
+export function matchingTags(known: string[], draft: string, taken: string[], max = 8): string[] {
+  const typed = folded(cleanTag(draft) ?? '');
+  const used = new Set(taken.map(tagKey));
+  const free = sortTags(known).filter((t) => !used.has(tagKey(t)));
+  if (!typed) return free.slice(0, max);
+  const starts = free.filter((t) => folded(t).startsWith(typed));
+  const holds = free.filter((t) => !folded(t).startsWith(typed) && folded(t).includes(typed));
+  return [...starts, ...holds].slice(0, max);
+}
