@@ -74,6 +74,9 @@ pub const COMMANDS: &[&str] = &[
     "import_recording",
     "cancel_recording_import",
     "recording_import",
+    "pick_transcript",
+    "inspect_transcript",
+    "import_transcript",
     "preview_share_selection",
     "export_selection_archive",
     "save_selection_archive",
@@ -533,6 +536,23 @@ async fn run(core: &Core, cmd: &str, args: Value) -> Result<Value, ApiError> {
             ok(Value::Null)
         }
         "recording_import" => ok(core.recording_import()),
+        "pick_transcript" => ok(Value::Null),
+        "inspect_transcript" => {
+            let (c, path) = (core.clone(), a.s("path")?);
+            ok(blocking(move || c.inspect_transcript(&path)).await?.map_err(e)?)
+        }
+        "import_transcript" => {
+            let request = crate::transcript_import::TranscriptImportRequest {
+                path: a.s("path")?,
+                title: a.opt("title")?,
+                started_at: a.opt("startedAt")?,
+                project_id: a.opt("projectId")?,
+                confidential: a.opt("confidential")?.unwrap_or(false),
+                context: a.opt("context")?,
+            };
+            let c = core.clone();
+            ok(blocking(move || c.import_transcript(&request)).await?.map_err(e)?)
+        }
         // Several meetings or projects shared at once: a `.zip` of `.steno` files, in base64 (the
         // same rules as one file: blocking work, a password wiped once used).
         "preview_share_selection" => {

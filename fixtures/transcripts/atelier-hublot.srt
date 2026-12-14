@@ -1,0 +1,19 @@
+1
+00:00:02,000 --> 00:00:06,500
+Inès Moreau: Bonjour à tous, on fait le point sur le lot deux du projet Hublot.
+
+2
+00:00:07,000 --> 00:00:12,000
+Sacha Lefèvre: La maquette est prête, il manque encore la recette.
+
+3
+00:00:12,500 --> 00:00:16,000
+Inès Moreau: Alors on décale la mise en ligne au vingt novembre.
+
+4
+00:00:16,500 --> 00:00:21,000
+Lou Martin: Je relance le fournisseur des icônes avant vendredi.
+
+5
+00:00:21,500 --> 00:00:24,000
+Sacha Lefèvre: Parfait, je mets à jour le planning.

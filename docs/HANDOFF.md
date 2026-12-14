@@ -113,6 +113,17 @@ sidecar process while listening is off, Canary on the GPU, a long video), the dr
 untouched (no microphone access is asked). Linux diarization loads the whole decoded WAV into memory
 (about 230 MB per hour).
 
+**Import of a transcript (#1049)**: a WebVTT, SubRip, text or Markdown file made by another tool
+becomes an ended meeting (import window in the Meetings window, drag and drop, `steno import
+<file>`), without any audio engine: parsed by `inbound::transcript` (bounded, UTF-8 or UTF-16 with
+a BOM, speaker names from `<v>` spans or `Name:` prefixes, times from cues or spread by words between
+the times a text gives), the others' names kept as speaker names, `Me`/`Moi`/the profile's name as
+the user, a Markdown file as notes (its « Transcript » section as the transcript), the origin kept
+in `meeting_origins` (migration 031) and shown on the meeting's page; a file whose front matter
+gives an `id` is imported once. Tests: `inbound::transcript`, `transcript_import::tests`,
+`db::recordings`, CLI `a_transcript_is_imported_as_a_meeting`, Playwright `importer une
+transcription`; fixtures `fixtures/transcripts/` (made-up meeting, one file per format).
+
 **Linux port (Debian / Ubuntu)**: sidecar `crates/steno-audio-linux` (see its README for
 the tests performed: simulated call on PulseAudio, echo cancellation, microphone unplugged,
 sound server restart, full chain with `steno serve`), core and app adapted

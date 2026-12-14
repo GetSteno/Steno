@@ -14,7 +14,7 @@ import type {
   AgentCapabilities, LocalModelStatus, ImportOutcome, OpenedMeetingFile, SharePreview, BulkOutcome,
   ProjectFilePreview, ProjectFileExport, ProjectImportOutcome, MergeOutcome,
   ShareSelection, SelectionShare, SelectionArchive, SavedSelectionArchive, ArchivePreview, ArchiveImportOutcome, Extract,
-  RecordingImport, RecordingPreview, Chapter, ExtractSuggestion, TagCount, Person, PersonSummary,
+  RecordingImport, RecordingPreview, TranscriptPreview, TranscriptImported, Chapter, ExtractSuggestion, TagCount, Person, PersonSummary,
 } from './types';
 import { normalizeLiveState, normalizeSettings } from './listening';
 import { ApiError, apiError } from './errors';
@@ -513,6 +513,20 @@ export const api = {
   cancelRecordingImport: (id: string) => call<null>('cancel_recording_import', { id }),
   /** The import in progress, or the last one since the app started. */
   recordingImport: () => call<RecordingImport | null>('recording_import'),
+  /** App: the transcript file picked in the system's dialog; `null` when cancelled, and outside the app. */
+  pickTranscript: () => call<string | null>('pick_transcript'),
+  /** What the import window shows of a transcript: read and parsed, nothing written. */
+  inspectTranscript: (path: string) => call<TranscriptPreview>('inspect_transcript', { path }),
+  /** Imports a transcript as a done meeting (or finds the one already imported from it). */
+  importTranscript: (path: string, o: RecordingImportOptions = {}) =>
+    call<TranscriptImported>('import_transcript', {
+      path,
+      ...(o.title ? { title: o.title } : {}),
+      ...(o.startedAt ? { startedAt: o.startedAt } : {}),
+      ...(o.projectId != null ? { projectId: o.projectId } : {}),
+      confidential: !!o.confidential,
+      ...(o.context ? { context: o.context } : {}),
+    }),
   /**
    * Imports a `.steno` file (base64), with its password when it is protected; `update`: a newer
    * export of a meeting imported before replaces its content.

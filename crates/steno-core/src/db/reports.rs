@@ -719,6 +719,7 @@ impl Db {
             actions: self.actions(id)?,
             drafts: self.drafts(id)?,
             import: self.meeting_import(id)?,
+            origin: self.meeting_origin(id)?,
             tags: self.meeting_tags(id)?,
             people: vec![],
             meeting,

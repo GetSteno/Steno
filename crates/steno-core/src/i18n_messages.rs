@@ -145,6 +145,18 @@ static TABLE: &[(&str, &str)] = &[
     ("enregistrement trop volumineux (plus de 20 Go)", "recording too large (over 20 GB)"),
     ("moteur audio introuvable : réinstallez Sténo", "audio engine not found: reinstall Sténo"),
     ("un enregistrement est déjà en cours d'import", "a recording is already being imported"),
+    // Transcript import (issue #1049).
+    ("chemin de la transcription invalide", "invalid transcript path"),
+    ("transcription introuvable", "transcript not found"),
+    ("ce n'est pas un fichier de transcription", "this is not a transcript file"),
+    ("format de transcription non pris en charge (vtt, srt, txt ou md)", "unsupported transcript format (vtt, srt, txt or md)"),
+    ("transcription trop volumineuse (plus de 16 Mo)", "transcript too large (over 16 MB)"),
+    ("lecture de la transcription impossible", "cannot read the transcript"),
+    ("encodage non reconnu : enregistrez la transcription en UTF-8", "unknown encoding: save the transcript as UTF-8"),
+    ("ce n'est pas un fichier texte", "this is not a text file"),
+    ("fichier WebVTT invalide : il doit commencer par WEBVTT", "invalid WebVTT file: it must start with WEBVTT"),
+    ("transcription trop longue (plus de 50 000 phrases)", "transcript too long (over 50,000 sentences)"),
+    ("aucune phrase trouvée dans ce fichier", "no sentence found in this file"),
     (
         "une réunion est en cours d'écoute : importez l'enregistrement une fois l'écoute arrêtée",
         "a meeting is being listened to: import the recording once listening has stopped",

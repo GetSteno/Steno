@@ -641,8 +641,11 @@ async fn run(inner: &Arc<Inner>, job: &Job, spec: &crate::live::SidecarSpec, can
             .sentences
             .into_iter()
             .zip(labels)
-            .map(|((t0, t1, text), label)| (t0, t1, label, crate::inbound::text::block(&text, crate::sidecar::MAX_SENTENCE_CHARS)))
+            .map(|((t0, t1, text), label)| {
+                (Some(t0), Some(t1), label, crate::inbound::text::block(&text, crate::sidecar::MAX_SENTENCE_CHARS))
+            })
             .collect(),
+        ..Default::default()
     };
     let id = inner.db.insert_imported_recording(&record).map_err(Failure::Other)?;
     tracing::info!(id = job.id, meeting = id, "recording imported ({} sentences)", record.sentences.len());

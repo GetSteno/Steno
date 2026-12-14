@@ -1508,6 +1508,11 @@
           "ts": "2026-03-02T09:00:00+01:00"
         }
       ],
+      "origin": {
+        "imported_at": "2026-03-02T09:00:00+01:00",
+        "kind": "file",
+        "name": "atelier-hublot.vtt"
+      },
       "people": [
         {
           "key": "lea martin",
@@ -1626,6 +1631,13 @@
       "exported_at": "2026-03-02T09:00:00+01:00",
       "from": null,
       "imported_at": "2026-03-02T09:00:00+01:00"
+    }
+  ],
+  "MeetingOrigin": [
+    {
+      "imported_at": "2026-03-02T09:00:00+01:00",
+      "kind": "file",
+      "name": "atelier-hublot.vtt"
     }
   ],
   "MeetingSummary": [
@@ -3328,6 +3340,49 @@
     "quick",
     "search",
     "summary"
+  ],
+  "TranscriptImported": [
+    {
+      "created": true,
+      "meeting_id": "2026-10-05-1400-atelier-hublot"
+    },
+    {
+      "created": false,
+      "meeting_id": "2026-10-05-1400-atelier-hublot"
+    }
+  ],
+  "TranscriptPreview": [
+    {
+      "duration": 24.0,
+      "existing": "2026-10-05-1400-atelier-hublot",
+      "file_name": "atelier-hublot.md",
+      "format": "md",
+      "notes": true,
+      "path": "/home/demo/atelier-hublot.md",
+      "sentences": 3,
+      "size": 1240,
+      "speakers": [
+        "Inès Moreau",
+        "Sacha Lefèvre"
+      ],
+      "started_at": "2026-03-02T09:00:00+01:00",
+      "timed": true,
+      "title": "Atelier Hublot"
+    },
+    {
+      "duration": 60.0,
+      "existing": null,
+      "file_name": "point.txt",
+      "format": "txt",
+      "notes": false,
+      "path": "/home/demo/point.txt",
+      "sentences": 0,
+      "size": 80,
+      "speakers": [],
+      "started_at": null,
+      "timed": false,
+      "title": "point"
+    }
   ],
   "Upcoming": [
     {
