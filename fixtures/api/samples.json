@@ -540,6 +540,24 @@
     "me",
     "them"
   ],
+  "Chapter": [
+    {
+      "id": 2,
+      "meeting_id": "m1",
+      "segment_id": 1,
+      "t0": 642.0,
+      "title": "Date de livraison",
+      "ts": "2026-03-02T09:00:00+01:00"
+    },
+    {
+      "id": 2,
+      "meeting_id": "m1",
+      "segment_id": 1,
+      "t0": null,
+      "title": "Date de livraison",
+      "ts": "2026-03-02T09:00:00+01:00"
+    }
+  ],
   "Connector": [
     {
       "detected_at": "2026-03-02T09:00:00+01:00",
@@ -1014,6 +1032,34 @@
       "t1": null,
       "text": "On livre vendredi.",
       "ts": "2026-03-02T09:00:00+01:00"
+    }
+  ],
+  "ExtractSuggestion": [
+    {
+      "id": 4,
+      "meeting_id": "m1",
+      "sentences": [
+        {
+          "display_name": "Inès",
+          "segment_id": 1,
+          "speaker": "Eux-2",
+          "t0": 642.0,
+          "t1": 646.5,
+          "text": "On livre vendredi.",
+          "ts": "2026-03-02T09:00:00+01:00"
+        }
+      ],
+      "t0": 642.0,
+      "t1": 646.5,
+      "title": "Livrer vendredi"
+    },
+    {
+      "id": 4,
+      "meeting_id": "m1",
+      "sentences": [],
+      "t0": null,
+      "t1": null,
+      "title": "Livrer vendredi"
     }
   ],
   "ImportOutcome": [

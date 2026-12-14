@@ -386,6 +386,31 @@ mod tests {
         }
     }
 
+    /// A bounded list of objects, as the summary's `topics` (#1030: at most 12, each a clock and a
+    /// title), converts to a grammar: the bound is written out, so the model stops after the last.
+    #[test]
+    fn a_bounded_list_becomes_a_grammar() {
+        let topics = serde_json::json!({
+            "type": "object",
+            "properties": { "topics": {
+                "type": "array",
+                "maxItems": 12,
+                "items": {
+                    "type": "object",
+                    "properties": { "at": { "type": "string" }, "title": { "type": "string" } },
+                    "required": ["at", "title"],
+                    "additionalProperties": false,
+                },
+            } },
+            "required": ["topics"],
+            "additionalProperties": false,
+        });
+        let g = llama_cpp_2::json_schema_to_grammar(&topics.to_string()).unwrap();
+        assert!(g.contains("root ::=") && g.contains("topics"), "{g}");
+        let unbounded = llama_cpp_2::json_schema_to_grammar(&topics.to_string().replace(r#""maxItems":12,"#, "")).unwrap();
+        assert_ne!(g, unbounded, "the bound is in the grammar");
+    }
+
     /// With a real model's vocabulary (`STENO_LLM_TEST_MODEL=<file.gguf>`): llama.cpp's grammar
     /// parser reads the text rule, and inside a string it refuses the backslash, the backtick and
     /// control characters, but not plain text or the closing quote.

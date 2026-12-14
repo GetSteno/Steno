@@ -48,6 +48,10 @@ pub const COMMANDS: &[&str] = &[
     "export_extract_file",
     "save_extract_file",
     "save_extract_audio",
+    "list_chapters",
+    "list_extract_suggestions",
+    "keep_extract_suggestion",
+    "dismiss_extract_suggestion",
     "regenerate_report",
     "correlate",
     "export_meeting",
@@ -391,6 +395,13 @@ async fn run(core: &Core, cmd: &str, args: Value) -> Result<Value, ApiError> {
         }
         "rename_extract" => ok(core.rename_extract(a.get("id")?, &a.opt::<String>("title")?.unwrap_or_default()).map_err(e)?),
         "delete_extract" => ok(core.delete_extract(a.get("id")?).map_err(e)?),
+        "list_chapters" => ok(core.list_chapters(&a.s("meetingId")?).map_err(e)?),
+        "list_extract_suggestions" => ok(core.list_extract_suggestions(&a.s("meetingId")?).map_err(e)?),
+        "keep_extract_suggestion" => {
+            let title: Option<String> = a.opt("title")?;
+            ok(core.keep_extract_suggestion(a.get("id")?, title.as_deref()).map_err(e)?)
+        }
+        "dismiss_extract_suggestion" => ok(core.dismiss_extract_suggestion(a.get("id")?).map_err(e)?),
         "export_extract" => {
             let format: Option<String> = a.opt("format")?;
             ok(core.export_extract(a.get("id")?, format.as_deref().unwrap_or("txt")).map_err(e)?)

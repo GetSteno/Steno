@@ -208,9 +208,25 @@ impl Core {
             actions,
             speakers: vec![],
             participants: db.participants(id)?.into_iter().map(|p| SharedParticipant { name: p.name }).collect(),
+            chapters: if transcript && !segments.is_empty() { self.shared_chapters(m)? } else { vec![] },
             segments,
             notes,
         })
+    }
+
+    /// The chapters of the meeting `m` as a file holds them, with its whole transcript (see
+    /// [`Core::shared_segments`]): each one by the position of its sentence. None without a summary.
+    fn shared_chapters(&self, m: &Meeting) -> Result<Vec<share::SharedChapter>> {
+        let db = &self.inner.db;
+        if db.get_report(&m.id)?.is_none() {
+            return Ok(vec![]);
+        }
+        let ids: Vec<i64> = db.segments(&m.id, false, false)?.into_iter().map(|s| s.id).collect();
+        Ok(db
+            .chapters(&m.id)?
+            .into_iter()
+            .filter_map(|c| ids.iter().position(|id| *id == c.segment_id).map(|segment| share::SharedChapter { segment, title: c.title }))
+            .collect())
     }
 
     /// The sentences of the meeting `m` that `keep` keeps, as a file holds them: never a private
@@ -290,6 +306,7 @@ impl Core {
             participants: vec![],
             segments,
             notes: vec![],
+            chapters: vec![],
         };
         let manifest = manifest(share::KIND_MEETING, &sender, true, vec![meeting.share_id.clone()], now)?;
         let bytes = finished(share::write(&manifest, None, &[meeting])?, password)?;

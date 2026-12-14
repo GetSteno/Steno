@@ -9,12 +9,15 @@
 //! - dropped past their limit ([`lines`]): the lines of a stream, read one by one, whose next line
 //!   is read as usual;
 //! - cleaned and cut ([`text::single_line`], [`text::block`], [`list::single_lines`]): texts and
-//!   lists that are shown or go into a prompt, and those kept in the settings.
+//!   lists that are shown or go into a prompt, and those kept in the settings;
+//! - dropped when they point nowhere ([`anchor`]): the places in a transcript an agent's answer
+//!   points to, by the time of a line it was sent.
 //!
 //! The refusals of [`bytes`] and [`zip`] carry a [`Refusal`]: its message is generic, and a caller
 //! that names its input (a `.steno` file, a document) words its own from it with [`refusal`].
 //! The field checks name the field in their message; a caller may add what the field belongs to.
 
+pub(crate) mod anchor;
 pub(crate) mod bytes;
 pub(crate) mod date;
 pub(crate) mod lines;

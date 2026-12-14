@@ -60,7 +60,7 @@ fn extract_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Extract> {
     })
 }
 
-fn sentence_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<ExtractSentence> {
+pub(super) fn sentence_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<ExtractSentence> {
     Ok(ExtractSentence {
         segment_id: r.get(0)?,
         ts: r.get(1)?,
@@ -72,9 +72,9 @@ fn sentence_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<ExtractSentence> {
     })
 }
 
-const SENTENCE_COLS: &str = "s.id, s.ts, s.t0, s.t1, s.speaker, sp.display_name, s.text";
-const SPEAKER_JOIN: &str = "LEFT JOIN speakers sp ON sp.meeting_id = s.meeting_id AND sp.label = s.speaker";
-const SENTENCE_ORDER: &str = "ORDER BY COALESCE(s.t0, 0), s.seq";
+pub(super) const SENTENCE_COLS: &str = "s.id, s.ts, s.t0, s.t1, s.speaker, sp.display_name, s.text";
+pub(super) const SPEAKER_JOIN: &str = "LEFT JOIN speakers sp ON sp.meeting_id = s.meeting_id AND sp.label = s.speaker";
+pub(super) const SENTENCE_ORDER: &str = "ORDER BY COALESCE(s.t0, 0), s.seq";
 
 /// The sentences of an extract as the transcript holds them now (see the module's doc).
 fn sentences(c: &Connection, e: &Extract) -> rusqlite::Result<Vec<ExtractSentence>> {
@@ -120,6 +120,60 @@ pub(super) fn remap_extracts(t: &Transaction<'_>, meeting_id: &str) -> rusqlite:
     Ok(())
 }
 
+/// Saves the sentences `segment_ids` of a meeting as an extract in the transaction `t` (see
+/// [`Db::create_extract`]). Returns its id.
+pub(super) fn insert_extract(t: &Transaction<'_>, meeting_id: &str, segment_ids: &[i64], title: Option<&str>) -> Result<i64> {
+    let mut ids = segment_ids.to_vec();
+    ids.sort_unstable();
+    ids.dedup();
+    if ids.is_empty() {
+        bail!("choisissez au moins une phrase pour l'extrait");
+    }
+    if ids.len() > MAX_EXTRACT_SENTENCES {
+        bail!("un extrait a au plus {MAX_EXTRACT_SENTENCES} phrases");
+    }
+    let confidential: Option<bool> =
+        t.query_row("SELECT confidential <> 0 FROM meetings WHERE id=?1", [meeting_id], |r| r.get(0)).optional()?;
+    match confidential {
+        None => bail!("réunion introuvable"),
+        Some(true) => bail!("réunion confidentielle : pas d'extrait"),
+        Some(false) => {}
+    }
+    let (mut start, mut end) = (None::<f64>, None::<f64>);
+    {
+        let mut st = t.prepare("SELECT meeting_id, private <> 0, is_echo <> 0, t0, t1 FROM segments WHERE id=?1")?;
+        for id in &ids {
+            let row: Option<SentenceCheck> =
+                st.query_row([id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))).optional()?;
+            let Some((_, private, echo, t0, t1)) = row.filter(|r| r.0 == meeting_id) else {
+                bail!("phrase introuvable dans cette réunion");
+            };
+            if private {
+                bail!("une phrase dite en aparté ne va jamais dans un extrait");
+            }
+            if echo {
+                bail!("un écho ne va pas dans un extrait");
+            }
+            if let Some(t0) = t0.filter(|t| t.is_finite()) {
+                start = Some(start.map_or(t0, |s| s.min(t0)));
+                let t1 = t1.filter(|t| t.is_finite() && *t >= t0).unwrap_or(t0);
+                end = Some(end.map_or(t1, |e| e.max(t1)));
+            }
+        }
+    }
+    let now = now_iso();
+    t.execute(
+        "INSERT INTO extracts (meeting_id, t0, t1, title, created_at, updated_at) VALUES (?1,?2,?3,?4,?5,?5)",
+        params![meeting_id, start, end, title.filter(|t| !t.is_empty()), now],
+    )?;
+    let id = t.last_insert_rowid();
+    let mut st = t.prepare("INSERT INTO extract_segments (extract_id, segment_id) VALUES (?1,?2)")?;
+    for s in &ids {
+        st.execute(params![id, s])?;
+    }
+    Ok(id)
+}
+
 impl Db {
     /// Saves the sentences `segment_ids` of a meeting as an extract, with an optional title or
     /// comment (already checked: one line, [`MAX_EXTRACT_TITLE`]). Returns its id.
@@ -130,57 +184,7 @@ impl Db {
     /// [`MAX_EXTRACT_SENTENCES`], a sentence of another meeting (or unknown), and an aside sentence
     /// or an echo.
     pub(crate) fn create_extract(&self, meeting_id: &str, segment_ids: &[i64], title: Option<&str>) -> Result<i64> {
-        let mut ids = segment_ids.to_vec();
-        ids.sort_unstable();
-        ids.dedup();
-        if ids.is_empty() {
-            bail!("choisissez au moins une phrase pour l'extrait");
-        }
-        if ids.len() > MAX_EXTRACT_SENTENCES {
-            bail!("un extrait a au plus {MAX_EXTRACT_SENTENCES} phrases");
-        }
-        self.try_tx(|t| {
-            let confidential: Option<bool> =
-                t.query_row("SELECT confidential <> 0 FROM meetings WHERE id=?1", [meeting_id], |r| r.get(0)).optional()?;
-            match confidential {
-                None => bail!("réunion introuvable"),
-                Some(true) => bail!("réunion confidentielle : pas d'extrait"),
-                Some(false) => {}
-            }
-            let (mut start, mut end) = (None::<f64>, None::<f64>);
-            {
-                let mut st = t.prepare("SELECT meeting_id, private <> 0, is_echo <> 0, t0, t1 FROM segments WHERE id=?1")?;
-                for id in &ids {
-                    let row: Option<SentenceCheck> =
-                        st.query_row([id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))).optional()?;
-                    let Some((_, private, echo, t0, t1)) = row.filter(|r| r.0 == meeting_id) else {
-                        bail!("phrase introuvable dans cette réunion");
-                    };
-                    if private {
-                        bail!("une phrase dite en aparté ne va jamais dans un extrait");
-                    }
-                    if echo {
-                        bail!("un écho ne va pas dans un extrait");
-                    }
-                    if let Some(t0) = t0.filter(|t| t.is_finite()) {
-                        start = Some(start.map_or(t0, |s| s.min(t0)));
-                        let t1 = t1.filter(|t| t.is_finite() && *t >= t0).unwrap_or(t0);
-                        end = Some(end.map_or(t1, |e| e.max(t1)));
-                    }
-                }
-            }
-            let now = now_iso();
-            t.execute(
-                "INSERT INTO extracts (meeting_id, t0, t1, title, created_at, updated_at) VALUES (?1,?2,?3,?4,?5,?5)",
-                params![meeting_id, start, end, title.filter(|t| !t.is_empty()), now],
-            )?;
-            let id = t.last_insert_rowid();
-            let mut st = t.prepare("INSERT INTO extract_segments (extract_id, segment_id) VALUES (?1,?2)")?;
-            for s in &ids {
-                st.execute(params![id, s])?;
-            }
-            Ok(id)
-        })
+        self.try_tx(|t| insert_extract(t, meeting_id, segment_ids, title))
     }
 
     /// One extract with its sentences; `None` for an unknown one.

@@ -11,7 +11,7 @@ import type {
   ImportOutcome, MeetingImport, Report, ReportRef, SharePreview, BulkOutcome,
   LeftOutMeeting, ProjectFileExport, ProjectFilePreview, ProjectImportOutcome, MergeCandidate, MergeOutcome,
   ArchiveFileOutcome, ArchiveFilePreview, ArchiveImportOutcome, ArchivePreview, SelectionArchive, SelectionShare, Extract,
-  RecordingImport, RecordingPreview,
+  RecordingImport, RecordingPreview, Chapter, ExtractSuggestion,
 } from './types';
 import {
   LIVE_SCRIPT, TEAMS_TITLE, defaultSettings, iso, nextIds, seedAgents, seedAudioDevices, seedConnectors,
@@ -208,6 +208,35 @@ export function createMockBackend(): Backend {
   };
   const dropExtracts = (meetingId: string) => {
     extracts = extracts.filter((e) => e.meeting_id !== meetingId);
+  };
+  // Chapters and suggested extracts (issue #1030), written by the summary: read from the transcript
+  // as it is now, never at an aside or an echo; a confidential meeting has no suggestion.
+  const readable = (s: ReturnType<typeof find>, id: number) => s.segments.find((x) => x.id === id && !x.private && !x.is_echo);
+  const chaptersOf = (s: ReturnType<typeof find>): Chapter[] =>
+    (s.chapters ?? [])
+      .map((c) => ({ c, seg: readable(s, c.segment_id) }))
+      .filter((x) => !!x.seg)
+      .sort((p, q) => (p.seg!.t0 ?? 0) - (q.seg!.t0 ?? 0) || p.seg!.seq - q.seg!.seq)
+      .map(({ c, seg }) => ({ id: c.id, meeting_id: s.meeting.id, segment_id: c.segment_id, ts: seg!.ts, t0: seg!.t0, title: c.title }));
+  const suggestionView = (s: ReturnType<typeof find>, x: { id: number; title: string; segment_ids: number[] }): ExtractSuggestion | null => {
+    const segs = x.segment_ids.map((id) => readable(s, id)).filter((seg) => !!seg).sort((p, q) => (p!.t0 ?? 0) - (q!.t0 ?? 0) || p!.seq - q!.seq);
+    if (!segs.length || s.meeting.confidential) return null;
+    const starts = segs.map((seg) => seg!.t0).filter((t): t is number => t != null);
+    const ends = segs.map((seg) => seg!.t1 ?? seg!.t0).filter((t): t is number => t != null);
+    return {
+      id: x.id, meeting_id: s.meeting.id, title: x.title, t0: starts.length ? Math.min(...starts) : null, t1: ends.length ? Math.max(...ends) : null,
+      sentences: segs.map((seg) => ({
+        segment_id: seg!.id, ts: seg!.ts, t0: seg!.t0, t1: seg!.t1, speaker: seg!.speaker,
+        display_name: s.speakers.find((p) => p.label === seg!.speaker)?.display_name ?? null, text: seg!.text,
+      })),
+    };
+  };
+  const findSuggestion = (id: unknown) => {
+    for (const s of meetings) {
+      const x = (s.suggestions ?? []).find((y) => y.id === Number(id));
+      if (x) return { s, x };
+    }
+    throw 'Extrait suggéré introuvable.';
   };
   const projectName = (name: unknown) => {
     const n = String(name ?? '').split(/\s+/).filter(Boolean).join(' ').slice(0, 120);
@@ -1383,6 +1412,11 @@ export function createMockBackend(): Backend {
       if (!a.on && m.project_id && findProject(m.project_id).confidential) throw 'Le projet de cette réunion est confidentiel.';
       if (a.on) withdrawn(find(a.id as string));
       if (a.on) dropExtracts(m.id);
+      if (a.on) {
+        const store = find(a.id as string);
+        store.suggestions = [];
+        if (!m.confidential) store.chapters = [];
+      }
       m.confidential = !!a.on;
       // D-001: ended without a summary, the local AI writes it.
       const store = find(a.id as string);
@@ -1497,6 +1531,32 @@ export function createMockBackend(): Backend {
     delete_extract: (a) => {
       findExtract(a.id);
       extracts = extracts.filter((e) => e.id !== Number(a.id));
+      emit('steno://meetings', null);
+      return null;
+    },
+    list_chapters: (a) => chaptersOf(find(String(a.meetingId))),
+    list_extract_suggestions: (a) => {
+      const s = find(String(a.meetingId));
+      return (s.suggestions ?? []).map((x) => suggestionView(s, x)).filter((v): v is ExtractSuggestion => !!v).sort((p, q) => (p.t0 ?? 0) - (q.t0 ?? 0));
+    },
+    keep_extract_suggestion: (a) => {
+      const { s, x } = findSuggestion(a.id);
+      if (s.meeting.confidential) throw 'Réunion confidentielle : pas d’extrait.';
+      const view = suggestionView(s, x);
+      if (!view) throw 'Ce passage n’est plus dans la transcription.';
+      const now = iso(new Date());
+      const kept: MockExtract = {
+        id: nextExtractId++, meeting_id: s.meeting.id, segment_ids: view.sentences.map((y) => y.segment_id), t0: view.t0, t1: view.t1,
+        title: extractTitle(a.title) ?? x.title, created_at: now, updated_at: now,
+      };
+      extracts.push(kept);
+      s.suggestions = (s.suggestions ?? []).filter((y) => y.id !== x.id);
+      emit('steno://meetings', null);
+      return extractView(kept)!;
+    },
+    dismiss_extract_suggestion: (a) => {
+      const { s, x } = findSuggestion(a.id);
+      s.suggestions = (s.suggestions ?? []).filter((y) => y.id !== x.id);
       emit('steno://meetings', null);
       return null;
     },

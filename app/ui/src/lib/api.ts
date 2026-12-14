@@ -14,7 +14,7 @@ import type {
   AgentCapabilities, LocalModelStatus, ImportOutcome, OpenedMeetingFile, SharePreview, BulkOutcome,
   ProjectFilePreview, ProjectFileExport, ProjectImportOutcome, MergeOutcome,
   ShareSelection, SelectionShare, SelectionArchive, SavedSelectionArchive, ArchivePreview, ArchiveImportOutcome, Extract,
-  RecordingImport, RecordingPreview,
+  RecordingImport, RecordingPreview, Chapter, ExtractSuggestion,
 } from './types';
 import { normalizeLiveState, normalizeSettings } from './listening';
 import { ApiError, apiError } from './errors';
@@ -428,6 +428,14 @@ export const api = {
   saveExtractFile: (id: number, password?: string) => call<string | null>('save_extract_file', { id, ...(password ? { password } : {}) }),
   /** App: "Save as…" window, then the extract's audio cut from its meeting's kept audio by the core; the path, or null if cancelled (and outside the app). */
   saveExtractAudio: (id: number) => call<string | null>('save_extract_audio', { id }),
+  // Chapters and suggested extracts (issue #1030), written by the summary job.
+  /** The chapters of a meeting's transcript, in its order. */
+  listChapters: (meetingId: string) => call<Chapter[]>('list_chapters', { meetingId }),
+  /** The extracts the summary suggests: none is saved until the user keeps it. */
+  listExtractSuggestions: (meetingId: string) => call<ExtractSuggestion[]>('list_extract_suggestions', { meetingId }),
+  /** Keeps a suggestion as an extract (title: the suggestion's unless one is given). */
+  keepExtractSuggestion: (id: number, title?: string) => call<Extract>('keep_extract_suggestion', { id, ...(title?.trim() ? { title } : {}) }),
+  dismissExtractSuggestion: (id: number) => call<null>('dismiss_extract_suggestion', { id }),
   regenerateReport: (id: string) => call<null>('regenerate_report', { id }),
 
   // Contexte, documents et format du compte rendu

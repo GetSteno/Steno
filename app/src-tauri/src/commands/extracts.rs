@@ -4,7 +4,7 @@
 
 use super::{R, e, er, main_window_only};
 use crate::AppState;
-use steno_core::model::Extract;
+use steno_core::model::{Chapter, Extract, ExtractSuggestion};
 use tauri::{AppHandle, State};
 
 #[tauri::command(async)]
@@ -39,6 +39,30 @@ pub(crate) fn rename_extract(window: tauri::WebviewWindow, st: State<'_, AppStat
 pub(crate) fn delete_extract(window: tauri::WebviewWindow, st: State<'_, AppState>, id: i64) -> R<()> {
     main_window_only(&window)?;
     st.core.delete_extract(id).map_err(er)
+}
+
+/// Chapters of a meeting's transcript (issue #1030), written by its summary.
+#[tauri::command(async)]
+pub(crate) fn list_chapters(st: State<'_, AppState>, meeting_id: String) -> R<Vec<Chapter>> {
+    st.core.list_chapters(&meeting_id).map_err(er)
+}
+
+/// Extracts the meeting's summary suggests (issue #1030): none is saved until the user keeps it.
+#[tauri::command(async)]
+pub(crate) fn list_extract_suggestions(st: State<'_, AppState>, meeting_id: String) -> R<Vec<ExtractSuggestion>> {
+    st.core.list_extract_suggestions(&meeting_id).map_err(er)
+}
+
+#[tauri::command(async)]
+pub(crate) fn keep_extract_suggestion(window: tauri::WebviewWindow, st: State<'_, AppState>, id: i64, title: Option<String>) -> R<Extract> {
+    main_window_only(&window)?;
+    st.core.keep_extract_suggestion(id, title.as_deref()).map_err(er)
+}
+
+#[tauri::command(async)]
+pub(crate) fn dismiss_extract_suggestion(window: tauri::WebviewWindow, st: State<'_, AppState>, id: i64) -> R<()> {
+    main_window_only(&window)?;
+    st.core.dismiss_extract_suggestion(id).map_err(er)
 }
 
 #[tauri::command(async)]

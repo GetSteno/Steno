@@ -81,3 +81,24 @@ test('save, rename, find and delete an extract, by keyboard only', async ({ page
   await expect(page.locator('main').getByRole('list', { name: 'Extraits' })).toHaveCount(0);
   await expect(page.locator('main').locator('li.seg', { hasText: 'Sur APP-1251, je propose' })).toBeVisible();
 });
+
+// Chapters and suggested extracts (issue #1030): the table of contents leads to a chapter, and a
+// suggestion becomes an extract only when kept.
+test('chapters lead to their passage; a suggested extract is kept or dismissed', async ({ page }) => {
+  await page.goto('/#/meetings/daily-orion?tab=transcript');
+  const main = page.locator('main');
+  const toc = main.getByRole('navigation', { name: /Chapitres/ });
+  await expect(toc.getByRole('button')).toHaveCount(5);
+  await toc.getByRole('button', { name: /Mise en production de mardi/ }).click();
+  await expect(main.locator('li.chapter', { hasText: 'Mise en production de mardi' })).toBeInViewport();
+
+  const suggested = main.locator('li.suggestion');
+  await expect(suggested).toHaveCount(2);
+  await expect(main.getByRole('list', { name: 'Extraits' })).toHaveCount(0);
+  await suggested.first().getByRole('button', { name: /^Garder l’extrait suggéré/ }).click();
+  await expect(suggested).toHaveCount(1);
+  await expect(main.getByRole('list', { name: 'Extraits' }).locator('li.extract')).toHaveCount(1);
+  await suggested.first().getByRole('button', { name: /^Écarter l’extrait suggéré/ }).click();
+  await expect(main.getByRole('heading', { name: /Extraits suggérés/ })).toHaveCount(0);
+  await expect(main.getByRole('list', { name: 'Extraits' }).locator('li.extract')).toHaveCount(1);
+});

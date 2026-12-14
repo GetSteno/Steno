@@ -24,8 +24,37 @@ pub(crate) fn format_transcript(segments: &[Segment], names: &HashMap<String, St
 /// [`format_transcript`] with `separator` between the speaker and the text (the exports, in the
 /// interface language).
 pub(crate) fn transcript_with(segments: &[Segment], names: &HashMap<String, String>, separator: &str) -> String {
-    let mut out = String::new();
-    let mut last_speaker = String::new();
+    render_lines(&transcript_lines(segments, names, &std::collections::HashSet::new()), separator)
+}
+
+/// A line of a readable transcript: consecutive sentences of one speaker, merged.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct TranscriptLine {
+    /// Start of its first sentence on the transcript's timeline (0 without a time).
+    pub t0: f64,
+    /// Who said it, as shown.
+    pub who: String,
+    pub text: String,
+    /// Its sentences, in order.
+    pub segments: Vec<i64>,
+}
+
+impl TranscriptLine {
+    /// Its time as the transcript shows it (`[mm:ss]`, `[h:mm:ss]`), in whole seconds.
+    pub(crate) fn second(&self) -> u64 {
+        crate::text::whole(self.t0)
+    }
+}
+
+/// The lines of the readable transcript of `segments` (asides and echoes left out): a speaker's
+/// consecutive sentences less than 4 s apart make one line, except that a sentence of `breaks` always
+/// starts a line (a chapter starts there).
+pub(crate) fn transcript_lines(
+    segments: &[Segment],
+    names: &HashMap<String, String>,
+    breaks: &std::collections::HashSet<i64>,
+) -> Vec<TranscriptLine> {
+    let mut out: Vec<TranscriptLine> = vec![];
     let mut last_t1 = f64::MIN;
     for s in segments {
         if s.private || s.is_echo {
@@ -33,19 +62,27 @@ pub(crate) fn transcript_with(segments: &[Segment], names: &HashMap<String, Stri
         }
         let who = sanitize_inline(&names.get(&s.speaker).cloned().unwrap_or_else(|| crate::export::display_label(&s.speaker)), 80);
         let gap = s.t0.unwrap_or(0.0) - last_t1;
-        if who == last_speaker && gap < 4.0 {
-            out.push(' ');
-            out.push_str(s.text.trim());
-        } else {
-            if !out.is_empty() {
-                out.push('\n');
+        match out.last_mut() {
+            Some(line) if line.who == who && gap < 4.0 && !breaks.contains(&s.id) => {
+                line.text.push(' ');
+                line.text.push_str(s.text.trim());
+                line.segments.push(s.id);
             }
-            out.push_str(&format!("[{}] {who}{separator}{}", clock(s.t0), s.text.trim()));
-            last_speaker = who;
+            _ => out.push(TranscriptLine { t0: s.t0.unwrap_or(0.0), who, text: s.text.trim().to_string(), segments: vec![s.id] }),
         }
         last_t1 = s.t1.unwrap_or(last_t1);
     }
     out
+}
+
+/// One line of the readable transcript: `[mm:ss] Speaker<separator>text`.
+pub(crate) fn render_line(line: &TranscriptLine, separator: &str) -> String {
+    format!("[{}] {}{separator}{}", clock(Some(line.t0)), line.who, line.text)
+}
+
+/// The readable transcript of `lines`, one per line.
+pub(crate) fn render_lines(lines: &[TranscriptLine], separator: &str) -> String {
+    lines.iter().map(|l| render_line(l, separator)).collect::<Vec<_>>().join("\n")
 }
 
 /// Data block (`text`) whose backtick fence is longer than any run of backticks in the text:

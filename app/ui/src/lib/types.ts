@@ -82,6 +82,35 @@ export type Extract = {
   sentences: ExtractSentence[];
 };
 
+/**
+ * A chapter of a meeting's transcript (issue #1030): a topic its summary found, starting at a
+ * sentence (never an aside or an echo). Replaced when the summary is written again.
+ */
+export type Chapter = {
+  id: number;
+  meeting_id: string;
+  /** The sentence it starts at, its time (RFC 3339) and its start on the transcript's timeline. */
+  segment_id: number;
+  ts: string;
+  t0: number | null;
+  /** One line, 120 characters at most. */
+  title: string;
+};
+
+/**
+ * An extract the summary suggests for a moment behind a decision or an action (issue #1030): it is
+ * not an extract until the user keeps it. Never of a confidential meeting.
+ */
+export type ExtractSuggestion = {
+  id: number;
+  meeting_id: string;
+  /** What it is about (the decision or the action). */
+  title: string;
+  t0: number | null;
+  t1: number | null;
+  sentences: ExtractSentence[];
+};
+
 export type Note = {
   id: number;
   meeting_id: string;

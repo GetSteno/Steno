@@ -193,6 +193,15 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
   or a renamed speaker shows in it. Deleting a meeting or making it confidential deletes its
   extracts, and a confidential meeting has none. Nothing is sent anywhere: you pass the text or
   the file on yourself.
+- **Chapters and suggested extracts**: the summary also splits the meeting into topics, with no
+  extra AI call (same agent, same policy). The transcript then shows a short table of contents and
+  a heading at each chapter; a click jumps to it, and plays from there when the audio is kept.
+  Chapters are in the Markdown and PDF exports of the transcript and in `.steno` files, follow the
+  summary (written again: new chapters; edited by hand: the same ones), and a chapter whose sentence
+  is deleted is gone. The summary also suggests extracts for the moments behind its decisions and
+  actions: "Keep" saves one as an extract, "Dismiss" drops it, and nothing becomes an extract
+  without you. Asides are never in a chapter or a suggestion. A confidential meeting gets chapters
+  only from the local AI, and never a suggested extract.
 - **Share a meeting with another Sténo user**: in a meeting's export menu, "Share as a Sténo
   file…" asks whether the transcript goes in, then saves a `.steno` file (summary with its https
   links to code and tools, decisions, actions with their checks, participants' names and, when

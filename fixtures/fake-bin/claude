@@ -115,7 +115,22 @@ if "Compte rendu à rédiger" in prompt:
     md += "\n## Questions ouvertes\n- Format du fichier d'export Brindille (APP-1302)\n\n"
     md += "## Points techniques évoqués\n- Verrou de créneau non relâché quand la saga échoue (ms-booking, APP-1234)\n- Erreurs 500 cette nuit\n\n"
     md += "## Recherches faites pendant la réunion\n- Erreurs Datadog sur ms-booking\n\n## Mes notes\n- Marie relance le support Brindille\n"
-    data = {"decisions": decisions, "actions": actions, "speakers": {"Eux-1": "Marie"}}
+    # Topics and moments (#1030) point to the transcript by the clock of its lines, copied as sent.
+    clocked = re.findall(r"^\[([0-9:]+)\] (.*?) : (.*)$", prompt, re.M)
+    def first(*words):
+        return next((at for at, _, t in clocked if any(w in t for w in words)), None)
+    topics = [{"at": at, "title": title} for at, title in [
+        (first("Bonjour à tous"), "Tour de table"),
+        (first("verrou de créneau"), "Verrou de créneau (APP-1234)"),
+        (first("export Brindille"), "Export Brindille"),
+        (first("on décide"), "Décision sur le verrou"),
+        ("99:99", "Sujet qui ne commence nulle part"),
+    ] if at]
+    moments = [{"from": at, "to": "", "title": d} for at, d in [(first("on décide"), (decisions or [""])[0])] if at and d]
+    fix = first("corrige le APP-1234")
+    if fix:
+        moments.append({"from": first("tu peux corriger") or fix, "to": fix, "title": "Corriger le APP-1234 (verrou de créneau)"})
+    data = {"decisions": decisions, "actions": actions, "speakers": {"Eux-1": "Marie"}, "topics": topics, "moments": moments}
     finish(md + "\n```json\n" + json.dumps(data, ensure_ascii=False) + "\n```\n")
 
 if "Corrélation après la réunion" in prompt:

@@ -1,5 +1,6 @@
 //! Accès SQLite : ouverture, pragmas, migrations, et requêtes (one file per domain).
 
+mod chapters;
 mod domain;
 mod drain;
 mod extracts;
@@ -23,6 +24,7 @@ mod sources;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use chapters::{NewChapter, NewSuggestion};
 pub(crate) use drain::Drainer;
 pub use extracts::{ExtractFilter, MAX_EXTRACT_SENTENCES, MAX_EXTRACT_TITLE};
 pub(crate) use jobs::{AbandonedJob, RecoveredJobs};
@@ -73,6 +75,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("migrations/024_meeting_extracts.sql"),
     include_str!("migrations/025_segment_edits.sql"),
     include_str!("migrations/026_report_edits.sql"),
+    include_str!("migrations/028_chapters.sql"),
 ];
 
 fn migrations() -> Migrations<'static> {

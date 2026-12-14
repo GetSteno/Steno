@@ -37,6 +37,16 @@ demandes fournies. Format exact :
   (`> [mm:ss] Intervenant : …`). Ses notes pèsent plus que le reste : ce qu'elles mentionnent
   figure dans le compte rendu.
 - Si des participants sont nommés (« merci Marie »), propose les noms des intervenants.
+- Dans le bloc ```json``` final, `topics` découpe la réunion en 2 à 12 sujets dans l'ordre : pour
+  chacun, l'horodatage exact d'une ligne de la transcription où il commence (`"at": "12:40"`,
+  recopié tel quel, sans crochets) et un titre court (`"title"`, quelques mots). Un sujet qui ne
+  commence sur aucune ligne est ignoré.
+- `moments` donne, pour chaque décision et chaque action, le passage où elle a été prise : de la
+  ligne `"from"` à la ligne `"to"` (horodatages exacts de la transcription ; `"to"` vide pour une
+  seule ligne) et un titre (`"title"`, la décision ou l'action). L'utilisateur choisit ceux qu'il
+  garde comme extraits ; en cas de doute, ne mets rien.
 - Termine par un bloc ```json``` (il sera retiré du compte rendu) :
   `{"decisions": ["…"], "actions": [{"owner": "…", "text": "…", "due": null, "continues": null}], "replaces": [],
-    "speakers": {"Eux-1": "Marie"}, "drafts": [{"kind": "jira_comment", "target": "APP-1234", "body": "…"}]}`
+    "speakers": {"Eux-1": "Marie"}, "drafts": [{"kind": "jira_comment", "target": "APP-1234", "body": "…"}],
+    "topics": [{"at": "00:05", "title": "Tour de table"}],
+    "moments": [{"from": "12:40", "to": "13:10", "title": "…"}]}`

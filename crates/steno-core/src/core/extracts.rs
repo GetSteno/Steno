@@ -21,7 +21,7 @@ pub const EXTRACT_FORMATS: [&str; 2] = ["txt", "markdown"];
 
 /// An extract's title or comment as typed: one line, at most [`MAX_EXTRACT_TITLE`] characters;
 /// `None` when empty.
-fn checked_title(title: Option<&str>) -> Result<Option<String>> {
+pub(super) fn checked_title(title: Option<&str>) -> Result<Option<String>> {
     let Some(t) = title else { return Ok(None) };
     let t = inbound::text::checked_line("titre de l'extrait", t, MAX_EXTRACT_TITLE)?;
     Ok(Some(t).filter(|t| !t.is_empty()))

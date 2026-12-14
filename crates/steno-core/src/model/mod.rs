@@ -280,6 +280,38 @@ pub struct ExtractSentence {
     pub text: String,
 }
 
+/// A chapter of a meeting's transcript (issue #1030): a topic its summary found, starting at a
+/// sentence. It belongs to the summary that wrote it (a summary written again replaces it). Never
+/// at an aside sentence or an echo; a confidential meeting only has the local AI's.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Chapter {
+    pub id: i64,
+    pub meeting_id: String,
+    /// The sentence it starts at.
+    pub segment_id: i64,
+    /// That sentence's time (RFC 3339) and start on the transcript's timeline (`None`: no time).
+    pub ts: String,
+    pub t0: Option<f64>,
+    /// One line, at most 120 characters.
+    pub title: String,
+}
+
+/// An extract the summary suggests for a moment behind a decision or an action (issue #1030):
+/// nothing is saved as an extract until the user keeps it (`keep_extract_suggestion`). Never of a
+/// confidential meeting; never an aside sentence or an echo.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ExtractSuggestion {
+    pub id: i64,
+    pub meeting_id: String,
+    /// What the moment is about (the decision or the action), one line.
+    pub title: String,
+    /// Start and end of its sentences on the transcript's timeline (`None` without times).
+    pub t0: Option<f64>,
+    pub t1: Option<f64>,
+    /// Its sentences as the transcript holds them now, in its order.
+    pub sentences: Vec<ExtractSentence>,
+}
+
 /// `Note::kind` of a line of text.
 pub const NOTE_TEXT: &str = "text";
 /// `Note::kind` of a "mark this moment" line: `at_s` is the point, the text an optional label.

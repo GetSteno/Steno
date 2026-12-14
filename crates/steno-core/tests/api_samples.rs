@@ -170,6 +170,21 @@ fn extract(full: bool) -> Extract {
     }
 }
 
+fn chapter(full: bool) -> Chapter {
+    Chapter { id: 2, meeting_id: "m1".into(), segment_id: 1, ts: AT.into(), t0: full.then_some(642.0), title: "Date de livraison".into() }
+}
+
+fn extract_suggestion(full: bool) -> ExtractSuggestion {
+    ExtractSuggestion {
+        id: 4,
+        meeting_id: "m1".into(),
+        title: "Livrer vendredi".into(),
+        t0: full.then_some(642.0),
+        t1: full.then_some(646.5),
+        sentences: if full { vec![extract_sentence(true)] } else { vec![] },
+    }
+}
+
 fn note(full: bool) -> Note {
     Note {
         id: 1,
@@ -789,6 +804,8 @@ fn nested_samples() -> Value {
         "Note": pair(note(true), note(false)),
         "Extract": pair(extract(true), extract(false)),
         "ExtractSentence": pair(extract_sentence(true), extract_sentence(false)),
+        "Chapter": pair(chapter(true), chapter(false)),
+        "ExtractSuggestion": pair(extract_suggestion(true), extract_suggestion(false)),
         "Report": pair(detail.report.clone().unwrap(), bare_report),
         "ReportVersion": detail.report_versions,
         "ReportRef": pair(detail.refs[0].clone(), bare_ref),

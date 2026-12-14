@@ -1,12 +1,12 @@
 <script lang="ts">
   import { onMount, tick, untrack } from 'svelte';
   import { api, onEvent, onResync } from '../../lib/api';
-  import type { Extract, MeetingDetail, Segment } from '../../lib/types';
-  import { offset, timeS } from '../../lib/format';
+  import type { Chapter, Extract, ExtractSuggestion, MeetingDetail, Segment } from '../../lib/types';
+  import { offset, shortDate, time, timeS } from '../../lib/format';
   import { insertChrono } from '../../lib/group';
   import { setQuery } from '../../lib/router.svelte';
   import { copyText, refocusList, scrollBehavior, slug, toast, toastError } from '../../lib/ui.svelte';
-  import { saveExport, type ExportFormat } from '../../lib/exporting';
+  import { printDocument, saveExport, transcriptHtml, type ExportFormat } from '../../lib/exporting';
   import { stenoShareItem } from '../../lib/stenoFiles.svelte';
   import Menu, { type MenuItem } from '../../lib/components/Menu.svelte';
   import { initial, speakerColor, speakerName } from '../../lib/components/speakers';
@@ -69,8 +69,69 @@
   }
   $effect(() => {
     void meetingId;
-    untrack(() => void loadExtracts());
+    untrack(() => {
+      void loadExtracts();
+      void loadOutline();
+    });
   });
+
+  // Chapters and suggested extracts (issue #1030), written by the summary: a table of contents
+  // above the transcript, a heading at each chapter, and suggestions the user keeps or dismisses
+  // (nothing becomes an extract without them).
+  let chapters = $state.raw<Chapter[]>([]);
+  let suggestions = $state.raw<ExtractSuggestion[]>([]);
+  let outlineSeq = 0;
+  // Read once before opening at a sentence: the table of contents above it would push it away.
+  let outlineLoaded = $state(false);
+  async function loadOutline() {
+    const mine = ++outlineSeq;
+    try {
+      const [c, x] = await Promise.all([api.listChapters(meetingId), api.listExtractSuggestions(meetingId)]);
+      if (mine !== outlineSeq) return;
+      chapters = c ?? [];
+      suggestions = x ?? [];
+    } catch (e) {
+      if (mine === outlineSeq) toastError(e);
+    } finally {
+      if (mine === outlineSeq) outlineLoaded = true;
+    }
+  }
+  const chapterAt = $derived(new Map(chapters.map((c) => [c.segment_id, c])));
+  // Only the chapters whose sentence is shown (a deleted one has none).
+  const shownChapters = $derived(chapters.filter((c) => visible.some((s) => s.id === c.segment_id)));
+
+  /** Jumps to a chapter, and plays from there when the meeting's audio is kept. */
+  function openChapter(c: Chapter) {
+    void reveal(c.segment_id);
+    if (c.t0 != null && canPlay(meetingId, c.t0, false, c.segment_id)) playFrom(c.t0);
+  }
+
+  let deciding = $state<number | null>(null);
+  async function keepSuggestion(x: ExtractSuggestion) {
+    if (deciding !== null) return;
+    deciding = x.id;
+    try {
+      const e = await api.keepExtractSuggestion(x.id);
+      toast(t('Extrait enregistré : {name}', { name: extractLabel(e) }));
+      await Promise.all([loadExtracts(), loadOutline()]);
+    } catch (err) {
+      toastError(err);
+    } finally {
+      deciding = null;
+    }
+  }
+  async function dismissSuggestion(x: ExtractSuggestion) {
+    if (deciding !== null) return;
+    deciding = x.id;
+    try {
+      await api.dismissExtractSuggestion(x.id);
+      await loadOutline();
+    } catch (err) {
+      toastError(err);
+    } finally {
+      deciding = null;
+    }
+  }
 
   // "Choose a passage": each sentence gets a checkbox (never an aside's: it can never be in an
   // extract); Shift+click ticks every sentence since the last one ticked. Escape leaves the mode.
@@ -135,8 +196,12 @@
 
   onMount(() => {
     const uns = [
-      // An extract made, renamed or deleted elsewhere (the notes tab, another window).
-      onEvent('steno://meetings', () => void loadExtracts()),
+      // An extract made, renamed or deleted elsewhere (the notes tab, another window), or a summary
+      // written again (its chapters and suggestions).
+      onEvent('steno://meetings', () => {
+        void loadExtracts();
+        void loadOutline();
+      }),
       onEvent('steno://segment', (s) => {
         if (s.meeting_id !== m.id || (s.private && !showPrivate)) return;
         const i = segments.findIndex((x) => x.id === s.id);
@@ -152,6 +217,7 @@
       onResync(() => {
         void load();
         void loadExtracts();
+        void loadOutline();
       }),
     ];
     return () => {
@@ -183,8 +249,22 @@
       toastError(e);
     }
   }
+  /** Prints the transcript (the system window offers to save it as a PDF), with its chapters. */
+  async function printTranscript() {
+    try {
+      const date = t('{date} à {time}', { date: shortDate(m.started_at), time: time(m.started_at) });
+      const html = transcriptHtml(m.title ?? t('Réunion'), date, kept, chapters, (label) => speakerName(label, detail.speakers), {
+        chapters: t('Chapitres'),
+        transcript: t('Transcription'),
+      });
+      await printDocument(html);
+    } catch (e) {
+      toastError(e);
+    }
+  }
   const exportItems: MenuItem[] = $derived([
     { label: t('Copier la transcription'), icon: 'copy', action: copyTranscript },
+    { label: t('Imprimer ou enregistrer en PDF…'), icon: 'printer', action: printTranscript, separatorBefore: true },
     { label: t('Enregistrer en texte…'), icon: 'download', hint: '.txt', action: () => save('txt'), separatorBefore: true },
     { label: t('Sous-titres SRT…'), icon: 'download', hint: '.srt', action: () => save('srt') },
     { label: t('Sous-titres WebVTT…'), icon: 'download', hint: '.vtt', action: () => save('vtt') },
@@ -313,7 +393,7 @@
   let revealed: string | undefined;
   $effect(() => {
     const id = focusId;
-    if (!loaded || !id || id === revealed || !visible.some((s) => String(s.id) === id)) return;
+    if (!loaded || !outlineLoaded || !id || id === revealed || !visible.some((s) => String(s.id) === id)) return;
     revealed = id;
     untrack(() => void reveal(Number(id)));
   });
@@ -434,6 +514,41 @@
     </section>
   {/if}
 
+  {#if suggestions.length}
+    <section class="extracts-sec" aria-labelledby="suggested-title">
+      <h3 id="suggested-title" class="label">{t('Extraits suggérés')} <span class="faint tnum">{suggestions.length}</span></h3>
+      <p class="faint small">{t('Le compte rendu propose ces passages, où une décision a été prise ou une action donnée. Aucun n’est gardé sans vous.')}</p>
+      <ul class="suggested">
+        {#each suggestions as x (x.id)}
+          <li class="suggestion" data-suggestion={x.id}>
+            <button class="sugg-open" onclick={() => x.sentences[0] && reveal(x.sentences[0].segment_id)} title={t('Voir ce passage dans la transcription')}>
+              <span class="sugg-title">{x.title}</span>
+              <span class="faint small tnum">{x.t0 != null ? `${offset(x.t0)} · ` : ''}{tn(x.sentences.length, '{n} phrase', '{n} phrases')}</span>
+            </button>
+            <button class="btn sm primary" disabled={deciding !== null} onclick={() => keepSuggestion(x)} aria-label={t('Garder l’extrait suggéré « {title} »', { title: x.title })}>{t('Garder')}</button>
+            <button class="btn sm ghost" disabled={deciding !== null} onclick={() => dismissSuggestion(x)} aria-label={t('Écarter l’extrait suggéré « {title} »', { title: x.title })}>{t('Écarter')}</button>
+          </li>
+        {/each}
+      </ul>
+    </section>
+  {/if}
+
+  {#if shownChapters.length}
+    <nav class="toc" aria-labelledby="toc-title">
+      <h3 id="toc-title" class="label">{t('Chapitres')} <span class="faint tnum">{shownChapters.length}</span></h3>
+      <ol>
+        {#each shownChapters as c (c.id)}
+          <li>
+            <button class="toc-item" data-chapter={c.id} onclick={() => openChapter(c)} title={canPlay(meetingId, c.t0, false, c.segment_id) ? t('Aller à ce chapitre et l’écouter') : t('Aller à ce chapitre')}>
+              <span class="faint tnum">{offset(c.t0)}</span>
+              <span>{c.title}</span>
+            </button>
+          </li>
+        {/each}
+      </ol>
+    </nav>
+  {/if}
+
   {#if !loaded}
     <div class="skel" aria-hidden="true">
       {#each [72, 54, 80, 40] as w, k (k)}<span class="skeleton" style="width: {w}%"></span>{/each}
@@ -445,7 +560,11 @@
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions (Escape leaves the selection from any checkbox of the list) -->
   <ol class="segs" class:selecting bind:this={list} onkeydown={selectionKey}>
     {#each visible as s, i (s.id)}
-      {@const sameAsPrev = i > 0 && visible[i - 1].speaker === s.speaker && !visible[i - 1].private && !s.private}
+      {@const chapter = chapterAt.get(s.id)}
+      {@const sameAsPrev = i > 0 && !chapter && visible[i - 1].speaker === s.speaker && !visible[i - 1].private && !s.private}
+      {#if chapter}
+        <li class="chapter" data-chapter-heading={chapter.id}><h3>{chapter.title}</h3></li>
+      {/if}
       <li class="seg" class:cont={sameAsPrev} class:private={s.private} class:cmdseg={!!s.request_id} class:flash={flashed === s.id} data-segment={s.id} style="--c: {speakerColor(s.speaker)}">
         {#if canPlay(meetingId, s.t0, s.private, s.id)}
           <button class="ts play" onclick={() => s.t0 != null && playFrom(s.t0)} title={t('Écouter à partir d’ici ({offset} depuis le début)', { offset: offset(s.t0) })} aria-label={t('Écouter à partir de {time}', { time: timeS(s.ts) })}><time datetime={s.ts}>{timeS(s.ts)}</time><Icon name="play" size={10} /></button>
@@ -586,6 +705,18 @@
   }
   .segs { list-style: none; margin: 0; padding: 0; }
   .extracts-sec { margin: 6px 0 14px; display: flex; flex-direction: column; gap: 8px; }
+  .suggested, .toc ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+  .suggestion { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border: 1px dashed var(--line); border-radius: 10px; }
+  .sugg-open { all: unset; flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; cursor: pointer; border-radius: 6px; }
+  .sugg-open:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .sugg-title { overflow-wrap: anywhere; }
+  .toc { margin: 6px 0 14px; display: flex; flex-direction: column; gap: 6px; }
+  .toc-item { all: unset; display: flex; gap: 10px; align-items: baseline; padding: 3px 8px; border-radius: 6px; cursor: pointer; }
+  .toc-item:hover, .toc-item:focus-visible { background: var(--accent-soft); }
+  .toc-item:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .toc-item .tnum { min-width: 44px; text-align: right; font-size: var(--fs-micro); }
+  .chapter { list-style: none; padding: 22px 0 2px 100px; }
+  .chapter h3 { margin: 0; font-size: var(--fs-body); font-weight: 650; }
   .pick { width: 16px; height: 16px; margin: 4px; cursor: pointer; accent-color: var(--accent); }
   .nopick { display: grid; place-items: center; width: 24px; height: 24px; color: var(--text-3); }
   .pickbar {

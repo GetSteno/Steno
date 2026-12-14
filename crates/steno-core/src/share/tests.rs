@@ -1615,3 +1615,32 @@ fn the_password_file_gives_its_first_line() {
     let binary = file("binary", &[0xff, 0xfe, b'\n']);
     assert_eq!(error(read(&binary)), format!("fichier de mot de passe illisible ({} n'est pas en UTF-8)", binary.display()));
 }
+
+/// Chapters of a file (#1030): each points to a sentence of its transcript by position, with a
+/// one-line title; a position past the transcript refuses the file, an empty title is skipped,
+/// and an older file without chapters reads as before.
+#[test]
+fn chapters_of_a_file_are_checked() {
+    let valid = small_file();
+    let with = |chapters: serde_json::Value| {
+        edited(&valid, |name, json| {
+            if name.starts_with("meetings/") {
+                json["chapters"] = chapters.clone();
+            }
+        })
+    };
+    assert!(read(&valid).unwrap().meetings[0].chapters.is_empty(), "a file without chapters");
+    let file =
+        read(&with(serde_json::json!([{ "segment": 0, "title": " Ouverture\ndu point " }, { "segment": 0, "title": "  " }]))).unwrap();
+    let got: Vec<(usize, &str)> = file.meetings[0].chapters.iter().map(|c| (c.segment, c.title.as_str())).collect();
+    assert_eq!(got, [(0, "Ouverture du point")]);
+    let past = file.meetings[0].segments.len();
+    assert_eq!(
+        error(read(&with(serde_json::json!([{ "segment": past, "title": "Ailleurs" }])))),
+        "fichier Sténo invalide : chapitre hors de la transcription"
+    );
+    assert_eq!(
+        crate::i18n_messages::localize("en", &error(read(&with(serde_json::json!([{ "segment": past, "title": "Ailleurs" }]))))),
+        "invalid Sténo file: chapter outside the transcript"
+    );
+}

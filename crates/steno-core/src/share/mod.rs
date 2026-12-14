@@ -87,6 +87,10 @@ const MAX_SEGMENTS: usize = 200_000;
 const MAX_SHARED_NOTES: usize = 5_000;
 /// Characters of a note.
 const MAX_NOTE_TEXT: usize = 20_000;
+/// Chapters of a transcript.
+const MAX_CHAPTERS: usize = 500;
+/// Characters of a chapter's title.
+const MAX_CHAPTER_TITLE: usize = 120;
 /// Decisions, actions.
 const MAX_ITEMS: usize = 5_000;
 /// Speakers, participants.
@@ -187,6 +191,18 @@ pub struct SharedMeeting {
     /// from files written before notes were shared: none then.
     #[serde(default, skip_serializing_if = "Vec::is_empty", deserialize_with = "shared_notes")]
     pub notes: Vec<SharedNote>,
+    /// The chapters of the transcript, written by its summary (only with the transcript and a
+    /// summary). Absent from files written before chapters were shared: none then.
+    #[serde(default, skip_serializing_if = "Vec::is_empty", deserialize_with = "shared_chapters")]
+    pub chapters: Vec<SharedChapter>,
+}
+
+/// A chapter of the transcript (issue #1030): the sentence it starts at, as its position in
+/// `segments` (from 0), and its title.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct SharedChapter {
+    pub segment: usize,
+    pub title: String,
 }
 
 /// A line of the sender's notepad (`notes`).
@@ -829,6 +845,7 @@ fn checked_meeting(m: SharedMeeting, now: jiff::Timestamp) -> Result<SharedMeeti
     count("participants", m.participants.len(), MAX_PEOPLE)?;
     count("segments", m.segments.len(), MAX_SEGMENTS)?;
     count("notes", m.notes.len(), MAX_SHARED_NOTES)?;
+    count("chapters", m.chapters.len(), MAX_CHAPTERS)?;
     let summary = match m.summary {
         Some(s) => Some(SharedSummary {
             markdown: inbound::text::checked_block("summary", &s.markdown, Max::Bytes(MAX_SUMMARY_BYTES)).map_err(bad_field)?,
@@ -910,6 +927,16 @@ fn checked_meeting(m: SharedMeeting, now: jiff::Timestamp) -> Result<SharedMeeti
         }
         notes.push(SharedNote { ts: date(&n.ts, "notes")?, at_s: n.at_s, kind: kind.into(), text });
     }
+    let mut chapters = vec![];
+    for c in m.chapters {
+        if c.segment >= segments.len() {
+            return Err(invalid("chapitre hors de la transcription".into()));
+        }
+        let title = line("chapters.title", &c.title, MAX_CHAPTER_TITLE)?;
+        if !title.is_empty() {
+            chapters.push(SharedChapter { segment: c.segment, title });
+        }
+    }
     let started = inbound::date::rfc3339("started_at", &m.started_at).map_err(bad_field)?;
     let ended = m.ended_at.as_deref().map(|t| inbound::date::rfc3339("ended_at", t)).transpose().map_err(bad_field)?;
     if let Some(end) = ended {
@@ -931,6 +958,7 @@ fn checked_meeting(m: SharedMeeting, now: jiff::Timestamp) -> Result<SharedMeeti
         participants,
         segments,
         notes,
+        chapters,
     })
 }
 
@@ -1014,4 +1042,8 @@ fn segments<'de, D: Deserializer<'de>, T: Deserialize<'de>>(d: D) -> Result<Vec<
 
 fn shared_notes<'de, D: Deserializer<'de>, T: Deserialize<'de>>(d: D) -> Result<Vec<T>, D::Error> {
     bounded(d, MAX_SHARED_NOTES)
+}
+
+fn shared_chapters<'de, D: Deserializer<'de>, T: Deserialize<'de>>(d: D) -> Result<Vec<T>, D::Error> {
+    bounded(d, MAX_CHAPTERS)
 }
