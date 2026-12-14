@@ -36,7 +36,7 @@ const meeting: Meeting = {
 };
 const seg = (id: number, t0: number, text: string): Segment => ({
   id, meeting_id: meeting.id, seq: id, ts: meeting.started_at, t0, t1: t0 + 2,
-  channel: 'me', speaker: 'Moi', text, private: false, is_echo: false, request_id: null,
+  channel: 'me', speaker: 'Moi', text, private: false, is_echo: false, request_id: null, original_text: null,
 });
 const request: Request = {
   id: 'req-synthetic', meeting_id: meeting.id, created_at: '2026-01-01T09:05:00Z', origin: 'text',

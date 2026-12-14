@@ -41,6 +41,8 @@ export type Segment = {
   private: boolean;
   is_echo: boolean;
   request_id: string | null;
+  /** Corrected by hand (`edit_segment`): the text it was transcribed with; `null` otherwise. */
+  original_text: string | null;
 };
 
 export type Speaker = { label: string; display_name: string | null };

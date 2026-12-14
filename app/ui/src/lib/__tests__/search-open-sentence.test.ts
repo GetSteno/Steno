@@ -28,7 +28,7 @@ const transcript: Segment[] = Array.from({ length: 400 }, (_, i) => ({
   id: 1000 + i, meeting_id: meeting.id, seq: i + 1, ts: meeting.started_at, t0: i * 13, t1: i * 13 + 4,
   channel: i % 2 ? 'me' : 'them', speaker: i % 2 ? 'Moi' : 'Eux',
   text: i === 371 ? 'On garde la date du douze mars pour la bascule' : `Phrase synthétique numéro ${i}`,
-  private: false, is_echo: false, request_id: null,
+  private: false, is_echo: false, request_id: null, original_text: null,
 }));
 
 let components: ReturnType<typeof mount>[] = [];

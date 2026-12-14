@@ -78,6 +78,7 @@ impl Db {
                 private: s.private,
                 is_echo: s.is_echo,
                 request_id: None,
+                original_text: None,
             })
         })
     }
@@ -131,11 +132,36 @@ impl Db {
         })
     }
 
-    /// Remplace le texte d'une phrase (retranscription de fin de réunion).
-    pub(crate) fn set_segment_text(&self, segment_id: i64, text: &str) -> Result<()> {
+    /// Replaces the text of a sentence the user did not correct (end-of-meeting re-transcription):
+    /// a hand correction is never undone. False when the sentence was left as it was.
+    pub(crate) fn set_segment_text(&self, segment_id: i64, text: &str) -> Result<bool> {
         self.with(|c| {
-            c.execute("UPDATE segments SET text=?2 WHERE id=?1", params![segment_id, text])?;
-            Ok(())
+            let n = c.execute("UPDATE segments SET text=?2 WHERE id=?1 AND original_text IS NULL", params![segment_id, text])?;
+            Ok(n > 0)
+        })
+    }
+
+    /// Corrects the text of a sentence by hand (`Some`), or brings back the text it was transcribed
+    /// with (`None`). The first correction keeps the transcribed text in `original_text`; a text
+    /// equal to it restores the sentence. Its times, speaker, aside and echo marks never change.
+    /// `None` for an unknown sentence.
+    pub(crate) fn edit_segment_text(&self, segment_id: i64, text: Option<&str>) -> Result<Option<Segment>> {
+        self.tx(|t| {
+            let sql = format!("SELECT {SEGMENT_COLS} FROM segments WHERE id=?1");
+            let Some(seg) = t.query_row(&sql, [segment_id], segment_row).optional()? else {
+                return Ok(None);
+            };
+            let original = seg.original_text.as_deref().unwrap_or(&seg.text);
+            match text {
+                Some(new) if new != original => {
+                    t.execute("UPDATE segments SET text=?2, original_text=?3 WHERE id=?1", params![segment_id, new, original])?;
+                }
+                // Restored, or written back as it was transcribed.
+                _ => {
+                    t.execute("UPDATE segments SET text=?2, original_text=NULL WHERE id=?1", params![segment_id, original])?;
+                }
+            }
+            t.query_row(&sql, [segment_id], segment_row).optional()
         })
     }
 

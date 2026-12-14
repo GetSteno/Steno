@@ -342,6 +342,7 @@ Migrations after `001_init.sql` (the schema above):
 | `022_meeting_notepad.sql` | Notepad during the meeting (#944): `notes.at_s REAL` (seconds on the transcript's timeline, the base of `segments.t0`, when the note was started while listening; `NULL` for a note added after the meeting), `notes.kind TEXT NOT NULL DEFAULT 'text'` (`text` or `mark`: "mark this moment", `at_s` is the point and the text an optional label), `notes.private INTEGER NOT NULL DEFAULT 0` (started during an aside: never in the summary, exports, `.steno` files, search results for the agent, the MCP server). `notes_fts` (FTS5 on `notes.text`, kept by triggers, filled from the existing notes). A note is addressed by its `id`, or by `(meeting_id, at_s)`: the passage it relates to is read again from the transcript at that time, so it survives re-transcription. |
 | `023_meeting_audio.sql` | `meeting_audio(meeting_id PRIMARY KEY REFERENCES meetings(id) ON DELETE CASCADE, file, mime, bytes NOT NULL DEFAULT 0, duration_s NOT NULL DEFAULT 0, cuts NOT NULL DEFAULT '[]', error, updated_at NOT NULL)`: kept meeting audio (D-004, §5 "Kept meeting audio"). A row exists while keeping is on for the meeting, which is never confidential (making a meeting confidential deletes its row); `file` (a name in the data folder's `audio/`), `mime`, `bytes` and `duration_s` are set once the mixed track is encoded; `cuts`: JSON `[[t0, t1], …]`, the spans of the recording (sentence clock, seconds) cut from the file (asides); `error`: why it could not be kept. "Delete everything" empties it. `segments.merged_from TEXT`: the share id of the `.steno` file a merge added the sentence from (`NULL` for every other one): nobody recorded it on this computer, so the kept audio has nothing for it (`MeetingAudio.no_audio`). |
 | `024_meeting_extracts.sql` | Extracts of a meeting (#947). `extracts(id INTEGER PRIMARY KEY, meeting_id NOT NULL REFERENCES meetings(id) ON DELETE CASCADE, t0 REAL, t1 REAL, title TEXT, share_id TEXT UNIQUE, created_at NOT NULL, updated_at NOT NULL)`, index `extracts(meeting_id)`: a passage of the transcript the user saved. `t0` / `t1`: its start and end on the transcript's timeline (the base of `segments.t0`; `NULL` when its sentences have no time); `title`: the user's one-line title or comment (`NULL`: none); `share_id`: the UUID of its own `.steno` file, given at its first export. `extract_segments(extract_id REFERENCES extracts(id) ON DELETE CASCADE, segment_id REFERENCES segments(id) ON DELETE CASCADE, PRIMARY KEY (extract_id, segment_id))`, index on `segment_id`: the sentences it points at (never copied: a retranscribed sentence or a renamed speaker shows in it). A sentence deleted from the transcript leaves the extract. When none of its sentences is left (a newer `.steno` file of an imported meeting rewrote the transcript with new ids), it shows the sentences of `[t0 - 1 s, t1 + 1 s]` (start not before, end not after), and the import that rewrote the transcript points it at them again, in the same transaction. Aside sentences and echoes are never in an extract, however its sentences are found. Making the meeting confidential deletes its extracts (`db/privacy.rs`), and an extract of a confidential meeting is refused. `extracts_fts` (FTS5 on `extracts.title`, kept by triggers): found by the user's search only. "Delete everything" empties both tables. |
+| `025_segment_edits.sql` | `segments.original_text TEXT`: a sentence corrected by hand (#1025, `edit_segment`) keeps there the text it was transcribed with (`NULL`: never corrected, or restored). `segments.text` stays what everything reads (search and its full-text index, extracts, exports, `.steno` files, the MCP server, a summary written again); the sentence's times, speaker and aside mark never change. The end-of-meeting re-transcription leaves a corrected sentence alone; a newer `.steno` file of an imported meeting keeps the correction on a sentence the file still gives as it was transcribed (same `ts`, same text). |
 
 The three tables of `003` and `005`, `meeting_shares` (`017`), `meeting_merges` (`019`), `meeting_audio` (`023`) and `extracts` (`024`) are children of `meetings` with `ON DELETE CASCADE` (`extract_segments` of `extracts` and of `segments`); `project_shares` (`018`) is a child of `projects` with `ON DELETE CASCADE`.
 
@@ -525,7 +526,9 @@ it. How the core reads the sidecar's lines and log
   `auto` means the interface language.
   `retranscription` only lists the sentences whose new text is usable (not empty, no
   repetition loop); the others keep the live text. The core replaces the text
-  (`segments.text`, full-text index included) and sends `steno://segment` for each.
+  (`segments.text`, full-text index included) and sends `steno://segment` for each. A sentence
+  corrected by hand (`edit_segment`) is not sent for retranscription, and one corrected while the
+  retranscription runs keeps the user's text.
 - Without `start`, the sidecar captures nothing but keeps watching the apps and sends `call`.
   The core **never** infers a start from it: it updates `LiveState.call` and, if
   `audio.auto_detect_calls`, sends a notification (« Appel Slack détecté… », "Slack call
@@ -1199,7 +1202,8 @@ type Meeting = { id: string; title: string | null; title_source: string | null;
 type MeetingSummary = Meeting & { correlated: boolean; open_actions: number;
   segment_count: number; snippet: string | null };
 type Segment = { id: number; meeting_id: string; seq: number; ts: string; t0: number | null; t1: number | null;
-  channel: Channel; speaker: string; text: string; private: boolean; is_echo: boolean; request_id: string | null };
+  channel: Channel; speaker: string; text: string; private: boolean; is_echo: boolean; request_id: string | null;
+  original_text: string | null /* corrected by hand: the text it was transcribed with (edit_segment) */ };
 type MeetingAudio = { meeting_id: string;
   state: "off" | "on" | "kept" | "failed"; /* on: kept once the meeting ends; failed: see error */
   bytes: number /* size on disk */; duration_s: number /* asides cut */;
@@ -1563,6 +1567,7 @@ type RecordingImport = { id: string; file_name: string; title: string;
 | `suggest_project` | `title?: string, meetingId?: string` | `number \| null`: likely project of a meeting about to start (`title`: the call's or the one typed) or just started without a project (`meetingId`). First the latest meeting (planned ones included) with the same normalized title in a non-archived project; for a started meeting, then the habit (2 meetings or more of one project on the same weekday, within 30 minutes, from the same call app). Nothing is attached: the UI preselects it before starting, or offers it while listening. `null` for a meeting that already has a project |
 | `dismiss_project_suggestion` | `key` | `null`: that series is no longer suggested (runtime key `project_suggestions_dismissed`) |
 | `delete_segment` | `id: number` | `null` (sentence never said, removed; event `steno://segment_deleted`) |
+| `edit_segment` | `id: number, text: string \| null` | `Segment`: corrects the sentence's text by hand (`text`, at most 20,000 characters, cleaned as a multi-line text and trimmed; empty refused: « la phrase est vide : supprimez-la plutôt »), or restores the text it was transcribed with (`text: null`, or the same text). The first correction keeps that text in `original_text`; its times, speaker, aside and echo marks never change. Refused while the meeting is being listened to (`live`). Event `steno://segment`; the meeting's automatic export is written again |
 
 ### Kept meeting audio
 
@@ -1741,7 +1746,9 @@ previews and imports the plain file). A
 `share_id` already known (the user's own meeting, or imported before) writes nothing (`existing`),
 unless the file is a newer export (`exported_at`) of an imported meeting and `update` is asked
 (`updated`): its transcript (when the file has one), speakers' names, participants, summary (a new
-version), the summary's references, decisions and actions are replaced; an action the meeting had done
+version), the summary's references, decisions and actions are replaced; a sentence the recipient
+corrected by hand (`edit_segment`) keeps the correction when the file still gives it as it was
+transcribed (same `ts`, same text), and takes the file's text otherwise; an action the meeting had done
 stays done (same text), and an action keeps the check the meeting had for it (same text) when that
 check is more recent than the file's (`checked_at`, instants compared) or the file has none; otherwise
 it takes the file's. Its title, project and confidentiality stay the recipient's. Otherwise a new
@@ -1771,7 +1778,8 @@ to by both. Rules (`crates/steno-core/src/share/merge.rs`), the data in one tran
   imported) is refused, and so is a file merged into another meeting.
 - Transcript (when the file has one): both transcripts together in the order of the wall clock (each
   side's `ts`). A sentence of the file is left out (`sentences_skipped_as_duplicates`) when the echo
-  filter's rules find it among the meeting's sentences (private ones included, echoes not) whose spans
+  filter's rules find it among the meeting's sentences (private ones included, echoes not; a sentence
+corrected by hand by its text and by the text it was transcribed with) whose spans
   by the wall clock are within 10 seconds of its own: more than 80 % similar to one of them, or, for a
   sentence of at least 20 characters (normalized, without spaces), at least 60 % of its character
   4-grams found in all of them together. The meeting's own sentence is then the one kept. The others
@@ -2181,7 +2189,7 @@ outputs of the user's agent, requests to its servers) is an input, read with the
 | Summary JSON block | the JSON block at the end of a summary written by an agent | [Summary JSON block](#summary-json-block) below |
 | Correlation references | the references block at the end of a correlation written by an agent | [Correlation references](#correlation-references) below |
 | Sidecar JSON lines | the audio sidecar's standard output, and its log on standard error | [Sidecar JSON lines](#sidecar-json-lines) below, and [§2](#2-steno-audio-sidecar-protocol) |
-| Transcripts | the sentences of a meeting | [Transcripts](#transcripts) below |
+| Transcripts | the sentences of a meeting, and the user's corrections of them (`edit_segment`) | [Transcripts](#transcripts) below |
 | Call-window titles | the titles of the call apps' windows | [Call-window titles](#call-window-titles) below |
 | Calendars | the calendar sources of the computer, read by the audio sidecar (`calendar` answers) | [Calendars](#calendars) below |
 | MCP requests | the MCP client of the user's agent (`steno mcp`) | [MCP requests](#mcp-requests) below |
@@ -2317,7 +2325,9 @@ empty once cleaned is not saved, and an empty retranscription keeps the live tex
 core's labels: `Moi`, `Salle`, `Eux`, and `Eux-N`, made from a number the sidecar recognized live
 ([Sidecar JSON lines](#sidecar-json-lines)) or numbered in order from the speaker turns of the
 diarization; the speaker names of those turns are never saved. Checked in
-`crates/steno-core/src/sidecar.rs` (`checked`, `live_speaker_label`).
+`crates/steno-core/src/sidecar.rs` (`checked`, `live_speaker_label`). A sentence corrected by hand
+(`edit_segment`) is refused over 20,000 characters, then read the same way; empty once cleaned, it is
+refused (the user deletes the sentence instead).
 
 ### Call-window titles
 

@@ -690,6 +690,7 @@ fn seg(id: i64, speaker: &str) -> Segment {
         private: false,
         is_echo: false,
         request_id: None,
+        original_text: None,
     }
 }
 
@@ -708,6 +709,15 @@ fn phrases_a_retranscrire() {
     assert_eq!(items.iter().map(|i| (i.id, i.file.as_str())).collect::<Vec<_>>(), [(1, "me.wav"), (2, "them.wav")]);
     // Présentiel : pas de them.wav, seules les phrases du micro.
     assert_eq!(retranscribe_items(&segs, true, false).len(), 1);
+}
+
+/// A sentence corrected by hand (#1025) is not transcribed again: the user's text stays.
+#[test]
+fn a_corrected_sentence_is_not_transcribed_again() {
+    let mut fixed = seg(1, "Eux-1");
+    fixed.original_text = Some("y".into());
+    let items = retranscribe_items(&[fixed, seg(2, "Eux-1")], true, true);
+    assert_eq!(items.iter().map(|i| i.id).collect::<Vec<_>>(), [2]);
 }
 
 #[test]
@@ -779,6 +789,7 @@ fn attribution_des_intervenants() {
         private: false,
         is_echo: false,
         request_id: None,
+        original_text: None,
     };
     let turns = vec![
         Turn { t0: 0.0, t1: 10.0, speaker: "S7".into() },

@@ -167,18 +167,28 @@ fn merge_sentences(
         _ => 0.0,
     };
     // The meeting's own sentences (private ones included: the recipient's are kept; echoes are not
-    // what was said).
+    // what was said). A sentence the user corrected by hand is known by both its texts: the file
+    // may give it as it was transcribed.
     let (mut heard, mut anchors) = (vec![], vec![]);
     {
-        let mut st = t.prepare("SELECT ts, t0, t1, text FROM segments WHERE meeting_id=?1 AND is_echo=0")?;
+        let mut st = t.prepare("SELECT ts, t0, t1, text, original_text FROM segments WHERE meeting_id=?1 AND is_echo=0")?;
         let rows = st.query_map([meeting_id], |r| {
-            Ok((r.get::<_, String>(0)?, r.get::<_, Option<f64>>(1)?, r.get::<_, Option<f64>>(2)?, r.get::<_, String>(3)?))
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, Option<f64>>(1)?,
+                r.get::<_, Option<f64>>(2)?,
+                r.get::<_, String>(3)?,
+                r.get::<_, Option<String>>(4)?,
+            ))
         })?;
         for row in rows {
-            let (ts, t0, t1, text) = row?;
+            let (ts, t0, t1, text, original) = row?;
             let Some(w) = merge::wall(&ts) else { continue };
             if let Some(t0) = t0 {
                 anchors.push((w, w - t0));
+            }
+            if let Some(original) = original {
+                heard.push(Heard { start: w, end: w + span(t0, t1), text: original });
             }
             heard.push(Heard { start: w, end: w + span(t0, t1), text });
         }

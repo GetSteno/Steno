@@ -679,6 +679,7 @@ pub fn run() {
             commands::open_permission_settings,
             commands::complete_onboarding,
             commands::delete_segment,
+            commands::edit_segment,
             commands::set_mic_muted,
             commands::save_export,
             commands::print_window,

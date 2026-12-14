@@ -85,6 +85,7 @@ fn segment(full: bool) -> Segment {
         private: false,
         is_echo: false,
         request_id: full.then(|| "r1".into()),
+        original_text: full.then(|| "On livre mercredi.".into()),
     }
 }
 

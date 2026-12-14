@@ -735,6 +735,7 @@ mod tests {
             private,
             is_echo: false,
             request_id: None,
+            original_text: None,
         }
     }
 

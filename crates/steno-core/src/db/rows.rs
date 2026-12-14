@@ -43,7 +43,8 @@ pub(super) fn meeting_row(r: &Row<'_>) -> rusqlite::Result<Meeting> {
     })
 }
 
-pub(super) const SEGMENT_COLS: &str = "id, meeting_id, seq, ts, t0, t1, channel, speaker, text, private, is_echo, request_id";
+pub(super) const SEGMENT_COLS: &str =
+    "id, meeting_id, seq, ts, t0, t1, channel, speaker, text, private, is_echo, request_id, original_text";
 
 pub(super) fn segment_row(r: &Row<'_>) -> rusqlite::Result<Segment> {
     Ok(Segment {
@@ -59,6 +60,7 @@ pub(super) fn segment_row(r: &Row<'_>) -> rusqlite::Result<Segment> {
         private: b(r.get(9)?),
         is_echo: b(r.get(10)?),
         request_id: r.get(11)?,
+        original_text: r.get(12)?,
     })
 }
 

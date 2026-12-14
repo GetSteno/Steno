@@ -72,6 +72,7 @@ function buildSegments(meetingId: string, start: Date, lines: Line[]): Segment[]
     private: !!o?.priv,
     is_echo: !!o?.echo,
     request_id: o?.req ?? null,
+    original_text: null,
   }));
 }
 

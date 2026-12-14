@@ -30,6 +30,12 @@ pub(crate) fn delete_segment(window: tauri::WebviewWindow, st: State<'_, AppStat
 }
 
 #[tauri::command(async)]
+pub(crate) fn edit_segment(window: tauri::WebviewWindow, st: State<'_, AppState>, id: i64, text: Option<String>) -> R<Segment> {
+    main_window_only(&window)?;
+    st.core.edit_segment(id, text.as_deref()).map_err(er)
+}
+
+#[tauri::command(async)]
 pub(crate) fn get_report_version(st: State<'_, AppState>, id: String, version: i64) -> R<Report> {
     st.core.db().get_report_version(&id, version).map_err(er)?.ok_or_else(|| e("version introuvable"))
 }

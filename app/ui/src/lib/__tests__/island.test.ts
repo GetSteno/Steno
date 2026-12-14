@@ -30,7 +30,7 @@ const meeting: Meeting = {
 };
 const seg = (id: number, text: string, extra: Partial<Segment> = {}): Segment => ({
   id, meeting_id: meeting.id, seq: id, ts: meeting.started_at, t0: id * 3, t1: id * 3 + 2,
-  channel: 'them', speaker: 'Eux', text, private: false, is_echo: false, request_id: null, ...extra,
+  channel: 'them', speaker: 'Eux', text, private: false, is_echo: false, request_id: null, original_text: null, ...extra,
 });
 
 let component: ReturnType<typeof mount> | undefined;

@@ -99,6 +99,7 @@ pub const COMMANDS: &[&str] = &[
     "open_permission_settings",
     "complete_onboarding",
     "delete_segment",
+    "edit_segment",
     "set_mic_muted",
     "save_export",
     "print_window",
@@ -685,6 +686,7 @@ async fn run(core: &Core, cmd: &str, args: Value) -> Result<Value, ApiError> {
             ok(())
         }
         "delete_segment" => ok(core.delete_segment(a.get::<i64>("id")?).map_err(e)?),
+        "edit_segment" => ok(core.edit_segment(a.get::<i64>("id")?, a.opt::<String>("text")?.as_deref()).map_err(e)?),
         "agent_capabilities" => ok(core.agent_capabilities()),
         "local_model_status" => {
             let c = core.clone();

@@ -135,6 +135,7 @@ fn overlapping_asides_make_one_cut() {
         private,
         is_echo: false,
         request_id: None,
+        original_text: None,
     };
     let cuts = aside_cuts(&[seg(5.0, 6.0, true), seg(0.1, 0.5, true), seg(6.2, 7.0, true), seg(8.0, 9.0, false)]);
     assert_eq!(cuts, vec![[0.0, 0.8], [4.7, 7.3]]);

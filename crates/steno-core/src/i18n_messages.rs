@@ -65,6 +65,12 @@ static TABLE: &[(&str, &str)] = &[
     ("la capture audio n'est pas disponible", "audio capture is not available"),
     ("la demande est vide", "the request is empty"),
     ("phrase introuvable", "sentence not found"),
+    ("phrase trop longue (plus de {} caractères)", "sentence too long (over {} characters)"),
+    ("la phrase est vide : supprimez-la plutôt", "the sentence is empty: delete it instead"),
+    (
+        "réunion en cours d'écoute : corrigez la phrase une fois l'écoute arrêtée",
+        "the meeting is being listened to: correct the sentence once listening has stopped",
+    ),
     ("la réunion est encore en cours", "the meeting is still in progress"),
     ("arrêtez l'écoute avant de supprimer cette réunion", "stop listening before deleting this meeting"),
     ("arrêtez l'écoute avant de tout supprimer", "stop listening before deleting everything"),

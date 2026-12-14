@@ -35,7 +35,7 @@ const meeting: Meeting = {
 const segment: Segment = {
   id: 7, meeting_id: meeting.id, seq: 1, ts: meeting.started_at, t0: 20, t1: 22,
   channel: 'me', speaker: 'Moi', text: 'Synthetic microphone sentence', private: false,
-  is_echo: false, request_id: null,
+  is_echo: false, request_id: null, original_text: null,
 };
 
 let component: ReturnType<typeof mount> | undefined;
