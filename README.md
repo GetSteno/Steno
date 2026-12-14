@@ -255,7 +255,7 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
   [--transcript] [--password-file <file>]`, `steno import <file>.zip`, `steno meetings delete <id>…
   [--yes]`.
 - **Tags**: give a meeting your own tags ("hiring", "to review"…) under its title, or add and
-  remove one on every selected meeting with "Tags…" in the Meetings list; tags already used are
+  remove one on every selected meeting with the tag button of the Meetings list's selection bar; tags already used are
   suggested while you type, and case does not make two tags. The Meetings list (Filters) and the
   Search page show only the meetings with a tag. Tags go in the note vault's `tags` header, in a
   meeting's `.steno` file (importing it adds the sender's tags, which you can remove), and in `steno

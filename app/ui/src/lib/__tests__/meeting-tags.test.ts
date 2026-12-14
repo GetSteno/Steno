@@ -223,7 +223,7 @@ describe('the Meetings list', () => {
     input('Sélectionner « Revue Nova »').click();
     input('Sélectionner « Atelier Orion »').click();
     await settle();
-    button('Étiquettes…', target.querySelector('[role="toolbar"]')!)!.click();
+    target.querySelector<HTMLButtonElement>('[role="toolbar"] button[aria-label="Étiquettes…"]')!.click();
     await settle();
     const d = target.querySelector<HTMLDialogElement>('dialog[aria-labelledby="bulk-tags-title"]')!;
     expect(d.open).toBe(true);

@@ -282,8 +282,8 @@ propose un message à coller dans le chat de l'appel. Détails dans
   export-selection --meetings <id>… | --projects <id>… --out <dossier> [--transcript]
   [--password-file <fichier>]`, `steno import <fichier>.zip`, `steno meetings delete <id>… [--yes]`.
 - **Étiquettes** : donnez à une réunion vos propres étiquettes (« recrutement », « à relire »…)
-  sous son titre, ou ajoutez et retirez-en une sur chaque réunion sélectionnée avec « Étiquettes… »
-  dans la liste Réunions ; les étiquettes déjà utilisées sont suggérées pendant la saisie, et la
+  sous son titre, ou ajoutez et retirez-en une sur chaque réunion sélectionnée avec le bouton
+  étiquette de la barre de sélection de la liste Réunions ; les étiquettes déjà utilisées sont suggérées pendant la saisie, et la
   casse ne fait pas deux étiquettes. La liste Réunions (Filtres) et la Recherche n'affichent que les
   réunions qui portent une étiquette. Les étiquettes vont dans l'en-tête `tags` du coffre de notes,
   dans le fichier `.steno` d'une réunion (l'importer ajoute les étiquettes de l'expéditeur, que vous
