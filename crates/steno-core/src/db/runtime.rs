@@ -117,6 +117,14 @@ impl Db {
         Ok(self.get_runtime(HEARTBEAT)?.is_some_and(|(owner, at)| heartbeat_live(&owner, &at)))
     }
 
+    /// Whether the app runs and a meeting is live, confidential or not. A `live` meeting left by a
+    /// crash, with no live heartbeat, does not count.
+    pub fn listen_state(&self) -> Result<crate::model::ListenState> {
+        let app_running = self.app_is_running()?;
+        let listening = app_running && self.live_meeting()?.is_some();
+        Ok(crate::model::ListenState { listening, app_running })
+    }
+
     /// Writes this process's heartbeat, unless another process owns a fresh one: a second
     /// core (`steno serve` next to the app) does not take the app's place. It takes over
     /// once the owner's heartbeat is stale or its process is gone. True if this process owns the heartbeat.
@@ -166,6 +174,47 @@ impl Db {
 #[cfg(test)]
 mod tests {
     use super::process_gone;
+    use crate::db::Db;
+    use crate::model::{CorrelationMode, ListenState, Meeting};
+
+    fn live_meeting(confidential: bool) -> Meeting {
+        Meeting {
+            id: "m1".into(),
+            title: Some("Revue Nova".into()),
+            title_source: Some("user".into()),
+            started_at: "2026-11-26T10:30:00+01:00".into(),
+            ended_at: None,
+            status: "live".into(),
+            confidential,
+            agent_provider: None,
+            agent_session_id: None,
+            correlation: Some(CorrelationMode::OnDemand),
+            call_app: None,
+            project_id: None,
+        }
+    }
+
+    #[test]
+    fn listen_state_counts_a_confidential_live_meeting() {
+        let db = Db::open_in_memory().unwrap();
+        db.insert_meeting(&live_meeting(true)).unwrap();
+        assert!(db.beat_heartbeat(std::process::id()).unwrap());
+        assert_eq!(db.listen_state().unwrap(), ListenState { listening: true, app_running: true });
+    }
+
+    #[test]
+    fn listen_state_ignores_a_live_meeting_without_the_app() {
+        let db = Db::open_in_memory().unwrap();
+        db.insert_meeting(&live_meeting(false)).unwrap();
+        assert_eq!(db.listen_state().unwrap(), ListenState { listening: false, app_running: false });
+    }
+
+    #[test]
+    fn listen_state_app_idle() {
+        let db = Db::open_in_memory().unwrap();
+        assert!(db.beat_heartbeat(std::process::id()).unwrap());
+        assert_eq!(db.listen_state().unwrap(), ListenState { listening: false, app_running: true });
+    }
 
     #[test]
     fn a_running_process_is_not_gone_an_exited_one_is() {

@@ -184,7 +184,7 @@ pub(crate) fn pipewire_running() -> bool {
 }
 
 /// Raccourcis globaux notés par l'app.
-pub(crate) fn app_shortcuts(db: &crate::Db) -> Option<AppShortcuts> {
+pub fn app_shortcuts(db: &crate::Db) -> Option<AppShortcuts> {
     db.get_runtime(APP_SHORTCUTS_KEY).ok().flatten().and_then(|(v, _)| serde_json::from_str(&v).ok())
 }
 

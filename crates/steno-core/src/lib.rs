@@ -54,7 +54,10 @@ pub(crate) use db::Db;
 pub use inbound::bytes::read_bounded_file;
 /// Bounded line reads and text checks for the programs built on the core (the MCP server of the
 /// `steno` CLI): the same checks as the core's own inputs (`docs/contracts.md` §9).
-pub use inbound::{lines::read_bounded_line, text::checked_line};
+pub use inbound::{
+    lines::read_bounded_line,
+    text::{MAX_MEETING_TITLE_CHARS, checked_line, meeting_title_arg},
+};
 
 /// Horodatage courant au format ISO 8601 avec fuseau local.
 pub fn now_iso() -> String {
