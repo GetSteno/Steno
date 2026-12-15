@@ -424,12 +424,10 @@ fn project_id(core: &Core, project: Option<&str>) -> Result<Option<i64>> {
     if let Ok(id) = want.parse::<i64>() {
         return Ok(Some(id));
     }
-    let lower = want.to_lowercase();
-    let mut found = core.db().list_projects(true)?.into_iter().map(|p| p.project).filter(|p| p.name.to_lowercase() == lower);
-    match (found.next(), found.next()) {
-        (Some(p), None) => Ok(Some(p.id)),
-        (Some(_), Some(_)) => bail!("plusieurs projets s'appellent « {want} » : précisez son identifiant"),
-        (None, _) => bail!("projet introuvable : {want}"),
+    let projects = core.db().list_projects(true)?;
+    match listen::project_by_name(projects.iter().map(|p| &p.project), want)? {
+        Some(id) => Ok(Some(id)),
+        None => bail!("projet introuvable : {want}"),
     }
 }
 
@@ -530,8 +528,8 @@ enum ListenCmd {
     /// Asks the running app to start listening, and waits for it (15 s at most).
     Start {
         /// Title of the meeting (one line, 200 characters at most). Visible to other programs as
-        /// a process argument.
-        #[arg(long)]
+        /// a process argument. May start with `-`.
+        #[arg(long, allow_hyphen_values = true)]
         title: Option<String>,
         /// Project of the meeting: its id or its name (not an archived one).
         #[arg(long, value_name = "ID OR NAME")]

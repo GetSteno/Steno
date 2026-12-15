@@ -2141,6 +2141,17 @@ fn listen_without_the_app() {
 }
 
 #[test]
+fn listen_start_takes_a_title_that_starts_with_a_hyphen() {
+    let h = home();
+    for title in ["-x", "--stop", "- Point Nova"] {
+        let out = steno(&h).args(["listen", "start", "--title", title]).output().unwrap();
+        // Past clap (no usage error, exit 2): refused only because the app is not open.
+        assert_eq!(out.status.code(), Some(1), "{title}");
+        assert!(String::from_utf8_lossy(&out.stderr).contains("pas ouvert"), "{title}");
+    }
+}
+
+#[test]
 fn listen_start_refuses_an_over_long_title_or_an_unknown_project() {
     let h = home();
     let out = steno(&h).args(["listen", "start", "--title", &"a".repeat(201)]).output().unwrap();

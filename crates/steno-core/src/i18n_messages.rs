@@ -24,6 +24,11 @@ static TABLE: &[(&str, &str)] = &[
     ("Sténo n'a pas pris la demande en compte.", "Sténo did not take the request."),
     ("impossible de lancer l'application Sténo ({}) : {}", "cannot start the Sténo app ({}): {}"),
     ("l'application Sténo a refusé la demande ({})", "the Sténo app refused the request ({})"),
+    // `steno listen start --project`, `steno import --project`.
+    ("plusieurs projets s'appellent « {} » : précisez son identifiant", "several projects are named “{}”: give its id"),
+    // `steno mcp call`.
+    ("outil inconnu : {}", "unknown tool: {}"),
+    ("--args : objet JSON attendu", "--args: a JSON object is expected"),
     ("création des dossiers de données", "creating the data folders"),
     ("ouverture de la base de données", "opening the database"),
     ("chargement des réglages", "loading the settings"),
@@ -1043,6 +1048,12 @@ pub(crate) mod tests {
             localize("en", "Sténo n'est pas ouvert : ouvrez-le pour démarrer ou arrêter l'écoute."),
             "Sténo is not open: open it to start or stop listening."
         );
+        assert_eq!(
+            localize("en", "plusieurs projets s'appellent « Nova » : précisez son identifiant"),
+            "several projects are named “Nova”: give its id"
+        );
+        assert_eq!(localize("en", "outil inconnu : nope"), "unknown tool: nope");
+        assert_eq!(localize("en", "--args : objet JSON attendu"), "--args: a JSON object is expected");
     }
 
     #[test]

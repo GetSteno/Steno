@@ -1,14 +1,15 @@
 //! `steno listen`: state, start and stop of listening, asked of the running app.
 //!
-//! The CLI never launches the app: it runs the installed executable with `--start` / `--stop`,
-//! the second instance hands the action over to the running app (single instance) and exits.
+//! The CLI never launches the app: it runs the installed executable with `--start` / `--stop` and
+//! `--if-running`; the second instance hands the action over to the running app (single instance)
+//! and exits, or, when no app runs, exits with code 3 without opening anything.
 //! The database is only read (heartbeat and live meeting), never written.
 
 use anyhow::{Result, bail};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use steno_core::model::{ListenState, ProjectSummary};
+use steno_core::model::{ListenState, Project, ProjectSummary};
 
 /// What the caller asks of the app.
 pub(crate) enum Want {
@@ -16,13 +17,24 @@ pub(crate) enum Want {
     Stop,
 }
 
-/// Arguments handed to the app. The title is one argument (`--title=<title>`), so that a title
+/// Given to the app with the action: a launch that finds no running app exits with
+/// [`APP_NOT_RUNNING`] instead of becoming the app (and starting to listen).
+const IF_RUNNING: &str = "--if-running";
+
+/// Exit code of the app launched with `--if-running` when no app was running (the app's
+/// `EXIT_NOT_RUNNING`, `docs/contracts.md` §8).
+const APP_NOT_RUNNING: i32 = 3;
+
+/// The answer when the app is not running.
+const NOT_OPEN: &str = "Sténo n'est pas ouvert : ouvrez-le pour démarrer ou arrêter l'écoute.";
+
+/// Arguments handed to the app, always with `--if-running`. The title is one argument (`--title=<title>`), so that a title
 /// that looks like a flag or a path is never read as one.
 pub(crate) fn app_args(want: &Want) -> Vec<String> {
     match want {
-        Want::Stop => vec!["--stop".to_string()],
+        Want::Stop => vec!["--stop".to_string(), IF_RUNNING.to_string()],
         Want::Start { title, project_id } => {
-            let mut args = vec!["--start".to_string()];
+            let mut args = vec!["--start".to_string(), IF_RUNNING.to_string()];
             if let Some(title) = title {
                 args.push(format!("--title={title}"));
             }
@@ -34,8 +46,24 @@ pub(crate) fn app_args(want: &Want) -> Vec<String> {
     }
 }
 
+/// The project named `name` (trimmed, case-insensitive) among `projects`: none, or one, and an
+/// error when several have that name, so that the meeting never lands silently in the wrong one
+/// (a public project rather than the confidential one of the same name). Shared with
+/// `steno import --project`.
+pub(crate) fn project_by_name<'a>(projects: impl IntoIterator<Item = &'a Project>, name: &str) -> Result<Option<i64>> {
+    let name = name.trim();
+    let wanted = name.to_lowercase();
+    let mut found = projects.into_iter().filter(|p| p.name.trim().to_lowercase() == wanted);
+    match (found.next(), found.next()) {
+        (Some(p), None) => Ok(Some(p.id)),
+        (Some(_), Some(_)) => bail!("plusieurs projets s'appellent « {name} » : précisez son identifiant"),
+        (None, _) => Ok(None),
+    }
+}
+
 /// A project given by id or by name among the non-archived ones: an integer that is the id of
-/// one of them wins, else the first whose name equals `arg` (trimmed, case-insensitive).
+/// one of them wins, else the only one whose name equals `arg` (trimmed, case-insensitive);
+/// several with that name are refused.
 pub(crate) fn resolve_project(projects: &[ProjectSummary], arg: &str) -> Result<i64> {
     let arg = arg.trim();
     if let Ok(id) = arg.parse::<i64>()
@@ -43,9 +71,8 @@ pub(crate) fn resolve_project(projects: &[ProjectSummary], arg: &str) -> Result<
     {
         return Ok(id);
     }
-    let wanted = arg.to_lowercase();
-    match projects.iter().find(|p| p.project.name.trim().to_lowercase() == wanted) {
-        Some(p) => Ok(p.project.id),
+    match project_by_name(projects.iter().map(|p| &p.project), arg)? {
+        Some(id) => Ok(id),
         None => bail!("projet introuvable ou archivé : {arg}"),
     }
 }
@@ -102,7 +129,7 @@ pub(crate) fn switch(
     let reached = |s: &ListenState| s.listening == starting;
     let first = state()?;
     if !first.app_running {
-        bail!("Sténo n'est pas ouvert : ouvrez-le pour démarrer ou arrêter l'écoute.");
+        bail!(NOT_OPEN);
     }
     if reached(&first) {
         return Ok(Outcome::AlreadyThere);
@@ -125,8 +152,10 @@ pub(crate) fn switch(
 }
 
 /// Runs the app with `args` and waits for it to exit (the second instance hands over and exits),
-/// at most until `deadline`: an app that does not exit has become the primary instance (the one
-/// we meant to reach is gone), so it is killed rather than left running.
+/// at most until `deadline`. With `--if-running`, a launch that finds no running app exits with
+/// [`APP_NOT_RUNNING`]: the app is not open (`app_running` also counts `steno serve` or
+/// `steno daemon`, which hold the heartbeat). One that does not exit is killed rather than left
+/// running (a hand-off that hangs).
 pub(crate) fn launch_app(app: &std::path::Path, args: &[String], deadline: Instant, poll: Duration) -> Result<()> {
     let mut child = steno_core::paths::command(app)
         .args(args)
@@ -138,6 +167,7 @@ pub(crate) fn launch_app(app: &std::path::Path, args: &[String], deadline: Insta
     loop {
         match child.try_wait()? {
             Some(status) if status.success() => return Ok(()),
+            Some(status) if status.code() == Some(APP_NOT_RUNNING) => bail!(NOT_OPEN),
             Some(status) => bail!("l'application Sténo a refusé la demande ({status})"),
             None if Instant::now() >= deadline => {
                 // Killed, then reaped; both may fail if it just exited.
@@ -208,14 +238,17 @@ mod tests {
         )
         .unwrap();
         assert_eq!(r, Outcome::Done);
-        assert_eq!(*launched.borrow(), vec![vec!["--start".to_string(), "--title=Revue Nova".into(), "--project=7".into()]]);
+        assert_eq!(
+            *launched.borrow(),
+            vec![vec!["--start".to_string(), "--if-running".into(), "--title=Revue Nova".into(), "--project=7".into()]]
+        );
     }
 
     #[test]
     fn a_title_that_looks_like_a_flag_stays_one_argument() {
         let want = Want::Start { title: Some("--stop".into()), project_id: None };
-        assert_eq!(app_args(&want), vec!["--start", "--title=--stop"]);
-        assert_eq!(app_args(&Want::Stop), vec!["--stop"]);
+        assert_eq!(app_args(&want), vec!["--start", "--if-running", "--title=--stop"]);
+        assert_eq!(app_args(&Want::Stop), vec!["--stop", "--if-running"]);
     }
 
     fn summary(id: i64, name: &str) -> ProjectSummary {
@@ -239,6 +272,17 @@ mod tests {
     }
 
     #[test]
+    fn an_ambiguous_project_name_is_refused() {
+        let projects = [summary(3, "Nova"), summary(5, " nova "), summary(8, "Orion")];
+        let err = resolve_project(&projects, "NOVA").unwrap_err().to_string();
+        assert!(err.contains("plusieurs projets s'appellent « NOVA »"), "{err}");
+        // The id still wins, and a name used once is still found.
+        assert_eq!(resolve_project(&projects, "5").unwrap(), 5);
+        assert_eq!(resolve_project(&projects, "orion").unwrap(), 8);
+        assert_eq!(project_by_name(projects.iter().map(|p| &p.project), "Atlas").unwrap(), None);
+    }
+
+    #[test]
     fn start_times_out_when_nothing_changes() {
         let r = switch(&title_start(), &mut || Ok(st(false, true)), &mut |_, _| Ok(()), &WAIT);
         assert!(r.unwrap_err().to_string().contains("n'a pas démarré"));
@@ -258,6 +302,18 @@ mod tests {
         let r = launch_app(&app, &["--start".to_string()], started + Duration::from_millis(200), Duration::from_millis(5));
         assert!(r.unwrap_err().to_string().contains("pas pris la demande"));
         assert!(started.elapsed() < Duration::from_secs(5));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_launch_that_finds_no_app_means_not_open() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let app = dir.path().join("steno-app");
+        std::fs::write(&app, "#!/bin/sh\nexit 3\n").unwrap();
+        std::fs::set_permissions(&app, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let r = launch_app(&app, &app_args(&Want::Stop), Instant::now() + Duration::from_secs(5), Duration::from_millis(5));
+        assert_eq!(r.unwrap_err().to_string(), NOT_OPEN);
     }
 
     #[cfg(unix)]
