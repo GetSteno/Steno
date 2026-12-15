@@ -49,14 +49,20 @@ denied_tool_words = [
 
 # Exceptions précises aux mots interdits (globs sur le nom complet). Les globs de
 # `denied_tool_patterns` restent toujours prioritaires.
-allowed_tool_exceptions = ["*executeread*", "*execute_read*"]
+allowed_tool_exceptions = [
+  "*executeread*", "*execute_read*",
+  # Query tools (docs/decisions.md, D-012): the name ends with one of these. The text of the
+  # query is not read: a server that lets a query write is not detected.
+  "*execute_query", "*executequery", "*run_query", "*runquery",
+  "*execute_sql", "*executesql", "*run_sql", "*runsql",
+]
 
 # MCP tools are refused by default. A tool of a ticked connector runs only when its name starts
 # with one of these verbs (possibly after a product name: `slack_read_channel`) or is one of
 # `read_tool_names`, and no refusal above matches it.
 read_tool_verbs = [
   "get", "list", "search", "read", "fetch", "find", "lookup", "retrieve", "describe", "show",
-  "view", "count", "analyze", "aggregate",
+  "view", "count", "analyze", "aggregate", "query",
 ]
 
 # Read tools of common connectors whose name does not start with a read verb (whole name, any case).
@@ -76,4 +82,6 @@ read_tool_names = [
   "notion-query-data-sources", "notion-query-database-view", "notion-query-meeting-notes",
   # Others
   "query-docs", "directory_tree", "whoami", "render_markdown",
+  # Query tools (D-012)
+  "sql",
 ]

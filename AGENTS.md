@@ -87,6 +87,9 @@ On a fresh Mac: `cd app/ui && npx playwright install chromium` once.
    `agent/policy.toml`, the `policy-hook` command). **Exception, for Antigravity only** (experimental,
    1.5.29): it can write files on the computer although Sténo asks for read-only, the interface and
    `steno doctor` warn when it is chosen, and no other agent is exempt (`docs/decisions.md`, D-008).
+   **Exception, for query tools**: a ticked connector's tool named as a query (`execute_query`,
+   `query`, `sql`…) runs without Sténo reading the query, so a server that lets a query write is
+   not detected (D-012).
    Any change that weakens this policy (tool allowlist, MCP denials, call budget, readable
    repositories) must be explicitly requested and tested. The app itself may send a meeting or a
    project to a server hosted by the user's company, on the user's action only (D-009).

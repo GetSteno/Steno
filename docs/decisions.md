@@ -569,3 +569,56 @@ a tag that never had a release there is accepted.
 
 D-010. Taken while carrying out the move the maintainer asked for (« occupe toi de la migration
 complète avec ce plan je te donne carte blanche »).
+
+---
+
+## D-012 — A connector's query tools run; the text of a query is not checked
+
+- **Date**: 2026-12-15
+- **Status**: implemented (#1077)
+- **Replaces**: for the query tools of a ticked connector, rule 2 of `AGENTS.md` ("The user's
+  agent only reads"), the statement of `docs/adapters.md` that a generic `query` tool is refused,
+  and the "only tools named as reads" statements of `SECURITY.md` (the agents table and "What
+  the agent can do").
+
+### Context
+
+A connector tool runs only when its name says it reads (`get…`, `list…`, `search…`). A tool that
+runs a query the agent writes has no such name: `execute_query` and `run_query` were refused by
+the words `execute` and `run`, a plain `query` or `sql` as not recognized as a read. A connector
+to a database or a data warehouse could therefore list and describe its tables, never read a row,
+and a user's own policy file cannot add a name to the built-in lists.
+
+The maintainer asked for it: « Go pour affaiblir la politique, on peut effectuer des requêtes
+mais il ne faut rien poster vers l'extérieur. » Three ways were laid out: recognize these tools
+by their name alone; also read the query and let only one reading statement through (`SELECT`,
+`SHOW`…); or a switch per connector in the settings. The maintainer chose the first one.
+
+### Decision
+
+1. A tool of a ticked connector runs when its name ends with `execute_query`, `run_query`,
+   `execute_sql` or `run_sql` (any case, with or without the underscore), when it is `sql`, or
+   when it starts with `query`, possibly after the server's or the product's name.
+2. Sténo does not read the query. Whether it only reads depends on the server and on the
+   account it uses: a server that lets a query insert, change or delete is not detected.
+3. Nothing else changes: the refused patterns keep the priority (`create_query`,
+   `delete_by_query`), a name that goes on after the query is still read word by word
+   (`execute_query_and_save` is refused), every other tool that executes (`execute`, `run`,
+   `execute_code`, `call`, `invoke`…) stays refused, and so does any tool of a connector that
+   is not ticked.
+4. The agent's instructions tell it to write reading queries only.
+5. A user's policy file can remove these names (`allowed_tool_exceptions`, `read_tool_verbs`,
+   `read_tool_names` only narrow).
+
+### Consequences
+
+- Changed in the pull request that implements it: `agent/policy.toml`, `agent/INSTRUCTIONS.md`,
+  rule 2 of `AGENTS.md`, `SECURITY.md`, `docs/adapters.md`, and the text of Settings →
+  Connectors, which says that a query tool runs without Sténo reading the query.
+- A user who ticks a connector whose account may write to its database relies on that server,
+  not on Sténo, for its queries: the release notes must say so, and that removing the names in
+  the data folder's `policy.toml` restores the earlier behavior.
+
+### Related
+
+Decided by the maintainer.

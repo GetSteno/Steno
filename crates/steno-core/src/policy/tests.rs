@@ -283,7 +283,7 @@ fn mcp_tools_are_refused_unless_they_read() {
                 "browser_drag",
             ],
         ),
-        ("postgres", &["query", "call", "sql", "invoke", "batch", "do_action"]),
+        ("postgres", &["call", "invoke", "batch", "do_action"]),
         ("notion", &["notion-duplicate-page"]),
         ("calendar", &["accept_invitation", "decline_invitation"]),
         ("mail", &["unsubscribe", "block_sender", "snooze_thread"]),
@@ -1305,4 +1305,50 @@ fn windows_paths_against_the_disk() {
     );
     // A working folder on a network share is refused before it is looked up.
     refused(&p, Path::new(r"\\localhost\C$"), &["rg x"]);
+}
+
+/// D-012: a tool whose name says it runs a query runs, although the query's text is not read
+/// (a server that lets a query write is not detected). Anything else that executes stays refused.
+#[test]
+fn a_query_tool_of_a_ticked_connector_runs() {
+    let d = tempdir();
+    let mut p = pol(d.path());
+    p.allowed_mcp_servers = vec!["ledger".into(), "plugin:ledger:warehouse".into()];
+    for tool in [
+        "query",
+        "sql",
+        "execute_query",
+        "run_query",
+        "execute_sql",
+        "run_sql",
+        "executeQuery",
+        "runQuery",
+        "ledger_execute_query",
+        "ledgerRunSql",
+        "query_database",
+        "ledger_query",
+    ] {
+        assert_eq!(p.mcp_tool_denied("ledger", tool), None, "{tool} should run");
+    }
+    assert_eq!(p.decide("mcp__plugin_ledger_warehouse__execute_query", &json!({"sql": "SELECT 1"}), d.path()), Decision::Allow);
+    for tool in [
+        "execute",
+        "run",
+        "execute_code",
+        "execute_command",
+        "run_script",
+        "execute_query_and_save",
+        "run_query_and_send",
+        "create_query",
+        "save_query",
+        "delete_by_query",
+        "query_and_delete",
+        "schedule_query",
+        "call",
+        "invoke",
+    ] {
+        assert!(p.mcp_tool_denied("ledger", tool).is_some(), "{tool} should be refused");
+    }
+    // Only for a ticked connector.
+    assert!(matches!(p.decide("mcp__wiki__execute_query", &json!({}), d.path()), Decision::Deny(_)));
 }
