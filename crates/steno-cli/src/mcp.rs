@@ -104,6 +104,13 @@ fn count_arg(a: &Value, k: &str) -> Result<Option<usize>> {
 /// [`MAX_LIST_PAGE`]), under `key`, with `next_offset`: where the next page starts, `null` on the
 /// last one.
 fn list_page<T: serde::Serialize>(list: Vec<T>, a: &Value, key: &str) -> Result<Value> {
+    let (page, next_offset) = cut_page(list, a)?;
+    Ok(json!({key: page, "next_offset": next_offset}))
+}
+
+/// The page of `list` that `offset` and `limit` in `a` ask for, and the `next_offset` (none on
+/// the last page), with the rules of [`list_page`].
+fn cut_page<T>(list: Vec<T>, a: &Value) -> Result<(Vec<T>, Option<usize>)> {
     let offset = count_arg(a, "offset")?.unwrap_or(0);
     let limit = match count_arg(a, "limit")? {
         Some(0) => anyhow::bail!("limit : au moins 1"),
@@ -113,7 +120,7 @@ fn list_page<T: serde::Serialize>(list: Vec<T>, a: &Value, key: &str) -> Result<
     let total = list.len();
     let page: Vec<T> = list.into_iter().skip(offset).take(limit).collect();
     let end = offset.saturating_add(page.len());
-    Ok(json!({key: page, "next_offset": (end < total).then_some(end)}))
+    Ok((page, (end < total).then_some(end)))
 }
 
 /// Meeting that can be looked up: existing and not confidential. Same answer for both refusal
@@ -337,19 +344,18 @@ pub(crate) fn call_tool(db: &Db, name: &str, a: &Value) -> Result<Value> {
                 ..Default::default()
             })?;
             list.retain(|m| !m.meeting.confidential);
-            let mut page = list_page(list, a, "meetings")?;
-            let mut items = Vec::new();
-            for m in page["meetings"].as_array().into_iter().flatten() {
-                let id = m["id"].as_str().unwrap_or_default();
+            // The page is cut first: the report is only looked up for the meetings it shows.
+            let (page, next_offset) = cut_page(list, a)?;
+            let mut items = Vec::with_capacity(page.len());
+            for m in page {
+                let m_ = &m.meeting;
                 items.push(json!({
-                    "id": id, "title": m["title"], "started_at": m["started_at"], "ended_at": m["ended_at"],
-                    "status": m["status"], "project_id": m["project_id"],
-                    "tags": m.get("tags").cloned().unwrap_or_else(|| json!([])),
-                    "has_report": db.get_report(id)?.is_some()
+                    "id": m_.id, "title": m_.title, "started_at": m_.started_at, "ended_at": m_.ended_at,
+                    "status": m_.status, "project_id": m_.project_id, "tags": m.tags,
+                    "has_report": db.get_report(&m_.id)?.is_some()
                 }));
             }
-            page["meetings"] = Value::Array(items);
-            page
+            json!({"meetings": items, "next_offset": next_offset})
         }
         "list_report_templates" => {
             let s = steno_core::settings::Settings::load(db)?;
@@ -712,6 +718,47 @@ mod tests {
         assert!(!r.to_string().contains("confidentiel"));
         assert_eq!(r["meetings"][0]["has_report"], false);
         assert_eq!(r["meetings"][0]["tags"], json!([]));
+    }
+
+    /// The shape of an item, as the programs that read it expect: every field, a report, tags,
+    /// a project; and the `project` filter.
+    #[test]
+    fn list_meetings_item_shape_and_project_filter() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Db::open(&dir.path().join("steno.db")).unwrap();
+        let core = steno_core::core::Core::new(db.clone(), Default::default()).unwrap();
+        let orion = core.create_project("Orion").unwrap().project.id;
+        db.insert_meeting(&steno_core::model::Meeting { ended_at: Some("2026-11-26T11:00:00+01:00".into()), ..meeting("o", "Daily ORION") })
+            .unwrap();
+        core.set_meeting_project("o", Some(orion)).unwrap();
+        db.save_report("o", "# Daily ORION\n\nBrindille", None, None, false).unwrap();
+        core.set_meeting_tags("o", &["Recrutement".into(), "à relire".into()]).unwrap();
+        let mut free = meeting("x", "Point libre");
+        free.started_at = "2026-11-20T10:00:00+01:00".into();
+        db.insert_meeting(&free).unwrap();
+
+        let all = call_tool(&db, "list_meetings", &json!({})).unwrap();
+        assert_eq!(
+            all["meetings"][0],
+            json!({
+                "id": "o", "title": "Daily ORION", "started_at": "2026-11-26T10:30:00+01:00",
+                "ended_at": "2026-11-26T11:00:00+01:00", "status": "done", "project_id": orion,
+                "tags": ["à relire", "Recrutement"], "has_report": true
+            })
+        );
+        assert_eq!(
+            all["meetings"][1],
+            json!({
+                "id": "x", "title": "Point libre", "started_at": "2026-11-20T10:00:00+01:00", "ended_at": null,
+                "status": "done", "project_id": null, "tags": [], "has_report": false
+            })
+        );
+        for project in [json!(orion), json!("orion")] {
+            let only = call_tool(&db, "list_meetings", &json!({"project": project})).unwrap();
+            let ids: Vec<&str> = only["meetings"].as_array().unwrap().iter().map(|m| m["id"].as_str().unwrap()).collect();
+            assert_eq!(ids, ["o"], "{project}");
+            assert_eq!(only["next_offset"], Value::Null);
+        }
     }
 
     #[test]
