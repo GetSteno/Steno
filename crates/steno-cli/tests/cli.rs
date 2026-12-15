@@ -2137,6 +2137,7 @@ fn listen_without_the_app() {
     let out = steno(&h).args(["listen", "stop"]).output().unwrap();
     assert_eq!(out.status.code(), Some(1));
     assert!(out.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("pas ouvert"));
 }
 
 #[test]
@@ -2145,6 +2146,7 @@ fn listen_start_refuses_an_over_long_title_or_an_unknown_project() {
     let out = steno(&h).args(["listen", "start", "--title", &"a".repeat(201)]).output().unwrap();
     assert_eq!(out.status.code(), Some(1));
     assert!(out.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("trop long"), "{}", String::from_utf8_lossy(&out.stderr));
     let out = steno(&h).args(["listen", "start", "--project", "Atlas"]).output().unwrap();
     assert_eq!(out.status.code(), Some(1));
     assert!(out.stdout.is_empty());

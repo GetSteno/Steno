@@ -95,7 +95,7 @@ pub(crate) enum Outcome {
 pub(crate) fn switch(
     want: &Want,
     state: &mut dyn FnMut() -> Result<ListenState>,
-    launch: &mut dyn FnMut(&[String]) -> Result<()>,
+    launch: &mut dyn FnMut(&[String], Instant) -> Result<()>,
     wait: &Wait,
 ) -> Result<Outcome> {
     let starting = matches!(want, Want::Start { .. });
@@ -107,13 +107,14 @@ pub(crate) fn switch(
     if reached(&first) {
         return Ok(Outcome::AlreadyThere);
     }
-    launch(&app_args(want))?;
-    let started = Instant::now();
+    // One budget for the launch and the wait together.
+    let deadline = Instant::now() + wait.timeout;
+    launch(&app_args(want), deadline)?;
     loop {
         if reached(&state()?) {
             return Ok(Outcome::Done);
         }
-        if started.elapsed() >= wait.timeout {
+        if Instant::now() >= deadline {
             if starting {
                 bail!("Sténo n'a pas démarré l'écoute (voir sa notification).");
             }
@@ -123,19 +124,30 @@ pub(crate) fn switch(
     }
 }
 
-/// Runs the app with `args` and waits for it to exit (the second instance hands over and exits).
-pub(crate) fn launch_app(app: &std::path::Path, args: &[String]) -> Result<()> {
-    let status = steno_core::paths::command(app)
+/// Runs the app with `args` and waits for it to exit (the second instance hands over and exits),
+/// at most until `deadline`: an app that does not exit has become the primary instance (the one
+/// we meant to reach is gone), so it is killed rather than left running.
+pub(crate) fn launch_app(app: &std::path::Path, args: &[String], deadline: Instant, poll: Duration) -> Result<()> {
+    let mut child = steno_core::paths::command(app)
         .args(args)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
-        .status()
+        .spawn()
         .map_err(|e| anyhow::anyhow!("impossible de lancer l'application Sténo ({}) : {e}", app.display()))?;
-    if !status.success() {
-        bail!("l'application Sténo a refusé la demande ({status})");
+    loop {
+        match child.try_wait()? {
+            Some(status) if status.success() => return Ok(()),
+            Some(status) => bail!("l'application Sténo a refusé la demande ({status})"),
+            None if Instant::now() >= deadline => {
+                // Killed, then reaped; both may fail if it just exited.
+                let _ = child.kill();
+                let _ = child.wait();
+                bail!("Sténo n'a pas pris la demande en compte.");
+            }
+            None => std::thread::sleep(poll),
+        }
     }
-    Ok(())
 }
 
 #[cfg(test)]
@@ -156,7 +168,7 @@ mod tests {
     #[test]
     fn start_refuses_without_the_app() {
         let mut calls = 0;
-        let r = switch(&title_start(), &mut || Ok(st(false, false)), &mut |_| { calls += 1; Ok(()) }, &WAIT);
+        let r = switch(&title_start(), &mut || Ok(st(false, false)), &mut |_, _| { calls += 1; Ok(()) }, &WAIT);
         assert!(r.unwrap_err().to_string().contains("pas ouvert"));
         assert_eq!(calls, 0);
     }
@@ -164,7 +176,7 @@ mod tests {
     #[test]
     fn start_when_already_listening_does_nothing() {
         let mut calls = 0;
-        let r = switch(&title_start(), &mut || Ok(st(true, true)), &mut |_| { calls += 1; Ok(()) }, &WAIT).unwrap();
+        let r = switch(&title_start(), &mut || Ok(st(true, true)), &mut |_, _| { calls += 1; Ok(()) }, &WAIT).unwrap();
         assert_eq!(r, Outcome::AlreadyThere);
         assert_eq!(calls, 0);
     }
@@ -172,7 +184,7 @@ mod tests {
     #[test]
     fn stop_when_idle_does_nothing() {
         let mut calls = 0;
-        let r = switch(&Want::Stop, &mut || Ok(st(false, true)), &mut |_| { calls += 1; Ok(()) }, &WAIT).unwrap();
+        let r = switch(&Want::Stop, &mut || Ok(st(false, true)), &mut |_, _| { calls += 1; Ok(()) }, &WAIT).unwrap();
         assert_eq!(r, Outcome::AlreadyThere);
         assert_eq!(calls, 0);
     }
@@ -188,7 +200,7 @@ mod tests {
                 // Idle at first, listening a few polls after the launch.
                 Ok(st(!launched.borrow().is_empty() && polls.get() > 3, true))
             },
-            &mut |a| {
+            &mut |a, _| {
                 launched.borrow_mut().push(a.to_vec());
                 Ok(())
             },
@@ -228,10 +240,31 @@ mod tests {
 
     #[test]
     fn start_times_out_when_nothing_changes() {
-        let r = switch(&title_start(), &mut || Ok(st(false, true)), &mut |_| Ok(()), &WAIT);
+        let r = switch(&title_start(), &mut || Ok(st(false, true)), &mut |_, _| Ok(()), &WAIT);
         assert!(r.unwrap_err().to_string().contains("n'a pas démarré"));
-        let r = switch(&Want::Stop, &mut || Ok(st(true, true)), &mut |_| Ok(()), &WAIT);
+        let r = switch(&Want::Stop, &mut || Ok(st(true, true)), &mut |_, _| Ok(()), &WAIT);
         assert!(r.unwrap_err().to_string().contains("n'a pas arrêté"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_launch_that_never_exits_is_killed_within_the_budget() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let app = dir.path().join("steno-app");
+        std::fs::write(&app, "#!/bin/sh\nexec sleep 30\n").unwrap();
+        std::fs::set_permissions(&app, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let started = Instant::now();
+        let r = launch_app(&app, &["--start".to_string()], started + Duration::from_millis(200), Duration::from_millis(5));
+        assert!(r.unwrap_err().to_string().contains("pas pris la demande"));
+        assert!(started.elapsed() < Duration::from_secs(5));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_launch_that_fails_is_an_error() {
+        let r = launch_app(std::path::Path::new("/usr/bin/false"), &[], Instant::now() + Duration::from_secs(5), Duration::from_millis(5));
+        assert!(r.unwrap_err().to_string().contains("refusé"));
     }
 
     #[test]
