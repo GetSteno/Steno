@@ -575,7 +575,7 @@ complète avec ce plan je te donne carte blanche »).
 ## D-012 — A connector's query tools run; the text of a query is not checked
 
 - **Date**: 2026-12-15
-- **Status**: accepted
+- **Status**: implemented (#1077)
 - **Replaces**: for the query tools of a ticked connector, rule 2 of `AGENTS.md` ("The user's
   agent only reads"), the statement of `docs/adapters.md` that a generic `query` tool is refused,
   and the "only tools named as reads" statements of `SECURITY.md` (the agents table and "What
