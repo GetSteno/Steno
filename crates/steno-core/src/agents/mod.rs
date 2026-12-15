@@ -410,7 +410,7 @@ pub(crate) fn cleanup_run(req: &RunRequest) {
 /// Analyse générique de `<cli> mcp list` : lignes « nom: cible - statut » ou tableau.
 pub(crate) fn parse_mcp_list(out: &str) -> Vec<McpServer> {
     #[expect(clippy::expect_used, reason = "the pattern is a valid regex literal, exercised by this module's unit tests")]
-    let re = regex::Regex::new(r"^\s*(?:[✓✗⚠!•*…-]\s+)?(?P<name>[^:]+?):\s+(?P<target>.*?)\s+-\s+(?P<status>.+?)\s*$")
+    let re = regex::Regex::new(r"^\s*(?:[✓✗⚠!•*…-]\s+)?(?P<name>.+?):\s+(?P<target>.*?)\s+-\s+(?P<status>.+?)\s*$")
         .expect("valid regex literal");
     let mut v = vec![];
     for line in out.lines() {
@@ -984,5 +984,24 @@ mod tests {
         let table = "Name      Command   Args\natlassian npx       -y mcp\ngitlab    glab      mcp\n";
         let v = parse_mcp_list(table);
         assert_eq!(v.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), vec!["atlassian", "gitlab"]);
+    }
+
+    /// Claude Code names the server a plugin brings `plugin:<plugin>:<server>`: the colons are
+    /// part of the name, which ends at the first colon followed by a space.
+    #[test]
+    fn a_plugin_connector_keeps_its_whole_name() {
+        let out = "Checking MCP server health…\n\n\
+            plugin:ledger:ledger: /home/ada/.claude/plugins/cache/ledger/bridge --stdio - Not checked (folder not trusted; run `claude` here)\n\
+            plugin:wiki:wiki: https://wiki.example.test/mcp (HTTP) - ✔ Connected\n\
+            plugin:design:team calendar:  (HTTP) - - Not configured\n\
+            notes: npx notes-mcp --title a: b - ✔ Connected\n";
+        let got: Vec<_> = parse_mcp_list(out).into_iter().map(|s| (s.name, s.status)).collect();
+        let expected = [
+            ("plugin:ledger:ledger", "unknown"),
+            ("plugin:wiki:wiki", "connected"),
+            ("plugin:design:team calendar", "unknown"),
+            ("notes", "connected"),
+        ];
+        assert_eq!(got, expected.map(|(n, s)| (n.to_string(), s.to_string())));
     }
 }
