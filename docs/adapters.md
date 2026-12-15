@@ -238,7 +238,9 @@ Output: `system/init` (session, model), `assistant` (`tool_use` → tools used),
 (`tool_result` with an error → tool refused, removed from `tools_used`), `result` (final answer).
 
 Connectors: `claude mcp list` (« name: target - ✓ Connected »). The Claude account's connectors
-(« claude.ai Atlassian ») appear among the tools as `mcp__claude_ai_Atlassian__…`.
+(« claude.ai Atlassian ») appear among the tools as `mcp__claude_ai_Atlassian__…`. A server brought
+by a plugin is listed as `plugin:<plugin>:<server>` (the name ends at the first colon followed by a
+space) and its tools are `mcp__plugin_<plugin>_<server>__…`.
 **Spike S3**: check that they are indeed available in `-p` mode with the installed version;
 otherwise plan B: `claude mcp add --transport http <name> <url>`.
 

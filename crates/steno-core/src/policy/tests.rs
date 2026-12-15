@@ -92,6 +92,18 @@ fn globs_et_mots() {
     assert!(!exclude_match(".env*", "src/env.rs"));
 }
 
+/// The server a plugin brings, `plugin:<plugin>:<server>` in the agent's list, is
+/// `plugin_<plugin>_<server>` in tool names: ticking it opens its read tools, and only its own.
+#[test]
+fn a_ticked_plugin_connector_opens_its_read_tools() {
+    let d = tempdir();
+    let mut p = pol(d.path());
+    p.allowed_mcp_servers = vec!["plugin:ledger:ledger".into()];
+    assert_eq!(p.decide("mcp__plugin_ledger_ledger__list_tables", &json!({}), d.path()), Decision::Allow);
+    assert!(matches!(p.decide("mcp__plugin_ledger_wiki__list_tables", &json!({}), d.path()), Decision::Deny(_)));
+    assert!(matches!(p.decide("mcp__plugin_ledger_ledger__create_table", &json!({}), d.path()), Decision::Deny(_)));
+}
+
 #[test]
 fn outils_mcp() {
     let d = tempdir();
