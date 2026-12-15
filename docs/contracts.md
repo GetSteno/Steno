@@ -41,7 +41,7 @@ document and in the release notes of a 1.x version, and keeps working until 2.0.
 | Project templates (TOML, `steno_format = 1`) | Keys and sections. A template from any 1.x imports in every later 1.x; a higher `steno_format` is refused with a message, nothing created. | [Project template import](#project-template-import) |
 | MCP server (`steno mcp`) | Tool names, their parameters (names, types, defaults, limits only raised) and the fields of their results, including paging (`offset`, `limit`, `next_offset`). Not stable: the tools' descriptions and error texts. | [MCP requests](#mcp-requests), `crates/steno-cli/src/mcp.rs` |
 | `steno` CLI | Commands, their options and arguments, exit codes, and machine-readable outputs: the JSON of `steno settings show`, the files `steno export` writes. Not stable: human-readable text on stdout and stderr (it follows the interface language and may be reworded), the `--help` texts. | [`docs/cli.md`](cli.md) |
-| Desktop app actions (`steno-app --toggle`, `--aside`, `--note`, `--mark`, `--show`) | The options, used by desktop shortcuts. | [§8](#8-desktop-app-command-line-actions) |
+| Desktop app actions (`steno-app --toggle`, `--aside`, `--note`, `--mark`, `--show`, `--start`, `--stop`) | The options, used by desktop shortcuts. | [§8](#8-desktop-app-command-line-actions) |
 | Team settings (TOML, [`docs/team-settings.example.toml`](team-settings.example.toml), `steno settings export` / `import`) and saved settings | Sections and keys: a file exported by any 1.x imports in every later 1.x, and settings saved by any 1.x load in every later one, a value whose default changed keeping the value the user saved. Unknown keys are ignored; a file with a higher `steno_format` is refused with a message, nothing changed. | [§4](#4-settings) |
 | Data folder | An update never loses data: the database is updated in place by the core's migrations, after a backup (`backups/avant-migration-v<N>-<time>.db`). | [`docs/files.md`](files.md), [§1](#1-sqlite-schema) |
 | Markdown and note-vault exports (`steno export`, automatic export) | File names (`<meeting id>.md`, `<YYYY-MM-DD> <title> [<short id>].md`) and the note-vault YAML header fields (`date`, `project`, `participants`, `tags`, `duration`, `steno_id`). Not stable: the body's headings and wording (they follow the interface language). | [§4](#4-settings), `privacy.auto_export_vault` |
@@ -2221,7 +2221,11 @@ exactly the dispatcher's commands, no more, no less.
 
 `steno-app --toggle` (start / stop listening), `--aside` (aside, as a toggle; toggles during a
 meeting only, no effect otherwise), `--note` (quick note), `--mark` ("mark this moment" in the meeting
-being listened to, with a short notification), `--show` (open the window). A second
+being listened to, with a short notification), `--show` (open the window), `--start [--title=<title>] [--project=<id>]` (starts listening only if
+nothing is being listened to, otherwise no effect; the title is one line of at most 200 characters
+as in §9, given as a single `--title=` argument so that it is never read as an action or a file;
+with `--project`, in that project: refused and notified when it is archived or gone) and `--stop`
+(stops only if something is being listened to, otherwise no effect). A second
 instance passes the action to the app already running (`tauri-plugin-single-instance`), then
 exits; if the app is not running, it starts and runs the action. Used for the desktop's custom
 shortcuts under Wayland, where Tauri's global shortcuts do not work, and for the desktop entry's
