@@ -220,9 +220,16 @@ MCP tools are **refused by default**. A tool of a ticked connector runs only whe
 starts with one of `read_tool_verbs` of `agent/policy.toml` (`get`, `list`, `search`, `read`,
 `fetch`, `find`…), possibly after the server's or product's name (`slack_read_channel`), or is
 one of `read_tool_names` (read tools of common connectors named otherwise: `issue_read`,
-`apm_query_trace`…), and no denied pattern or word matches it. A generic `query` or `call`
+`apm_query_trace`…), and no denied pattern or word matches it. A generic `call` or `invoke`
 tool, `browser_click`, `fork_repository` or `request_access` are refused. The names are all
 Sténo knows: a server's own read-only annotation does not reach the hook.
+
+A tool named as a query runs too (`docs/decisions.md`, D-012): a name that ends with
+`execute_query`, `run_query`, `execute_sql` or `run_sql` (`allowed_tool_exceptions`), `sql`, or a
+name that starts with `query`. Sténo does not read the query: whether it only reads depends on
+the server and on the account it uses. The agent's instructions ask for reading queries only.
+`create_query`, `delete_by_query`, `execute_query_and_save`, `execute_code` and `run_script`
+stay refused.
 
 A `policy.toml` in the data folder adjusts `agent/policy.toml`: a key it leaves out keeps the
 built-in value, and an unknown key refuses the file (the built-in policy then applies). It

@@ -101,6 +101,8 @@ const en: Record<string, string> = {
   'L’écoute ne démarre jamais seule ; une fois lancée, le son capté est celui de l’app de l’appel en cours.': 'Listening never starts on its own; once started, it captures the audio of the app running the current call.',
   'Serveurs MCP configurés dans l’agent choisi. Sténo ne les utilise qu’en': 'MCP servers configured in the selected agent. Sténo only uses them',
   'lecture seule': 'read-only',
+  'Exception : un outil de requête (SQL…) s’exécute sans que Sténo lise la requête. Ne cochez un tel connecteur que si son compte est en lecture seule.':
+    'Exception: a query tool (SQL…) runs without Sténo reading the query. Only tick such a connector if its account is read-only.',
   'Enregistré automatiquement.': 'Saved automatically.',
   'Détection…': 'Detecting…',
   'Rafraîchir': 'Refresh',
