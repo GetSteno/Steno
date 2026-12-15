@@ -70,6 +70,10 @@ fn tools() -> Value {
          "inputSchema": s(json!({"project": PROJECT}), &["project"]), "annotations": {"readOnlyHint": true}},
         {"name": "list_extracts", "description": "Extraits enregistrés par l'utilisateur : passages de transcription (sans les apartés) avec leur réunion, leurs heures et leur titre ou commentaire. Réunion la plus récente d'abord. Par pages : tant que next_offset n'est pas null, rappeler avec offset = next_offset pour la suite.",
          "inputSchema": s(json!({"meeting_id": {"type": "string", "description": "seulement les extraits de cette réunion"}, "project": PROJECT, "offset": OFFSET, "limit": LIMIT}), &[]),
+         "annotations": {"readOnlyHint": true}},
+        {"name": "list_meetings", "description": "Réunions récentes, la plus récente d'abord (sans les réunions prévues) : identifiant, titre, dates, état, projet, étiquettes et présence d'un compte rendu. Par pages : tant que next_offset n'est pas null, rappeler avec offset = next_offset pour la suite.",
+         "inputSchema": s(json!({"project": PROJECT, "from": {"type": "string", "description": "date ISO de la réunion (incluse)"}, "to": {"type": "string", "description": "date ISO de la réunion (incluse)"},
+             "offset": OFFSET, "limit": LIMIT}), &[]),
          "annotations": {"readOnlyHint": true}}
     ])
 }
@@ -100,6 +104,13 @@ fn count_arg(a: &Value, k: &str) -> Result<Option<usize>> {
 /// [`MAX_LIST_PAGE`]), under `key`, with `next_offset`: where the next page starts, `null` on the
 /// last one.
 fn list_page<T: serde::Serialize>(list: Vec<T>, a: &Value, key: &str) -> Result<Value> {
+    let (page, next_offset) = cut_page(list, a)?;
+    Ok(json!({key: page, "next_offset": next_offset}))
+}
+
+/// The page of `list` that `offset` and `limit` in `a` ask for, and the `next_offset` (none on
+/// the last page), with the rules of [`list_page`].
+fn cut_page<T>(list: Vec<T>, a: &Value) -> Result<(Vec<T>, Option<usize>)> {
     let offset = count_arg(a, "offset")?.unwrap_or(0);
     let limit = match count_arg(a, "limit")? {
         Some(0) => anyhow::bail!("limit : au moins 1"),
@@ -109,7 +120,7 @@ fn list_page<T: serde::Serialize>(list: Vec<T>, a: &Value, key: &str) -> Result<
     let total = list.len();
     let page: Vec<T> = list.into_iter().skip(offset).take(limit).collect();
     let end = offset.saturating_add(page.len());
-    Ok(json!({key: page, "next_offset": (end < total).then_some(end)}))
+    Ok((page, (end < total).then_some(end)))
 }
 
 /// Meeting that can be looked up: existing and not confidential. Same answer for both refusal
@@ -322,6 +333,30 @@ pub(crate) fn call_tool(db: &Db, name: &str, a: &Value) -> Result<Value> {
             v.retain(|x| !hidden.contains(&x.meeting_id));
             list_page(v, a, "actions")?
         }
+        "list_meetings" => {
+            // Confidential meetings are left out before the page is cut: they never take a place in it.
+            let mut list = db.list_meetings(&MeetingFilter {
+                from: arg(a, "from").map(String::from),
+                to: arg(a, "to").map(String::from),
+                project_id: project,
+                planned: Some(false),
+                limit: Some(5000),
+                ..Default::default()
+            })?;
+            list.retain(|m| !m.meeting.confidential);
+            // The page is cut first: the report is only looked up for the meetings it shows.
+            let (page, next_offset) = cut_page(list, a)?;
+            let mut items = Vec::with_capacity(page.len());
+            for m in page {
+                let m_ = &m.meeting;
+                items.push(json!({
+                    "id": m_.id, "title": m_.title, "started_at": m_.started_at, "ended_at": m_.ended_at,
+                    "status": m_.status, "project_id": m_.project_id, "tags": m.tags,
+                    "has_report": db.get_report(&m_.id)?.is_some()
+                }));
+            }
+            json!({"meetings": items, "next_offset": next_offset})
+        }
         "list_report_templates" => {
             let s = steno_core::settings::Settings::load(db)?;
             json!({"default": s.report.default_template, "templates": steno_core::report::templates(&s)})
@@ -376,6 +411,32 @@ pub(crate) fn handle(db: &Db, msg: &Value) -> Option<Value> {
     })
 }
 
+/// Whether `name` is one of [`tools`].
+fn known_tool(name: &str) -> bool {
+    tools().as_array().is_some_and(|all| all.iter().any(|t| t["name"] == name))
+}
+
+/// Runs one tool once, as `tools/call` would, and returns its result (the `structuredContent`).
+/// `args` is a JSON object as text, or none.
+///
+/// # Errors
+///
+/// An unknown tool, `args` that is not a JSON object, an argument string that is too long, or a
+/// failure of the tool itself.
+pub(crate) fn call_once(db: &Db, name: &str, args: Option<&str>) -> Result<Value> {
+    if !known_tool(name) {
+        anyhow::bail!("outil inconnu : {name}");
+    }
+    let args = match args {
+        None => json!({}),
+        Some(text) => match serde_json::from_str::<Value>(text) {
+            Ok(v @ Value::Object(_)) => v,
+            _ => anyhow::bail!("--args : objet JSON attendu"),
+        },
+    };
+    call_tool(db, name, &checked_args(args)?)
+}
+
 /// The tool name and arguments of a `tools/call` request: `params` an object, `name` one of
 /// [`tools`], `arguments` an object when present (absent or `null`: no arguments).
 ///
@@ -385,7 +446,7 @@ pub(crate) fn handle(db: &Db, msg: &Value) -> Option<Value> {
 fn tool_call(msg: &Value) -> Result<(&str, Value), String> {
     let params = msg.get("params").and_then(Value::as_object).ok_or("params manquant ou pas un objet")?;
     let name = params.get("name").and_then(Value::as_str).ok_or("nom d'outil manquant ou pas une chaîne")?;
-    if !tools().as_array().is_some_and(|all| all.iter().any(|t| t["name"] == name)) {
+    if !known_tool(name) {
         return Err(format!("outil inconnu : {name}"));
     }
     match params.get("arguments") {
@@ -456,13 +517,32 @@ mod tests {
     use steno_core::model::{NewAction, ReplacedDecision};
 
     #[test]
+    fn call_once_answers_like_tools_call() {
+        let db = Db::open_in_memory().unwrap();
+        db.insert_meeting(&meeting("pub", "Daily ORION")).unwrap();
+        let once = call_once(&db, "get_report", Some(r#"{"id":"pub"}"#)).unwrap();
+        let msg = json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_report","arguments":{"id":"pub"}}});
+        assert_eq!(once, handle(&db, &msg).unwrap()["result"]["structuredContent"]);
+        assert!(call_once(&db, "list_meetings", None).unwrap()["meetings"].is_array());
+    }
+
+    #[test]
+    fn call_once_refuses_bad_calls() {
+        let db = Db::open_in_memory().unwrap();
+        assert!(call_once(&db, "nope", None).is_err());
+        assert!(call_once(&db, "get_report", Some("[1]")).is_err());
+        assert!(call_once(&db, "get_report", Some("{")).is_err());
+        assert!(call_once(&db, "search_meetings", Some(&format!(r#"{{"query":"{}"}}"#, "a".repeat(2001)))).is_err());
+    }
+
+    #[test]
     fn protocole_mcp() {
         let db = Db::open_in_memory().unwrap();
         let r = handle(&db, &json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}})).unwrap();
         assert_eq!(r["result"]["protocolVersion"], "2025-06-18");
         assert!(handle(&db, &json!({"jsonrpc":"2.0","method":"notifications/initialized"})).is_none());
         let r = handle(&db, &json!({"jsonrpc":"2.0","id":2,"method":"tools/list"})).unwrap();
-        assert_eq!(r["result"]["tools"].as_array().unwrap().len(), 10);
+        assert_eq!(r["result"]["tools"].as_array().unwrap().len(), 11);
         let r =
             handle(&db, &json!({"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"list_report_templates","arguments":{}}}))
                 .unwrap();
@@ -614,6 +694,94 @@ mod tests {
             call_app: None,
             project_id: None,
         }
+    }
+
+    #[test]
+    fn list_meetings_hides_confidential_and_planned() {
+        let db = Db::open_in_memory().unwrap();
+        let mut old = meeting("old", "Revue Nova");
+        old.started_at = "2026-11-20T10:00:00+01:00".into();
+        db.insert_meeting(&old).unwrap();
+        let mut secret = meeting("secret", "Budget confidentiel");
+        secret.confidential = true;
+        secret.status = "live".into();
+        db.insert_meeting(&secret).unwrap();
+        let mut next = meeting("next", "Point futur");
+        next.status = "planned".into();
+        next.started_at = "2026-12-30T10:00:00+01:00".into();
+        db.insert_meeting(&next).unwrap();
+        db.insert_meeting(&meeting("pub", "Daily ORION")).unwrap(); // 2026-11-26
+        let r = call_tool(&db, "list_meetings", &json!({})).unwrap();
+        let ids: Vec<&str> = r["meetings"].as_array().unwrap().iter().map(|m| m["id"].as_str().unwrap()).collect();
+        assert_eq!(ids, ["pub", "old"]);
+        assert_eq!(r["next_offset"], Value::Null);
+        assert!(!r.to_string().contains("confidentiel"));
+        assert_eq!(r["meetings"][0]["has_report"], false);
+        assert_eq!(r["meetings"][0]["tags"], json!([]));
+    }
+
+    /// The shape of an item, as the programs that read it expect: every field, a report, tags,
+    /// a project; and the `project` filter.
+    #[test]
+    fn list_meetings_item_shape_and_project_filter() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Db::open(&dir.path().join("steno.db")).unwrap();
+        let core = steno_core::core::Core::new(db.clone(), Default::default()).unwrap();
+        let orion = core.create_project("Orion").unwrap().project.id;
+        db.insert_meeting(&steno_core::model::Meeting {
+            ended_at: Some("2026-11-26T11:00:00+01:00".into()),
+            ..meeting("o", "Daily ORION")
+        })
+        .unwrap();
+        core.set_meeting_project("o", Some(orion)).unwrap();
+        db.save_report("o", "# Daily ORION\n\nBrindille", None, None, false).unwrap();
+        core.set_meeting_tags("o", &["Recrutement".into(), "à relire".into()]).unwrap();
+        let mut free = meeting("x", "Point libre");
+        free.started_at = "2026-11-20T10:00:00+01:00".into();
+        db.insert_meeting(&free).unwrap();
+
+        let all = call_tool(&db, "list_meetings", &json!({})).unwrap();
+        assert_eq!(
+            all["meetings"][0],
+            json!({
+                "id": "o", "title": "Daily ORION", "started_at": "2026-11-26T10:30:00+01:00",
+                "ended_at": "2026-11-26T11:00:00+01:00", "status": "done", "project_id": orion,
+                "tags": ["à relire", "Recrutement"], "has_report": true
+            })
+        );
+        assert_eq!(
+            all["meetings"][1],
+            json!({
+                "id": "x", "title": "Point libre", "started_at": "2026-11-20T10:00:00+01:00", "ended_at": null,
+                "status": "done", "project_id": null, "tags": [], "has_report": false
+            })
+        );
+        for project in [json!(orion), json!("orion")] {
+            let only = call_tool(&db, "list_meetings", &json!({"project": project})).unwrap();
+            let ids: Vec<&str> = only["meetings"].as_array().unwrap().iter().map(|m| m["id"].as_str().unwrap()).collect();
+            assert_eq!(ids, ["o"], "{project}");
+            assert_eq!(only["next_offset"], Value::Null);
+        }
+    }
+
+    #[test]
+    fn list_meetings_pages_after_leaving_confidential_out() {
+        let db = Db::open_in_memory().unwrap();
+        for (id, day, secret) in [("a", 10, false), ("s1", 11, true), ("b", 12, false), ("s2", 13, true), ("c", 14, false)] {
+            let mut m = meeting(id, "Daily ORION");
+            m.started_at = format!("2026-11-{day:02}T10:00:00+01:00");
+            m.confidential = secret;
+            db.insert_meeting(&m).unwrap();
+        }
+        let ids = |r: &Value| -> Vec<String> {
+            r["meetings"].as_array().unwrap().iter().map(|m| m["id"].as_str().unwrap().to_string()).collect()
+        };
+        let first = call_tool(&db, "list_meetings", &json!({"limit": 2})).unwrap();
+        assert_eq!(ids(&first), ["c", "b"]);
+        assert_eq!(first["next_offset"], 2);
+        let second = call_tool(&db, "list_meetings", &json!({"limit": 2, "offset": 2})).unwrap();
+        assert_eq!(ids(&second), ["a"]);
+        assert_eq!(second["next_offset"], Value::Null);
     }
 
     /// A window bound that is given is applied, or refused when it cannot be read: never dropped,

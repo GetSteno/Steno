@@ -129,6 +129,13 @@ pub struct Meeting {
     pub project_id: Option<i64>,
 }
 
+/// Whether the app runs and is listening (a live meeting, confidential or not).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct ListenState {
+    pub listening: bool,
+    pub app_running: bool,
+}
+
 /// `call_app` d'une réunion en présentiel : seul le micro du Mac est écouté.
 pub(crate) const ROOM: &str = "room";
 

@@ -13,6 +13,19 @@ use std::sync::OnceLock;
 static TABLE: &[(&str, &str)] = &[
     // ------------------------------------------------------------ core/
     ("agent inconnu", "unknown agent"),
+    // `steno listen`.
+    ("projet introuvable ou archivé : {}", "project not found or archived: {}"),
+    ("Sténo n'est pas ouvert : ouvrez-le pour démarrer ou arrêter l'écoute.", "Sténo is not open: open it to start or stop listening."),
+    ("Sténo n'a pas démarré l'écoute (voir sa notification).", "Sténo did not start listening (see its notification)."),
+    ("Sténo n'a pas arrêté l'écoute (voir sa notification).", "Sténo did not stop listening (see its notification)."),
+    ("Sténo n'a pas pris la demande en compte.", "Sténo did not take the request."),
+    ("impossible de lancer l'application Sténo ({}) : {}", "cannot start the Sténo app ({}): {}"),
+    ("l'application Sténo a refusé la demande ({})", "the Sténo app refused the request ({})"),
+    // `steno listen start --project`, `steno import --project`.
+    ("plusieurs projets s'appellent « {} » : précisez son identifiant", "several projects are named “{}”: give its id"),
+    // `steno mcp call`.
+    ("outil inconnu : {}", "unknown tool: {}"),
+    ("--args : objet JSON attendu", "--args: a JSON object is expected"),
     ("création des dossiers de données", "creating the data folders"),
     ("ouverture de la base de données", "opening the database"),
     ("chargement des réglages", "loading the settings"),
@@ -1022,6 +1035,26 @@ pub fn localize(lang: &str, msg: &str) -> String {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+
+    #[test]
+    fn steno_listen_messages_are_translated() {
+        assert_eq!(localize("en", "projet introuvable ou archivé : Atlas"), "project not found or archived: Atlas");
+        assert_eq!(localize("en", "Sténo n'a pas pris la demande en compte."), "Sténo did not take the request.");
+        assert_eq!(
+            localize("en", "Sténo n'a pas démarré l'écoute (voir sa notification)."),
+            "Sténo did not start listening (see its notification)."
+        );
+        assert_eq!(
+            localize("en", "Sténo n'est pas ouvert : ouvrez-le pour démarrer ou arrêter l'écoute."),
+            "Sténo is not open: open it to start or stop listening."
+        );
+        assert_eq!(
+            localize("en", "plusieurs projets s'appellent « Nova » : précisez son identifiant"),
+            "several projects are named “Nova”: give its id"
+        );
+        assert_eq!(localize("en", "outil inconnu : nope"), "unknown tool: nope");
+        assert_eq!(localize("en", "--args : objet JSON attendu"), "--args: a JSON object is expected");
+    }
 
     #[test]
     fn message_entier_avec_parties_variables() {

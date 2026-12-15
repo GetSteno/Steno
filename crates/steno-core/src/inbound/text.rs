@@ -64,6 +64,20 @@ pub fn checked_line(field: &str, s: &str, max: usize) -> Result<String> {
     Ok(single_line(s, max))
 }
 
+/// Longest meeting title taken from the command line (`steno listen start --title`, `--title=`).
+pub const MAX_MEETING_TITLE_CHARS: usize = 200;
+
+/// A meeting title given on a command line: one line, at most [`MAX_MEETING_TITLE_CHARS`]
+/// characters, `None` when empty once cleaned.
+///
+/// # Errors
+///
+/// Refuses a title of more than [`MAX_MEETING_TITLE_CHARS`] characters.
+pub fn meeting_title_arg(s: &str) -> Result<Option<String>> {
+    let t = checked_line("title", s, MAX_MEETING_TITLE_CHARS)?;
+    Ok(if t.is_empty() { None } else { Some(t) })
+}
+
 /// A multi-line text: refused over `max`, then its line breaks written `\n` and its control
 /// characters other than `\n` and `\t` removed. Nothing is cut or trimmed, and Unicode line and
 /// paragraph separators are kept (unlike [`block`]).
@@ -139,6 +153,14 @@ mod tests {
         // Control characters count towards the limit before they are removed.
         assert!(checked_line("owner", "\0\0\0", 2).is_err());
         assert_eq!(checked_line("due", "lundi\u{2028}soir", 200).unwrap(), "lundi soir");
+    }
+
+    #[test]
+    fn meeting_title_arg_is_one_bounded_line() {
+        assert_eq!(meeting_title_arg("  Revue\nNova  ").unwrap(), Some("Revue Nova".into()));
+        assert_eq!(meeting_title_arg("   ").unwrap(), None);
+        assert!(meeting_title_arg(&"a".repeat(201)).is_err());
+        assert_eq!(meeting_title_arg(&"a".repeat(200)).unwrap().map(|t| t.chars().count()), Some(200));
     }
 
     #[test]

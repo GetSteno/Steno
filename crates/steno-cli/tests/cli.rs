@@ -105,7 +105,8 @@ fn serveur_mcp_lecture_seule() {
             "list_report_templates",
             "list_projects",
             "get_project",
-            "list_extracts"
+            "list_extracts",
+            "list_meetings"
         ]
     );
     let r = call(
@@ -2098,4 +2099,67 @@ fn a_recording_is_imported_as_a_meeting() {
     // The .steno options do not apply to a recording, nor the recording's to a .steno file.
     assert!(!import(&recording, &["--update"]).status.success());
     assert!(!import(&h.path().join("x.steno"), &["--title", "Point"]).status.success());
+}
+
+#[test]
+fn mcp_call_prints_one_json_line() {
+    let h = home();
+    let out = steno(&h).args(["mcp", "call", "list_meetings"]).output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(v["meetings"][0]["id"], meeting_id(&h));
+}
+
+#[test]
+fn mcp_call_errors_go_to_stderr_only() {
+    let h = home();
+    for args in [&["mcp", "call", "nope"][..], &["mcp", "call", "get_report", "--args", "[]"]] {
+        let out = steno(&h).args(args).output().unwrap();
+        assert_eq!(out.status.code(), Some(1), "{args:?}");
+        assert!(out.stdout.is_empty(), "{args:?}");
+        assert!(String::from_utf8_lossy(&out.stderr).contains("Erreur"), "{args:?}");
+    }
+}
+
+#[test]
+fn listen_without_the_app() {
+    let h = home();
+    let out = steno(&h).args(["listen", "status"]).output().unwrap();
+    assert!(out.status.success());
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&out.stdout).unwrap(),
+        serde_json::json!({"listening": false, "app_running": false})
+    );
+    let out = steno(&h).args(["listen", "start", "--title", "Revue Nova"]).output().unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    assert!(out.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("pas ouvert"));
+    let out = steno(&h).args(["listen", "stop"]).output().unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    assert!(out.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("pas ouvert"));
+}
+
+#[test]
+fn listen_start_takes_a_title_that_starts_with_a_hyphen() {
+    let h = home();
+    for title in ["-x", "--stop", "- Point Nova"] {
+        let out = steno(&h).args(["listen", "start", "--title", title]).output().unwrap();
+        // Past clap (no usage error, exit 2): refused only because the app is not open.
+        assert_eq!(out.status.code(), Some(1), "{title}");
+        assert!(String::from_utf8_lossy(&out.stderr).contains("pas ouvert"), "{title}");
+    }
+}
+
+#[test]
+fn listen_start_refuses_an_over_long_title_or_an_unknown_project() {
+    let h = home();
+    let out = steno(&h).args(["listen", "start", "--title", &"a".repeat(201)]).output().unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    assert!(out.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("trop long"), "{}", String::from_utf8_lossy(&out.stderr));
+    let out = steno(&h).args(["listen", "start", "--project", "Atlas"]).output().unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    assert!(out.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("projet introuvable"));
 }

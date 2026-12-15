@@ -7,6 +7,10 @@
 //! `--note`, `--mark`, `--show`. L'utilisateur les lie à un raccourci personnalisé du bureau (GNOME :
 //! Paramètres › Clavier › Raccourcis personnalisés). L'état des raccourcis globaux et la
 //! commande à lier sont notés dans `runtime.app_shortcuts` (lus par `doctor` et l'interface).
+//!
+//! `--start [--title=<title>] [--project=<id>]` and `--stop` start or stop listening explicitly
+//! (no toggle); `steno listen` sends them with `--if-running`, which this module ignores (see
+//! `lib.rs`).
 
 use crate::actions::Action;
 use std::sync::Mutex;
@@ -18,10 +22,14 @@ use tauri::AppHandle;
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
 /// Action demandée en ligne de commande (ou par un raccourci du bureau).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum CliAction {
     /// Démarrer ou arrêter l'écoute.
     Toggle,
+    /// Start listening if nothing is being listened to, with an optional title and project.
+    Start { title: Option<String>, project_id: Option<i64> },
+    /// Stop listening if something is being listened to.
+    Stop,
     /// Activer ou désactiver l'aparté.
     Aside,
     /// Panneau de note / demande rapide.
@@ -33,15 +41,47 @@ pub(crate) enum CliAction {
 }
 
 /// Première action reconnue dans les arguments (le premier, nom du programme, est ignoré).
+/// `--title=<title>` and `--project=<id>` (single arguments) only qualify `--start`; a title is
+/// never read as an action or a file.
 pub(crate) fn cli_action(args: &[String]) -> Option<CliAction> {
-    args.iter().skip(1).find_map(|a| match a.as_str() {
+    let action = args.iter().skip(1).find_map(|a| match a.as_str() {
         "--toggle" => Some(CliAction::Toggle),
+        "--start" => Some(CliAction::Start { title: None, project_id: None }),
+        "--stop" => Some(CliAction::Stop),
         "--aside" => Some(CliAction::Aside),
         "--note" | "--quick-note" => Some(CliAction::Note),
         "--mark" => Some(CliAction::Mark),
         "--show" => Some(CliAction::Show),
         _ => None,
+    })?;
+    Some(match action {
+        CliAction::Start { .. } => CliAction::Start { title: title_arg(args), project_id: project_arg(args) },
+        other => other,
     })
+}
+
+/// The cleaned value of the first `--title=` argument; an invalid one is logged and ignored.
+fn title_arg(args: &[String]) -> Option<String> {
+    let raw = args.iter().skip(1).find_map(|a| a.strip_prefix("--title="))?;
+    match steno_core::meeting_title_arg(raw) {
+        Ok(title) => title,
+        Err(err) => {
+            tracing::warn!("--title ignored: {err:#}");
+            None
+        }
+    }
+}
+
+/// The value of the first `--project=` argument; one that is not an integer is logged and ignored.
+fn project_arg(args: &[String]) -> Option<i64> {
+    let raw = args.iter().skip(1).find_map(|a| a.strip_prefix("--project="))?;
+    match raw.trim().parse() {
+        Ok(id) => Some(id),
+        Err(_) => {
+            tracing::warn!("--project ignored: not an integer");
+            None
+        }
+    }
 }
 
 /// Starts listening if nothing is listening, otherwise stops it (menu, shortcut, desktop
@@ -55,6 +95,32 @@ pub(crate) fn toggle_listening(app: &AppHandle, core: &Core) {
             (Action::Start, c.start_meeting(None).await.map(|_| ()))
         };
         crate::actions::finish(&app, action, r);
+    });
+}
+
+/// `--start`: starts listening, in the given project, only when nothing is being listened to
+/// (otherwise nothing happens). A failure (archived or deleted project, no microphone) is notified.
+pub(crate) fn start_listening(app: &AppHandle, core: &Core, title: Option<String>, project_id: Option<i64>) {
+    let (app, c) = (app.clone(), core.clone());
+    tauri::async_runtime::spawn(async move {
+        if c.live_state().meeting.is_some() {
+            tracing::info!("--start ignored: a meeting is already being listened to");
+            return;
+        }
+        let r = c.start_meeting_in(title, false, project_id).await.map(|_| ());
+        crate::actions::finish(&app, Action::Start, r);
+    });
+}
+
+/// `--stop`: stops listening only when a meeting is live, otherwise nothing happens.
+pub(crate) fn stop_listening(app: &AppHandle, core: &Core) {
+    let (app, c) = (app.clone(), core.clone());
+    tauri::async_runtime::spawn(async move {
+        if c.live_state().meeting.is_none() {
+            tracing::info!("--stop ignored: nothing is being listened to");
+            return;
+        }
+        crate::actions::finish(&app, Action::Stop, c.stop_meeting().await);
     });
 }
 
@@ -76,11 +142,25 @@ pub(crate) fn mark_moment(app: &AppHandle, core: &Core) {
     }
 }
 
+/// The action as written to `steno.log`: what was asked, never the meeting title (it may be
+/// the title of a confidential meeting, and the log goes into bug reports).
+fn log_label(action: &CliAction) -> String {
+    let given = |b: bool| if b { "given" } else { "none" };
+    match action {
+        CliAction::Start { title, project_id } => {
+            format!("Start (title: {}, project: {})", given(title.is_some()), given(project_id.is_some()))
+        }
+        other => format!("{other:?}"),
+    }
+}
+
 /// Exécute une action demandée en ligne de commande.
 pub(crate) fn run_action(app: &AppHandle, core: &Core, action: CliAction) {
-    tracing::info!("action en ligne de commande : {action:?}");
+    tracing::info!("action en ligne de commande : {}", log_label(&action));
     match action {
         CliAction::Toggle => toggle_listening(app, core),
+        CliAction::Start { title, project_id } => start_listening(app, core, title, project_id),
+        CliAction::Stop => stop_listening(app, core),
         CliAction::Aside => core.toggle_aside(),
         CliAction::Note => crate::tray::show_panel(app),
         CliAction::Mark => mark_moment(app, core),
@@ -404,6 +484,58 @@ mod tests {
         assert_eq!(a(&["--toggle"]), None, "le nom du programme n'est pas une action");
         assert_eq!(a(&["steno-app", "--autostart"]), None);
         assert_eq!(a(&[]), None);
+    }
+
+    #[test]
+    fn start_and_stop_actions() {
+        let a = |v: &[&str]| cli_action(&v.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+        let start = |title: Option<&str>, project_id: Option<i64>| Some(CliAction::Start { title: title.map(String::from), project_id });
+        assert_eq!(a(&["steno-app", "--start"]), start(None, None));
+        assert_eq!(a(&["steno-app", "--start", "--title=Revue Nova"]), start(Some("Revue Nova"), None));
+        assert_eq!(a(&["steno-app", "--title=Revue Nova", "--start", "--project=7"]), start(Some("Revue Nova"), Some(7)));
+        assert_eq!(a(&["steno-app", "--start", "--title=   ", "--project=sept"]), start(None, None));
+        assert_eq!(a(&["steno-app", "--stop"]), Some(CliAction::Stop));
+        assert_eq!(a(&["steno-app", "--title=Revue Nova", "--project=7"]), None, "a title or project alone is no action");
+    }
+
+    #[test]
+    fn the_log_never_holds_the_title() {
+        let start = CliAction::Start { title: Some("Revue Nova".into()), project_id: Some(7) };
+        let label = log_label(&start);
+        assert!(!label.contains("Revue Nova"), "{label}");
+        assert_eq!(label, "Start (title: given, project: given)");
+        assert_eq!(log_label(&CliAction::Start { title: None, project_id: None }), "Start (title: none, project: none)");
+        assert_eq!(log_label(&CliAction::Stop), "Stop");
+    }
+
+    #[test]
+    fn if_running_is_no_action() {
+        let a = |v: &[&str]| cli_action(&v.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+        assert_eq!(a(&["steno-app", "--if-running", "--stop"]), Some(CliAction::Stop));
+        assert_eq!(
+            a(&["steno-app", "--start", "--if-running", "--title=Revue Nova"]),
+            Some(CliAction::Start { title: Some("Revue Nova".into()), project_id: None })
+        );
+        assert_eq!(a(&["steno-app", "--if-running"]), None);
+    }
+
+    #[test]
+    fn title_is_never_an_action_or_a_file() {
+        let a = |v: &[&str]| cli_action(&v.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+        assert_eq!(
+            a(&["steno-app", "--start", "--title=--stop"]),
+            Some(CliAction::Start { title: Some("--stop".into()), project_id: None })
+        );
+        // Even when `notes.steno` exists in the working folder.
+        let dir = std::env::temp_dir().join(format!("steno-shortcuts-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("notes.steno"), b"x").unwrap();
+        let args: Vec<String> = ["steno-app", "--start", "--title=notes.steno"].iter().map(|s| s.to_string()).collect();
+        let files = crate::opened::from_args(&args, &dir);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(files.is_empty());
+        assert_eq!(cli_action(&args), Some(CliAction::Start { title: Some("notes.steno".into()), project_id: None }));
     }
 
     #[test]
