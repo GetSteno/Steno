@@ -2755,6 +2755,13 @@ to the speaker, else its label; never an aside sentence or an echo), newest meet
 `meeting_id` (an unknown or confidential meeting: « réunion introuvable », the same answer for both)
 and `project` (as the other tools). Confidential meetings are left out.
 
+`list_meetings` answers the recent meetings one page at a time, most recent first, as `list_actions`:
+`{"meetings": […], "next_offset"}`, each `{id, title, started_at, ended_at, status, project_id, tags,
+has_report}` (`tags`: `[]` when none; `has_report`: a report has been written). Optional `project`
+(as the other tools) and `from` / `to`, ISO dates of the meeting (included); `offset` and `limit` as
+`list_actions`. Planned meetings and confidential ones are left out before the page is cut, so a
+confidential meeting, even a live one, never shows up nor takes a place in a page.
+
 ### Policy file
 
 The read-only policy reaches the agent's hook in three steps, each read with a bound.

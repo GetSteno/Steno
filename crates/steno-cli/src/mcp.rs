@@ -70,6 +70,10 @@ fn tools() -> Value {
          "inputSchema": s(json!({"project": PROJECT}), &["project"]), "annotations": {"readOnlyHint": true}},
         {"name": "list_extracts", "description": "Extraits enregistrés par l'utilisateur : passages de transcription (sans les apartés) avec leur réunion, leurs heures et leur titre ou commentaire. Réunion la plus récente d'abord. Par pages : tant que next_offset n'est pas null, rappeler avec offset = next_offset pour la suite.",
          "inputSchema": s(json!({"meeting_id": {"type": "string", "description": "seulement les extraits de cette réunion"}, "project": PROJECT, "offset": OFFSET, "limit": LIMIT}), &[]),
+         "annotations": {"readOnlyHint": true}},
+        {"name": "list_meetings", "description": "Réunions récentes, la plus récente d'abord (sans les réunions prévues) : identifiant, titre, dates, état, projet, étiquettes et présence d'un compte rendu. Par pages : tant que next_offset n'est pas null, rappeler avec offset = next_offset pour la suite.",
+         "inputSchema": s(json!({"project": PROJECT, "from": {"type": "string", "description": "date ISO de la réunion (incluse)"}, "to": {"type": "string", "description": "date ISO de la réunion (incluse)"},
+             "offset": OFFSET, "limit": LIMIT}), &[]),
          "annotations": {"readOnlyHint": true}}
     ])
 }
@@ -322,6 +326,31 @@ pub(crate) fn call_tool(db: &Db, name: &str, a: &Value) -> Result<Value> {
             v.retain(|x| !hidden.contains(&x.meeting_id));
             list_page(v, a, "actions")?
         }
+        "list_meetings" => {
+            // Confidential meetings are left out before the page is cut: they never take a place in it.
+            let mut list = db.list_meetings(&MeetingFilter {
+                from: arg(a, "from").map(String::from),
+                to: arg(a, "to").map(String::from),
+                project_id: project,
+                planned: Some(false),
+                limit: Some(5000),
+                ..Default::default()
+            })?;
+            list.retain(|m| !m.meeting.confidential);
+            let mut page = list_page(list, a, "meetings")?;
+            let mut items = Vec::new();
+            for m in page["meetings"].as_array().into_iter().flatten() {
+                let id = m["id"].as_str().unwrap_or_default();
+                items.push(json!({
+                    "id": id, "title": m["title"], "started_at": m["started_at"], "ended_at": m["ended_at"],
+                    "status": m["status"], "project_id": m["project_id"],
+                    "tags": m.get("tags").cloned().unwrap_or_else(|| json!([])),
+                    "has_report": db.get_report(id)?.is_some()
+                }));
+            }
+            page["meetings"] = Value::Array(items);
+            page
+        }
         "list_report_templates" => {
             let s = steno_core::settings::Settings::load(db)?;
             json!({"default": s.report.default_template, "templates": steno_core::report::templates(&s)})
@@ -462,7 +491,7 @@ mod tests {
         assert_eq!(r["result"]["protocolVersion"], "2025-06-18");
         assert!(handle(&db, &json!({"jsonrpc":"2.0","method":"notifications/initialized"})).is_none());
         let r = handle(&db, &json!({"jsonrpc":"2.0","id":2,"method":"tools/list"})).unwrap();
-        assert_eq!(r["result"]["tools"].as_array().unwrap().len(), 10);
+        assert_eq!(r["result"]["tools"].as_array().unwrap().len(), 11);
         let r =
             handle(&db, &json!({"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"list_report_templates","arguments":{}}}))
                 .unwrap();
@@ -614,6 +643,50 @@ mod tests {
             call_app: None,
             project_id: None,
         }
+    }
+
+    #[test]
+    fn list_meetings_hides_confidential_and_planned() {
+        let db = Db::open_in_memory().unwrap();
+        let mut old = meeting("old", "Revue Nova");
+        old.started_at = "2026-11-20T10:00:00+01:00".into();
+        db.insert_meeting(&old).unwrap();
+        let mut secret = meeting("secret", "Budget confidentiel");
+        secret.confidential = true;
+        secret.status = "live".into();
+        db.insert_meeting(&secret).unwrap();
+        let mut next = meeting("next", "Point futur");
+        next.status = "planned".into();
+        next.started_at = "2026-12-30T10:00:00+01:00".into();
+        db.insert_meeting(&next).unwrap();
+        db.insert_meeting(&meeting("pub", "Daily ORION")).unwrap(); // 2026-11-26
+        let r = call_tool(&db, "list_meetings", &json!({})).unwrap();
+        let ids: Vec<&str> = r["meetings"].as_array().unwrap().iter().map(|m| m["id"].as_str().unwrap()).collect();
+        assert_eq!(ids, ["pub", "old"]);
+        assert_eq!(r["next_offset"], Value::Null);
+        assert!(!r.to_string().contains("confidentiel"));
+        assert_eq!(r["meetings"][0]["has_report"], false);
+        assert_eq!(r["meetings"][0]["tags"], json!([]));
+    }
+
+    #[test]
+    fn list_meetings_pages_after_leaving_confidential_out() {
+        let db = Db::open_in_memory().unwrap();
+        for (id, day, secret) in [("a", 10, false), ("s1", 11, true), ("b", 12, false), ("s2", 13, true), ("c", 14, false)] {
+            let mut m = meeting(id, "Daily ORION");
+            m.started_at = format!("2026-11-{day:02}T10:00:00+01:00");
+            m.confidential = secret;
+            db.insert_meeting(&m).unwrap();
+        }
+        let ids = |r: &Value| -> Vec<String> {
+            r["meetings"].as_array().unwrap().iter().map(|m| m["id"].as_str().unwrap().to_string()).collect()
+        };
+        let first = call_tool(&db, "list_meetings", &json!({"limit": 2})).unwrap();
+        assert_eq!(ids(&first), ["c", "b"]);
+        assert_eq!(first["next_offset"], 2);
+        let second = call_tool(&db, "list_meetings", &json!({"limit": 2, "offset": 2})).unwrap();
+        assert_eq!(ids(&second), ["a"]);
+        assert_eq!(second["next_offset"], Value::Null);
     }
 
     /// A window bound that is given is applied, or refused when it cannot be read: never dropped,
