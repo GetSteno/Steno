@@ -63,6 +63,7 @@ fails. A usage error exits with 2.
 | `steno skill install` | Copies the Sténo skill to `~/.claude/skills` and `~/.agents/skills` and registers the `steno` MCP server in Claude Code, Codex and Gemini CLI (repairs a registration that runs another `steno`). |
 | `steno skill status` | Shows where the skill and the MCP server are installed, and what is out of date. |
 | `steno mcp` | Read-only MCP server on stdin / stdout, for your agents (meetings, summaries, decisions, actions, projects). Confidential meetings and asides are never served. |
+| `steno mcp call <tool> [--args <JSON object>]` | Runs one tool of the MCP server once and prints its JSON result (one line). Same read-only rules. On error: exit 1, message on stderr, nothing on stdout. |
 
 ## Development
 

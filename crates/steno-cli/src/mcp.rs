@@ -405,6 +405,32 @@ pub(crate) fn handle(db: &Db, msg: &Value) -> Option<Value> {
     })
 }
 
+/// Whether `name` is one of [`tools`].
+fn known_tool(name: &str) -> bool {
+    tools().as_array().is_some_and(|all| all.iter().any(|t| t["name"] == name))
+}
+
+/// Runs one tool once, as `tools/call` would, and returns its result (the `structuredContent`).
+/// `args` is a JSON object as text, or none.
+///
+/// # Errors
+///
+/// An unknown tool, `args` that is not a JSON object, an argument string that is too long, or a
+/// failure of the tool itself.
+pub(crate) fn call_once(db: &Db, name: &str, args: Option<&str>) -> Result<Value> {
+    if !known_tool(name) {
+        anyhow::bail!("outil inconnu : {name}");
+    }
+    let args = match args {
+        None => json!({}),
+        Some(text) => match serde_json::from_str::<Value>(text) {
+            Ok(v @ Value::Object(_)) => v,
+            _ => anyhow::bail!("--args : objet JSON attendu"),
+        },
+    };
+    call_tool(db, name, &checked_args(args)?)
+}
+
 /// The tool name and arguments of a `tools/call` request: `params` an object, `name` one of
 /// [`tools`], `arguments` an object when present (absent or `null`: no arguments).
 ///
@@ -414,7 +440,7 @@ pub(crate) fn handle(db: &Db, msg: &Value) -> Option<Value> {
 fn tool_call(msg: &Value) -> Result<(&str, Value), String> {
     let params = msg.get("params").and_then(Value::as_object).ok_or("params manquant ou pas un objet")?;
     let name = params.get("name").and_then(Value::as_str).ok_or("nom d'outil manquant ou pas une chaîne")?;
-    if !tools().as_array().is_some_and(|all| all.iter().any(|t| t["name"] == name)) {
+    if !known_tool(name) {
         return Err(format!("outil inconnu : {name}"));
     }
     match params.get("arguments") {
@@ -483,6 +509,25 @@ pub(crate) fn serve(db: Db) -> Result<()> {
 mod tests {
     use super::*;
     use steno_core::model::{NewAction, ReplacedDecision};
+
+    #[test]
+    fn call_once_answers_like_tools_call() {
+        let db = Db::open_in_memory().unwrap();
+        db.insert_meeting(&meeting("pub", "Daily ORION")).unwrap();
+        let once = call_once(&db, "get_report", Some(r#"{"id":"pub"}"#)).unwrap();
+        let msg = json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_report","arguments":{"id":"pub"}}});
+        assert_eq!(once, handle(&db, &msg).unwrap()["result"]["structuredContent"]);
+        assert!(call_once(&db, "list_meetings", None).unwrap()["meetings"].is_array());
+    }
+
+    #[test]
+    fn call_once_refuses_bad_calls() {
+        let db = Db::open_in_memory().unwrap();
+        assert!(call_once(&db, "nope", None).is_err());
+        assert!(call_once(&db, "get_report", Some("[1]")).is_err());
+        assert!(call_once(&db, "get_report", Some("{")).is_err());
+        assert!(call_once(&db, "search_meetings", Some(&format!(r#"{{"query":"{}"}}"#, "a".repeat(2001)))).is_err());
+    }
 
     #[test]
     fn protocole_mcp() {

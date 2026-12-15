@@ -276,8 +276,11 @@ enum Cmd {
         #[arg(long)]
         context: Option<String>,
     },
-    /// Local read-only MCP server (stdio).
-    Mcp,
+    /// Local read-only MCP server (stdio); `steno mcp call` runs one tool once.
+    Mcp {
+        #[command(subcommand)]
+        action: Option<McpCmd>,
+    },
     /// The "Sténo" skill for your agent (Claude Code, Codex…): meetings, summaries, decisions and
     /// actions through `steno mcp`.
     Skill {
@@ -510,6 +513,19 @@ fn open_core(sidecar: Option<SidecarSpec>) -> Result<Core> {
 /// to open for writing), otherwise the system's.
 fn saved_lang() -> &'static str {
     Db::open_read_only(&steno_core::paths::db_path()).and_then(|db| steno_core::settings::Settings::load(&db)).unwrap_or_default().lang()
+}
+
+/// `steno mcp` subcommands.
+#[derive(Subcommand)]
+enum McpCmd {
+    /// Runs one tool once and prints its JSON result (one line).
+    Call {
+        /// Tool name (see `tools/list`), e.g. `list_meetings`.
+        tool: String,
+        /// Arguments of the tool, as a JSON object.
+        #[arg(long, value_name = "JSON")]
+        args: Option<String>,
+    },
 }
 
 /// Exit status of `steno ask` for a request refused by design (confidential meeting or project,
@@ -1053,13 +1069,25 @@ async fn run() -> Result<ExitCode> {
                 None => bail!("--all demande --out <dossier>"),
             }
         }
-        Cmd::Mcp => {
+        Cmd::Mcp { action } => {
             // Read-only: no migration, no database creation, no write.
             let path = steno_core::paths::db_path();
             if !path.exists() {
                 bail!("base Sténo introuvable ({}) : lancez Sténo une première fois", path.display());
             }
-            mcp::serve(Db::open_read_only(&path)?)?;
+            let db = Db::open_read_only(&path)?;
+            match action {
+                None => mcp::serve(db)?,
+                Some(McpCmd::Call { tool, args }) => match mcp::call_once(&db, &tool, args.as_deref()) {
+                    Ok(value) => outln!("{}", serde_json::to_string(&value)?)?,
+                    Err(err) => {
+                        // Nothing on stdout: a caller parses it as JSON.
+                        let lang = saved_lang();
+                        eprintln!("{}{}", steno_core::i18n::tr(lang, "Erreur : ", "Error: "), error_text(&err, lang));
+                        code = ExitCode::FAILURE;
+                    }
+                },
+            }
         }
         Cmd::Skill { action } => {
             let uninstall = matches!(action, SkillCmd::Uninstall);

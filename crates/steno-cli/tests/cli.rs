@@ -2100,3 +2100,23 @@ fn a_recording_is_imported_as_a_meeting() {
     assert!(!import(&recording, &["--update"]).status.success());
     assert!(!import(&h.path().join("x.steno"), &["--title", "Point"]).status.success());
 }
+
+#[test]
+fn mcp_call_prints_one_json_line() {
+    let h = home();
+    let out = steno(&h).args(["mcp", "call", "list_meetings"]).output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(v["meetings"][0]["id"], meeting_id(&h));
+}
+
+#[test]
+fn mcp_call_errors_go_to_stderr_only() {
+    let h = home();
+    for args in [&["mcp", "call", "nope"][..], &["mcp", "call", "get_report", "--args", "[]"]] {
+        let out = steno(&h).args(args).output().unwrap();
+        assert_eq!(out.status.code(), Some(1), "{args:?}");
+        assert!(out.stdout.is_empty(), "{args:?}");
+        assert!(String::from_utf8_lossy(&out.stderr).contains("Erreur"), "{args:?}");
+    }
+}
