@@ -18,6 +18,7 @@ macro_rules! outln {
 }
 
 mod init;
+mod listen;
 mod mcp;
 mod replay;
 mod serve;
@@ -281,6 +282,12 @@ enum Cmd {
         #[command(subcommand)]
         action: Option<McpCmd>,
     },
+    /// Listening of the running app: `status`, `start [--title] [--project]`, `stop`. Never
+    /// launches the app.
+    Listen {
+        #[command(subcommand)]
+        action: ListenCmd,
+    },
     /// The "Sténo" skill for your agent (Claude Code, Codex…): meetings, summaries, decisions and
     /// actions through `steno mcp`.
     Skill {
@@ -515,6 +522,25 @@ fn saved_lang() -> &'static str {
     Db::open_read_only(&steno_core::paths::db_path()).and_then(|db| steno_core::settings::Settings::load(&db)).unwrap_or_default().lang()
 }
 
+/// `steno listen` subcommands.
+#[derive(Subcommand)]
+enum ListenCmd {
+    /// Prints `{"listening":…,"app_running":…}` (one JSON line).
+    Status,
+    /// Asks the running app to start listening, and waits for it (15 s at most).
+    Start {
+        /// Title of the meeting (one line, 200 characters at most). Visible to other programs as
+        /// a process argument.
+        #[arg(long)]
+        title: Option<String>,
+        /// Project of the meeting: its id or its name (not an archived one).
+        #[arg(long, value_name = "ID OR NAME")]
+        project: Option<String>,
+    },
+    /// Asks the running app to stop listening, and waits for it (15 s at most).
+    Stop,
+}
+
 /// `steno mcp` subcommands.
 #[derive(Subcommand)]
 enum McpCmd {
@@ -606,6 +632,47 @@ async fn wait_request(core: &Core, id: &str, timeout: u64) -> Result<Option<sten
         }
         tokio::time::sleep(Duration::from_millis(500)).await;
     }
+}
+
+fn run_listen(action: ListenCmd) -> Result<()> {
+    let path = steno_core::paths::db_path();
+    if !path.exists() {
+        bail!("base Sténo introuvable ({}) : lancez Sténo une première fois", path.display());
+    }
+    let db = Db::open_read_only(&path)?;
+    let want = match action {
+        ListenCmd::Status => {
+            outln!("{}", serde_json::to_string(&db.listen_state()?)?)?;
+            return Ok(());
+        }
+        ListenCmd::Stop => listen::Want::Stop,
+        ListenCmd::Start { title, project } => {
+            // Checked before anything else: a refused value never reaches the app.
+            let title = title.map(|t| steno_core::meeting_title_arg(&t)).transpose()?.flatten();
+            let project_id = project.map(|p| listen::resolve_project(&db.list_projects(false)?, &p)).transpose()?;
+            listen::Want::Start { title, project_id }
+        }
+    };
+    let lang = saved_lang();
+    let outcome = listen::switch(
+        &want,
+        &mut || db.listen_state(),
+        &mut |args| {
+            let recorded = steno_core::permissions::app_shortcuts(&db).map(|s| s.command);
+            let app = listen::find_app(recorded.as_deref())
+                .context(steno_core::i18n::tr(lang, "Application Sténo introuvable", "Sténo app not found"))?;
+            listen::launch_app(&app, args)
+        },
+        &listen::Wait::APP,
+    )?;
+    if outcome == listen::Outcome::AlreadyThere {
+        let msg = match want {
+            listen::Want::Stop => steno_core::i18n::tr(lang, "Sténo n'écoute pas.", "Sténo is not listening."),
+            listen::Want::Start { .. } => steno_core::i18n::tr(lang, "Sténo écoute déjà.", "Sténo is already listening."),
+        };
+        eprintln!("{msg}");
+    }
+    Ok(())
 }
 
 fn main() -> ExitCode {
@@ -1087,6 +1154,15 @@ async fn run() -> Result<ExitCode> {
                         code = ExitCode::FAILURE;
                     }
                 },
+            }
+        }
+        Cmd::Listen { action } => {
+            // Read-only like `steno mcp`; the app does the work.
+            let lang = saved_lang();
+            if let Err(err) = run_listen(action) {
+                // Nothing on stdout: a caller parses it as JSON.
+                eprintln!("{}{}", steno_core::i18n::tr(lang, "Erreur : ", "Error: "), error_text(&err, lang));
+                code = ExitCode::FAILURE;
             }
         }
         Cmd::Skill { action } => {

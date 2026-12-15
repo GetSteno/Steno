@@ -2120,3 +2120,33 @@ fn mcp_call_errors_go_to_stderr_only() {
         assert!(String::from_utf8_lossy(&out.stderr).contains("Erreur"), "{args:?}");
     }
 }
+
+#[test]
+fn listen_without_the_app() {
+    let h = home();
+    let out = steno(&h).args(["listen", "status"]).output().unwrap();
+    assert!(out.status.success());
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&out.stdout).unwrap(),
+        serde_json::json!({"listening": false, "app_running": false})
+    );
+    let out = steno(&h).args(["listen", "start", "--title", "Revue Nova"]).output().unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    assert!(out.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("pas ouvert"));
+    let out = steno(&h).args(["listen", "stop"]).output().unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    assert!(out.stdout.is_empty());
+}
+
+#[test]
+fn listen_start_refuses_an_over_long_title_or_an_unknown_project() {
+    let h = home();
+    let out = steno(&h).args(["listen", "start", "--title", &"a".repeat(201)]).output().unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    assert!(out.stdout.is_empty());
+    let out = steno(&h).args(["listen", "start", "--project", "Atlas"]).output().unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    assert!(out.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("projet introuvable"));
+}

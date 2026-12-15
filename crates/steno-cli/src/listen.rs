@@ -1,0 +1,243 @@
+//! `steno listen`: state, start and stop of listening, asked of the running app.
+//!
+//! The CLI never launches the app: it runs the installed executable with `--start` / `--stop`,
+//! the second instance hands the action over to the running app (single instance) and exits.
+//! The database is only read (heartbeat and live meeting), never written.
+
+use anyhow::{Result, bail};
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+use steno_core::model::{ListenState, ProjectSummary};
+
+/// What the caller asks of the app.
+pub(crate) enum Want {
+    Start { title: Option<String>, project_id: Option<i64> },
+    Stop,
+}
+
+/// Arguments handed to the app. The title is one argument (`--title=<title>`), so that a title
+/// that looks like a flag or a path is never read as one.
+pub(crate) fn app_args(want: &Want) -> Vec<String> {
+    match want {
+        Want::Stop => vec!["--stop".to_string()],
+        Want::Start { title, project_id } => {
+            let mut args = vec!["--start".to_string()];
+            if let Some(title) = title {
+                args.push(format!("--title={title}"));
+            }
+            if let Some(id) = project_id {
+                args.push(format!("--project={id}"));
+            }
+            args
+        }
+    }
+}
+
+/// A project given by id or by name among the non-archived ones: an integer that is the id of
+/// one of them wins, else the first whose name equals `arg` (trimmed, case-insensitive).
+pub(crate) fn resolve_project(projects: &[ProjectSummary], arg: &str) -> Result<i64> {
+    let arg = arg.trim();
+    if let Ok(id) = arg.parse::<i64>()
+        && projects.iter().any(|p| p.project.id == id)
+    {
+        return Ok(id);
+    }
+    let wanted = arg.to_lowercase();
+    match projects.iter().find(|p| p.project.name.trim().to_lowercase() == wanted) {
+        Some(p) => Ok(p.project.id),
+        None => bail!("projet introuvable ou archivé : {arg}"),
+    }
+}
+
+/// Inverse of the app's `shortcuts::quote`: `'a b'` → `a b`, `'it'\''s'` → `it's`.
+pub(crate) fn unquote(command: &str) -> String {
+    match command.strip_prefix('\'').and_then(|c| c.strip_suffix('\'')) {
+        Some(inner) => inner.replace(r"'\''", "'"),
+        None => command.to_string(),
+    }
+}
+
+/// The app's executable: the one it recorded, else the usual install places, else the `PATH`.
+pub(crate) fn find_app(recorded: Option<&str>) -> Option<PathBuf> {
+    if let Some(path) = recorded.map(unquote).map(PathBuf::from)
+        && path.is_file()
+    {
+        return Some(path);
+    }
+    let mut candidates = Vec::new();
+    if cfg!(target_os = "macos") {
+        candidates.push(PathBuf::from("/Applications/Steno.app/Contents/MacOS/steno-app"));
+        if let Some(home) = std::env::var_os("HOME") {
+            candidates.push(PathBuf::from(home).join("Applications/Steno.app/Contents/MacOS/steno-app"));
+        }
+    }
+    candidates.into_iter().find(|p| p.is_file()).or_else(|| steno_core::paths::resolve_program("steno-app").ok())
+}
+
+/// How long to wait for the app, and how often to look.
+pub(crate) struct Wait {
+    pub timeout: Duration,
+    pub poll: Duration,
+}
+
+impl Wait {
+    pub(crate) const APP: Wait = Wait { timeout: Duration::from_secs(15), poll: Duration::from_millis(200) };
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Outcome {
+    Done,
+    AlreadyThere,
+}
+
+/// Asks the app to start or stop listening and waits for it to do so.
+pub(crate) fn switch(
+    want: &Want,
+    state: &mut dyn FnMut() -> Result<ListenState>,
+    launch: &mut dyn FnMut(&[String]) -> Result<()>,
+    wait: &Wait,
+) -> Result<Outcome> {
+    let starting = matches!(want, Want::Start { .. });
+    let reached = |s: &ListenState| s.listening == starting;
+    let first = state()?;
+    if !first.app_running {
+        bail!("Sténo n'est pas ouvert : ouvrez-le pour démarrer ou arrêter l'écoute.");
+    }
+    if reached(&first) {
+        return Ok(Outcome::AlreadyThere);
+    }
+    launch(&app_args(want))?;
+    let started = Instant::now();
+    loop {
+        if reached(&state()?) {
+            return Ok(Outcome::Done);
+        }
+        if started.elapsed() >= wait.timeout {
+            if starting {
+                bail!("Sténo n'a pas démarré l'écoute (voir sa notification).");
+            }
+            bail!("Sténo n'a pas arrêté l'écoute (voir sa notification).");
+        }
+        std::thread::sleep(wait.poll);
+    }
+}
+
+/// Runs the app with `args` and waits for it to exit (the second instance hands over and exits).
+pub(crate) fn launch_app(app: &std::path::Path, args: &[String]) -> Result<()> {
+    let status = steno_core::paths::command(app)
+        .args(args)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .map_err(|e| anyhow::anyhow!("impossible de lancer l'application Sténo ({}) : {e}", app.display()))?;
+    if !status.success() {
+        bail!("l'application Sténo a refusé la demande ({status})");
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use steno_core::model::Project;
+
+    const WAIT: Wait = Wait { timeout: Duration::from_millis(50), poll: Duration::from_millis(5) };
+
+    fn st(listening: bool, app_running: bool) -> ListenState {
+        ListenState { listening, app_running }
+    }
+
+    fn title_start() -> Want {
+        Want::Start { title: Some("Revue Nova".into()), project_id: Some(7) }
+    }
+
+    #[test]
+    fn start_refuses_without_the_app() {
+        let mut calls = 0;
+        let r = switch(&title_start(), &mut || Ok(st(false, false)), &mut |_| { calls += 1; Ok(()) }, &WAIT);
+        assert!(r.unwrap_err().to_string().contains("pas ouvert"));
+        assert_eq!(calls, 0);
+    }
+
+    #[test]
+    fn start_when_already_listening_does_nothing() {
+        let mut calls = 0;
+        let r = switch(&title_start(), &mut || Ok(st(true, true)), &mut |_| { calls += 1; Ok(()) }, &WAIT).unwrap();
+        assert_eq!(r, Outcome::AlreadyThere);
+        assert_eq!(calls, 0);
+    }
+
+    #[test]
+    fn stop_when_idle_does_nothing() {
+        let mut calls = 0;
+        let r = switch(&Want::Stop, &mut || Ok(st(false, true)), &mut |_| { calls += 1; Ok(()) }, &WAIT).unwrap();
+        assert_eq!(r, Outcome::AlreadyThere);
+        assert_eq!(calls, 0);
+    }
+
+    #[test]
+    fn start_passes_the_title_and_waits() {
+        let launched = std::cell::RefCell::new(Vec::<Vec<String>>::new());
+        let polls = std::cell::Cell::new(0);
+        let r = switch(
+            &title_start(),
+            &mut || {
+                polls.set(polls.get() + 1);
+                // Idle at first, listening a few polls after the launch.
+                Ok(st(!launched.borrow().is_empty() && polls.get() > 3, true))
+            },
+            &mut |a| {
+                launched.borrow_mut().push(a.to_vec());
+                Ok(())
+            },
+            &WAIT,
+        )
+        .unwrap();
+        assert_eq!(r, Outcome::Done);
+        assert_eq!(*launched.borrow(), vec![vec!["--start".to_string(), "--title=Revue Nova".into(), "--project=7".into()]]);
+    }
+
+    #[test]
+    fn a_title_that_looks_like_a_flag_stays_one_argument() {
+        let want = Want::Start { title: Some("--stop".into()), project_id: None };
+        assert_eq!(app_args(&want), vec!["--start", "--title=--stop"]);
+        assert_eq!(app_args(&Want::Stop), vec!["--stop"]);
+    }
+
+    fn summary(id: i64, name: &str) -> ProjectSummary {
+        let project: Project = serde_json::from_value(serde_json::json!({
+            "id": id, "name": name, "context": "", "template": null, "archived": false, "created_at": "2026-01-01T00:00:00+01:00"
+        }))
+        .unwrap();
+        ProjectSummary { project, meeting_count: 0, open_actions: 0, last_meeting_at: None, next_meeting_at: None }
+    }
+
+    #[test]
+    fn resolve_project_by_id_or_name() {
+        let projects = [summary(7, "Orion"), summary(42, "Nova"), summary(9, "42")];
+        assert_eq!(resolve_project(&projects, "7").unwrap(), 7);
+        assert_eq!(resolve_project(&projects, "nova").unwrap(), 42);
+        assert_eq!(resolve_project(&projects, " Orion ").unwrap(), 7);
+        assert_eq!(resolve_project(&projects, "42").unwrap(), 42);
+        assert!(resolve_project(&projects, "Atlas").unwrap_err().to_string().contains("projet introuvable ou archivé"));
+        // A number that is not an id falls back to a name.
+        assert_eq!(resolve_project(&[summary(1, "42")], "42").unwrap(), 1);
+    }
+
+    #[test]
+    fn start_times_out_when_nothing_changes() {
+        let r = switch(&title_start(), &mut || Ok(st(false, true)), &mut |_| Ok(()), &WAIT);
+        assert!(r.unwrap_err().to_string().contains("n'a pas démarré"));
+        let r = switch(&Want::Stop, &mut || Ok(st(true, true)), &mut |_| Ok(()), &WAIT);
+        assert!(r.unwrap_err().to_string().contains("n'a pas arrêté"));
+    }
+
+    #[test]
+    fn unquote_reverses_the_app_quoting() {
+        assert_eq!(unquote("'/opt/My Apps/steno-app'"), "/opt/My Apps/steno-app");
+        assert_eq!(unquote(r"'/x/it'\''s/steno-app'"), "/x/it's/steno-app");
+        assert_eq!(unquote("/usr/bin/steno-app"), "/usr/bin/steno-app");
+    }
+}

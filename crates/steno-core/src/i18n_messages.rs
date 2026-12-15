@@ -13,6 +13,16 @@ use std::sync::OnceLock;
 static TABLE: &[(&str, &str)] = &[
     // ------------------------------------------------------------ core/
     ("agent inconnu", "unknown agent"),
+    // `steno listen`.
+    ("projet introuvable ou archivé : {}", "project not found or archived: {}"),
+    (
+        "Sténo n'est pas ouvert : ouvrez-le pour démarrer ou arrêter l'écoute.",
+        "Sténo is not open: open it to start or stop listening.",
+    ),
+    ("Sténo n'a pas démarré l'écoute (voir sa notification).", "Sténo did not start listening (see its notification)."),
+    ("Sténo n'a pas arrêté l'écoute (voir sa notification).", "Sténo did not stop listening (see its notification)."),
+    ("impossible de lancer l'application Sténo ({}) : {}", "cannot start the Sténo app ({}): {}"),
+    ("l'application Sténo a refusé la demande ({})", "the Sténo app refused the request ({})"),
     ("création des dossiers de données", "creating the data folders"),
     ("ouverture de la base de données", "opening the database"),
     ("chargement des réglages", "loading the settings"),
