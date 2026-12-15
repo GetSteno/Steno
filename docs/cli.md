@@ -67,15 +67,15 @@ fails. A usage error exits with 2.
 
 ## Listening
 
-Asks the running app to start or stop listening, for scripts and other programs. The command never launches the app: it hands the action over to the running one (and fails with « Sténo is not open » when none runs). The database is only read, never written.
+Asks the running app to start or stop listening, for scripts and other programs. The command never launches the app: it hands the action over to the running one (and fails with "Sténo is not open" when none runs). The database is only read, never written.
 
 | Command | What it does |
 |---|---|
-| `steno listen status` | Prints one JSON line, `{"listening":false,"app_running":true}`: whether a meeting is being listened to and whether the app runs. It says nothing else, so a confidential meeting is not revealed. |
-| `steno listen start [--title <title>] [--project <id or name>]` | Starts listening and waits for the app to confirm (every 200 ms, 15 s at most). `--title`: one line, 200 characters at most. `--project`: the id (first) or the name (case-insensitive) of a project that is not archived; the list is `steno mcp call list_projects`. |
+| `steno listen status` | Prints one JSON line, `{"listening":false,"app_running":true}`: whether a meeting is being listened to and whether a Sténo core runs. `app_running` is true while any Sténo core holds a fresh heartbeat (`docs/contracts.md` §1): the desktop app, but also `steno serve` or `steno daemon`; `listening` is true only when that core is listening to a meeting. It says nothing else, so a confidential meeting is not revealed. |
+| `steno listen start [--title <title>] [--project <id or name>]` | Starts listening and waits for the app to confirm (every 200 ms, 15 s at most). `--title`: one line, 200 characters at most (it may start with `-`). `--project`: the id (first) or the name (case-insensitive) of a project that is not archived; a name that several projects share is refused (give the id); the list is `steno mcp call list_projects`. |
 | `steno listen stop` | Stops listening and waits for the app to confirm (same wait). |
 
-`start` and `stop` print nothing on stdout. Exit 0 when the app confirms, and when listening was already in the wanted state (a message on stderr says so). Exit 1 with a message on stderr when the app is not open or cannot be found, when the title or the project is refused (the app is not called), or when the app does not confirm within 15 s (microphone refused, see its notification). The title is passed to the app as a process argument (`--title=<title>`): other programs on the computer can see it while the command runs.
+`start` and `stop` run the desktop app with `--start` / `--stop` and `--if-running` (`docs/contracts.md` §8): the running app takes the action, and when only `steno serve` or `steno daemon` runs, the launched app exits at once (code 3) instead of becoming the app, and the command says "Sténo is not open". They print nothing on stdout. Exit 0 when the app confirms, and when listening was already in the wanted state (a message on stderr says so). Exit 1 with a message on stderr when the app is not open or cannot be found, when the title or the project is refused (the app is not called), or when the app does not confirm within 15 s (microphone refused, see its notification). The title is passed to the app as a process argument (`--title=<title>`): other programs on the computer can see it while the command runs.
 
 ## Development
 

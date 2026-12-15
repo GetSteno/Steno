@@ -40,8 +40,8 @@ document and in the release notes of a 1.x version, and keeps working until 2.0.
 | `.steno` files (meetings, projects, `.zip` archives of them, protected or not) | `manifest.json` with `"format": "steno"`, `"version": 1`, and the fields of each entry. A file written by any 1.x opens in every later 1.x. A file whose `version` is higher than the reader knows is refused with « this file was made by a newer version of Sténo », never read in part. | [`.steno` files](#steno-files) |
 | Project templates (TOML, `steno_format = 1`) | Keys and sections. A template from any 1.x imports in every later 1.x; a higher `steno_format` is refused with a message, nothing created. | [Project template import](#project-template-import) |
 | MCP server (`steno mcp`) | Tool names, their parameters (names, types, defaults, limits only raised) and the fields of their results, including paging (`offset`, `limit`, `next_offset`). Not stable: the tools' descriptions and error texts. | [MCP requests](#mcp-requests), `crates/steno-cli/src/mcp.rs` |
-| `steno` CLI | Commands, their options and arguments, exit codes, and machine-readable outputs: the JSON of `steno settings show`, the files `steno export` writes. Not stable: human-readable text on stdout and stderr (it follows the interface language and may be reworded), the `--help` texts. | [`docs/cli.md`](cli.md) |
-| Desktop app actions (`steno-app --toggle`, `--aside`, `--note`, `--mark`, `--show`, `--start`, `--stop`) | The options, used by desktop shortcuts. | [§8](#8-desktop-app-command-line-actions) |
+| `steno` CLI | Commands, their options and arguments, exit codes, and machine-readable outputs: the JSON of `steno settings show`, the files `steno export` writes, the one-line JSON of `steno listen status` (`{"listening", "app_running"}`), the exit codes of `steno listen start` / `stop` (0: done or already so, 1: refused or not confirmed, nothing on stdout), and `steno mcp call` (the tool's result as one JSON line on stdout, the same value as the MCP tool's `structuredContent`; on any error exit 1, a message on stderr and nothing on stdout). Not stable: human-readable text on stdout and stderr (it follows the interface language and may be reworded), the `--help` texts. | [`docs/cli.md`](cli.md) |
+| Desktop app actions (`steno-app --toggle`, `--aside`, `--note`, `--mark`, `--show`, `--start`, `--stop`, `--if-running`) | The options, used by desktop shortcuts and `steno listen`, and the exit code 3 of `--if-running`. | [§8](#8-desktop-app-command-line-actions) |
 | Team settings (TOML, [`docs/team-settings.example.toml`](team-settings.example.toml), `steno settings export` / `import`) and saved settings | Sections and keys: a file exported by any 1.x imports in every later 1.x, and settings saved by any 1.x load in every later one, a value whose default changed keeping the value the user saved. Unknown keys are ignored; a file with a higher `steno_format` is refused with a message, nothing changed. | [§4](#4-settings) |
 | Data folder | An update never loses data: the database is updated in place by the core's migrations, after a backup (`backups/avant-migration-v<N>-<time>.db`). | [`docs/files.md`](files.md), [§1](#1-sqlite-schema) |
 | Markdown and note-vault exports (`steno export`, automatic export) | File names (`<meeting id>.md`, `<YYYY-MM-DD> <title> [<short id>].md`) and the note-vault YAML header fields (`date`, `project`, `participants`, `tags`, `duration`, `steno_id`). Not stable: the body's headings and wording (they follow the interface language). | [§4](#4-settings), `privacy.auto_export_vault` |
@@ -2231,6 +2231,12 @@ exits; if the app is not running, it starts and runs the action. Used for the de
 shortcuts under Wayland, where Tauri's global shortcuts do not work, and for the desktop entry's
 actions (`packaging/linux/steno.desktop`).
 
+`--if-running`, given with an action, makes it only for an app already running: a second instance
+passes it over as above (the app ignores the flag), but a launch that finds no app running exits at
+once with exit code 3, before opening the data folder, the database, the menu bar icon or any window,
+so it never starts the app nor runs the action. `steno listen start` / `stop` always pass it, and read
+exit code 3 as "Sténo is not open" (`docs/cli.md`).
+
 ---
 
 ## 9. Inputs
@@ -2284,7 +2290,7 @@ outputs of the user's agent, requests to its servers) is an input, read with the
 | Transcripts | the sentences of a meeting, and the user's corrections of them (`edit_segment`) | [Transcripts](#transcripts) below |
 | Call-window titles | the titles of the call apps' windows | [Call-window titles](#call-window-titles) below |
 | Calendars | the calendar sources of the computer, read by the audio sidecar (`calendar` answers) | [Calendars](#calendars) below |
-| MCP requests | the MCP client of the user's agent (`steno mcp`) | [MCP requests](#mcp-requests) below |
+| MCP requests | the MCP client of the user's agent (`steno mcp`); the `--args` of `steno mcp call` | [MCP requests](#mcp-requests) below |
 | HTTP API requests | `steno serve` clients | [§7](#7-http-backend-steno-serve) |
 | Bulk deletion ids | the lists of meetings or projects to delete (`delete_meetings`, `delete_projects` and their previews; `steno meetings delete`) | [Bulk deletion ids](#bulk-deletion-ids) below |
 | Extract selections | the sentences and title of a new extract (`create_extract`, `rename_extract`) | [§5 Commands](#commands), `create_extract`: at most 2,000 sentence ids (the HTTP dispatcher keeps at most 2,001 as it reads them, the Tauri command refuses more), each one checked against the meeting (not private, not an echo); the title on one line, 500 characters at most (`inbound::text::checked_line`) |
@@ -2731,6 +2737,11 @@ on a single line (`steno_core::checked_line`). Unknown arguments are ignored. Th
 `to_ts` of `get_transcript` are RFC 3339 timestamps with an offset; one that is given (not absent,
 `null` or empty) but does not parse is a tool error, never dropped.
 
+`steno mcp call <tool> --args <JSON>` runs one tool once, as a `tools/call` would: the tool must be
+one of `tools/list`, `--args` must be one JSON object (anything else, or JSON that does not parse,
+is refused), and its arguments go through the same bounds (2,000 characters per string, one line).
+Any refusal or tool failure exits with 1, the message on stderr, nothing on stdout.
+
 A successful tool result's `content` holds its value as compact JSON (also in `structuredContent`).
 `get_transcript` answers one page of segments: `offset` (default 0) and `limit` (default 150, at
 most 500, a larger one is lowered to 500; 0 is refused) are non-negative integers (a string of
@@ -2765,7 +2776,9 @@ and `project` (as the other tools). Confidential meetings are left out.
 has_report}` (`tags`: `[]` when none; `has_report`: a report has been written). Optional `project`
 (as the other tools) and `from` / `to`, ISO dates of the meeting (included); `offset` and `limit` as
 `list_actions`. Planned meetings and confidential ones are left out before the page is cut, so a
-confidential meeting, even a live one, never shows up nor takes a place in a page.
+confidential meeting, even a live one, never shows up nor takes a place in a page. At most the 5,000
+most recent non-planned meetings (in the `project`, `from` and `to` asked) are considered: older
+ones are not listed, and the page that reaches that end has `next_offset` `null`.
 
 ### Policy file
 
