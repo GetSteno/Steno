@@ -337,6 +337,20 @@ const AUTOSTART_ARG: &str = "--autostart";
 /// Exit code of the app when it could not start.
 const STARTUP_FAILURE_EXIT_CODE: i32 = 1;
 
+/// Given with a desktop action (`steno listen` passes it with `--start` / `--stop`): the action is
+/// only for an app already running. A second instance hands it over as usual; a launch that would
+/// become the app exits with `EXIT_NOT_RUNNING` instead, having opened nothing.
+const IF_RUNNING_ARG: &str = "--if-running";
+
+/// Exit code of a launch with `--if-running` that found no running app to hand its action to.
+const EXIT_NOT_RUNNING: i32 = 3;
+
+/// Whether this launch only meant to reach an app already running (`--if-running`); the first
+/// argument, the program name, is ignored.
+fn only_if_running(args: &[String]) -> bool {
+    args.iter().skip(1).any(|a| a == IF_RUNNING_ARG)
+}
+
 /// Longest error text shown in the startup error dialog, in bytes (the log keeps all of it).
 const STARTUP_ERROR_MAX: usize = 1500;
 
@@ -401,6 +415,14 @@ const COLD_START_POLL: std::time::Duration = std::time::Duration::from_millis(10
 
 /// Starts the core and the menu bar icon (Tauri `setup`, on the main thread).
 fn setup(app: &mut tauri::App) -> anyhow::Result<()> {
+    // The single-instance plugin is set up before this: reaching here means no app was running
+    // to take the action. With `--if-running`, leave without opening anything (no data folder,
+    // database, icon or window), and without starting to listen.
+    if only_if_running(&std::env::args().collect::<Vec<_>>()) {
+        tracing::info!("--if-running: no running app to hand the action to, exiting");
+        app.cleanup_before_exit();
+        std::process::exit(EXIT_NOT_RUNNING);
+    }
     #[cfg(target_os = "macos")]
     app.set_activation_policy(tauri::ActivationPolicy::Accessory);
     steno_core::paths::ensure_dirs().context("création des dossiers de données")?;
@@ -771,6 +793,17 @@ fn native_theme(theme: &str) -> Option<tauri::Theme> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn if_running_is_seen_anywhere_after_the_program_name() {
+        let args = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert!(super::only_if_running(&args(&["steno-app", "--start", "--if-running", "--title=Revue Nova"])));
+        assert!(super::only_if_running(&args(&["steno-app", "--if-running", "--stop"])));
+        assert!(!super::only_if_running(&args(&["steno-app", "--start", "--title=--if-running"])));
+        assert!(!super::only_if_running(&args(&["--if-running", "--toggle"])));
+        assert!(!super::only_if_running(&args(&["steno-app"])));
+        assert_eq!(super::EXIT_NOT_RUNNING, 3);
+    }
+
     /// `light` and `dark` force the windows' theme; anything else follows the system.
     #[test]
     fn theme_setting_to_native_theme() {

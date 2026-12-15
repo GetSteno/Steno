@@ -4,10 +4,13 @@
 //! Sous Wayland, les raccourcis globaux d'une app ne fonctionnent pas (le greffon passe par
 //! X11). Les mêmes actions existent donc en ligne de commande, transmises à l'instance déjà
 //! lancée (`tauri-plugin-single-instance`) : `steno-app --toggle`, `--aside` (bascule l'aparté),
-//! `--note`, `--mark`, `--show`, ainsi que `--start [--title=<titre>] [--project=<id>]` et `--stop`
-//! (démarrer / arrêter l'écoute explicitement, sans bascule). L'utilisateur les lie à un raccourci personnalisé du bureau (GNOME :
+//! `--note`, `--mark`, `--show`. L'utilisateur les lie à un raccourci personnalisé du bureau (GNOME :
 //! Paramètres › Clavier › Raccourcis personnalisés). L'état des raccourcis globaux et la
 //! commande à lier sont notés dans `runtime.app_shortcuts` (lus par `doctor` et l'interface).
+//!
+//! `--start [--title=<title>] [--project=<id>]` and `--stop` start or stop listening explicitly
+//! (no toggle); `steno listen` sends them with `--if-running`, which this module ignores (see
+//! `lib.rs`).
 
 use crate::actions::Action;
 use std::sync::Mutex;
@@ -139,9 +142,21 @@ pub(crate) fn mark_moment(app: &AppHandle, core: &Core) {
     }
 }
 
+/// The action as written to `steno.log`: what was asked, never the meeting title (it may be
+/// the title of a confidential meeting, and the log goes into bug reports).
+fn log_label(action: &CliAction) -> String {
+    let given = |b: bool| if b { "given" } else { "none" };
+    match action {
+        CliAction::Start { title, project_id } => {
+            format!("Start (title: {}, project: {})", given(title.is_some()), given(project_id.is_some()))
+        }
+        other => format!("{other:?}"),
+    }
+}
+
 /// Exécute une action demandée en ligne de commande.
 pub(crate) fn run_action(app: &AppHandle, core: &Core, action: CliAction) {
-    tracing::info!("action en ligne de commande : {action:?}");
+    tracing::info!("action en ligne de commande : {}", log_label(&action));
     match action {
         CliAction::Toggle => toggle_listening(app, core),
         CliAction::Start { title, project_id } => start_listening(app, core, title, project_id),
@@ -481,6 +496,27 @@ mod tests {
         assert_eq!(a(&["steno-app", "--start", "--title=   ", "--project=sept"]), start(None, None));
         assert_eq!(a(&["steno-app", "--stop"]), Some(CliAction::Stop));
         assert_eq!(a(&["steno-app", "--title=Revue Nova", "--project=7"]), None, "a title or project alone is no action");
+    }
+
+    #[test]
+    fn the_log_never_holds_the_title() {
+        let start = CliAction::Start { title: Some("Revue Nova".into()), project_id: Some(7) };
+        let label = log_label(&start);
+        assert!(!label.contains("Revue Nova"), "{label}");
+        assert_eq!(label, "Start (title: given, project: given)");
+        assert_eq!(log_label(&CliAction::Start { title: None, project_id: None }), "Start (title: none, project: none)");
+        assert_eq!(log_label(&CliAction::Stop), "Stop");
+    }
+
+    #[test]
+    fn if_running_is_no_action() {
+        let a = |v: &[&str]| cli_action(&v.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+        assert_eq!(a(&["steno-app", "--if-running", "--stop"]), Some(CliAction::Stop));
+        assert_eq!(
+            a(&["steno-app", "--start", "--if-running", "--title=Revue Nova"]),
+            Some(CliAction::Start { title: Some("Revue Nova".into()), project_id: None })
+        );
+        assert_eq!(a(&["steno-app", "--if-running"]), None);
     }
 
     #[test]
