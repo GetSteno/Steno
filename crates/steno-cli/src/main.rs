@@ -657,8 +657,11 @@ fn run_listen(action: ListenCmd) -> Result<()> {
         &mut || db.listen_state(),
         &mut |args, deadline| {
             let recorded = steno_core::permissions::app_shortcuts(&db).map(|s| s.command);
-            let app = listen::find_app(recorded.as_deref())
-                .context(steno_core::i18n::tr(lang, "Application Sténo introuvable", "Sténo app not found"))?;
+            let app = listen::find_app(recorded.as_deref()).context(steno_core::i18n::tr(
+                lang,
+                "Application Sténo introuvable",
+                "Sténo app not found",
+            ))?;
             listen::launch_app(&app, args, deadline, listen::Wait::APP.poll)
         },
         &listen::Wait::APP,

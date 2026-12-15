@@ -198,7 +198,15 @@ mod tests {
     #[test]
     fn start_refuses_without_the_app() {
         let mut calls = 0;
-        let r = switch(&title_start(), &mut || Ok(st(false, false)), &mut |_, _| { calls += 1; Ok(()) }, &WAIT);
+        let r = switch(
+            &title_start(),
+            &mut || Ok(st(false, false)),
+            &mut |_, _| {
+                calls += 1;
+                Ok(())
+            },
+            &WAIT,
+        );
         assert!(r.unwrap_err().to_string().contains("pas ouvert"));
         assert_eq!(calls, 0);
     }
@@ -206,7 +214,16 @@ mod tests {
     #[test]
     fn start_when_already_listening_does_nothing() {
         let mut calls = 0;
-        let r = switch(&title_start(), &mut || Ok(st(true, true)), &mut |_, _| { calls += 1; Ok(()) }, &WAIT).unwrap();
+        let r = switch(
+            &title_start(),
+            &mut || Ok(st(true, true)),
+            &mut |_, _| {
+                calls += 1;
+                Ok(())
+            },
+            &WAIT,
+        )
+        .unwrap();
         assert_eq!(r, Outcome::AlreadyThere);
         assert_eq!(calls, 0);
     }
@@ -214,7 +231,16 @@ mod tests {
     #[test]
     fn stop_when_idle_does_nothing() {
         let mut calls = 0;
-        let r = switch(&Want::Stop, &mut || Ok(st(false, true)), &mut |_, _| { calls += 1; Ok(()) }, &WAIT).unwrap();
+        let r = switch(
+            &Want::Stop,
+            &mut || Ok(st(false, true)),
+            &mut |_, _| {
+                calls += 1;
+                Ok(())
+            },
+            &WAIT,
+        )
+        .unwrap();
         assert_eq!(r, Outcome::AlreadyThere);
         assert_eq!(calls, 0);
     }

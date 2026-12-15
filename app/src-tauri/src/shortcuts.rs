@@ -535,10 +535,7 @@ mod tests {
         let files = crate::opened::from_args(&args, &dir);
         let _ = std::fs::remove_dir_all(&dir);
         assert!(files.is_empty());
-        assert_eq!(
-            cli_action(&args),
-            Some(CliAction::Start { title: Some("notes.steno".into()), project_id: None })
-        );
+        assert_eq!(cli_action(&args), Some(CliAction::Start { title: Some("notes.steno".into()), project_id: None }));
     }
 
     #[test]

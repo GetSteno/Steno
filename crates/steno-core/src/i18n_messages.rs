@@ -15,10 +15,7 @@ static TABLE: &[(&str, &str)] = &[
     ("agent inconnu", "unknown agent"),
     // `steno listen`.
     ("projet introuvable ou archivé : {}", "project not found or archived: {}"),
-    (
-        "Sténo n'est pas ouvert : ouvrez-le pour démarrer ou arrêter l'écoute.",
-        "Sténo is not open: open it to start or stop listening.",
-    ),
+    ("Sténo n'est pas ouvert : ouvrez-le pour démarrer ou arrêter l'écoute.", "Sténo is not open: open it to start or stop listening."),
     ("Sténo n'a pas démarré l'écoute (voir sa notification).", "Sténo did not start listening (see its notification)."),
     ("Sténo n'a pas arrêté l'écoute (voir sa notification).", "Sténo did not stop listening (see its notification)."),
     ("Sténo n'a pas pris la demande en compte.", "Sténo did not take the request."),
@@ -1043,7 +1040,10 @@ pub(crate) mod tests {
     fn steno_listen_messages_are_translated() {
         assert_eq!(localize("en", "projet introuvable ou archivé : Atlas"), "project not found or archived: Atlas");
         assert_eq!(localize("en", "Sténo n'a pas pris la demande en compte."), "Sténo did not take the request.");
-        assert_eq!(localize("en", "Sténo n'a pas démarré l'écoute (voir sa notification)."), "Sténo did not start listening (see its notification).");
+        assert_eq!(
+            localize("en", "Sténo n'a pas démarré l'écoute (voir sa notification)."),
+            "Sténo did not start listening (see its notification)."
+        );
         assert_eq!(
             localize("en", "Sténo n'est pas ouvert : ouvrez-le pour démarrer ou arrêter l'écoute."),
             "Sténo is not open: open it to start or stop listening."

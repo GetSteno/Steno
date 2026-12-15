@@ -728,8 +728,11 @@ mod tests {
         let db = Db::open(&dir.path().join("steno.db")).unwrap();
         let core = steno_core::core::Core::new(db.clone(), Default::default()).unwrap();
         let orion = core.create_project("Orion").unwrap().project.id;
-        db.insert_meeting(&steno_core::model::Meeting { ended_at: Some("2026-11-26T11:00:00+01:00".into()), ..meeting("o", "Daily ORION") })
-            .unwrap();
+        db.insert_meeting(&steno_core::model::Meeting {
+            ended_at: Some("2026-11-26T11:00:00+01:00".into()),
+            ..meeting("o", "Daily ORION")
+        })
+        .unwrap();
         core.set_meeting_project("o", Some(orion)).unwrap();
         db.save_report("o", "# Daily ORION\n\nBrindille", None, None, false).unwrap();
         core.set_meeting_tags("o", &["Recrutement".into(), "à relire".into()]).unwrap();

@@ -2233,8 +2233,8 @@ actions (`packaging/linux/steno.desktop`).
 
 `--if-running`, given with an action, makes it only for an app already running: a second instance
 passes it over as above (the app ignores the flag), but a launch that finds no app running exits at
-once with exit code 3, before opening the data folder, the database, the menu bar icon or any window,
-so it never starts the app nor runs the action. `steno listen start` / `stop` always pass it, and read
+once with exit code 3, before opening the database, the settings, the tray, autostart or any window
+(it writes only its log line, as any second instance does), so it never starts the app nor runs the action. `steno listen start` / `stop` always pass it, and read
 exit code 3 as "Sténo is not open" (`docs/cli.md`).
 
 ---

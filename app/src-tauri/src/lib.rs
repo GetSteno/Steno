@@ -416,8 +416,8 @@ const COLD_START_POLL: std::time::Duration = std::time::Duration::from_millis(10
 /// Starts the core and the menu bar icon (Tauri `setup`, on the main thread).
 fn setup(app: &mut tauri::App) -> anyhow::Result<()> {
     // The single-instance plugin is set up before this: reaching here means no app was running
-    // to take the action. With `--if-running`, leave without opening anything (no data folder,
-    // database, icon or window), and without starting to listen.
+    // to take the action. With `--if-running`, leave before opening the database, the settings,
+    // the tray, autostart or any window, and without starting to listen (only its log line is written).
     if only_if_running(&std::env::args().collect::<Vec<_>>()) {
         tracing::info!("--if-running: no running app to hand the action to, exiting");
         app.cleanup_before_exit();
