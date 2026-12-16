@@ -1571,13 +1571,13 @@ async fn untitled_meeting_started_in_english_is_called_meeting() {
 async fn call_detected_notification_follows_the_interface_language() {
     let tray = if cfg!(target_os = "macos") { ("barre de menus", "menu bar") } else { ("zone de notification", "system tray") };
     for (lang, title, body) in [
-        ("en", "Zoom call detected", format!("“Weekly sync”. Start listening: Sténo icon in the {} or ⌥⌘S.", tray.1)),
-        ("fr", "Appel Zoom détecté", format!("« Weekly sync ». Démarrer l'écoute : icône Sténo dans la {} ou ⌥⌘S.", tray.0)),
+        ("en", "Zoom call detected", format!("“Weekly sync”. Start listening: Sténo icon in the {} or Alt+Cmd+S.", tray.1)),
+        ("fr", "Appel Zoom détecté", format!("« Weekly sync ». Démarrer l'écoute : icône Sténo dans la {} ou Alt+Cmd+S.", tray.0)),
     ] {
         let core = crate::core::Core::new(crate::db::Db::open_in_memory().unwrap(), Default::default()).unwrap();
         let mut s = core.settings();
         s.profile.language = lang.into();
-        s.audio.shortcuts.toggle = "⌥⌘S".into();
+        s.audio.shortcuts.toggle = "Alt+Cmd+S".into();
         for a in &mut s.audio.call_apps {
             if a.id == "zoom" {
                 a.enabled = true;

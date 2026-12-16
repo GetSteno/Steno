@@ -1061,6 +1061,10 @@ Structure (default values):
   detaching it (`delete_project` without its meetings) queues its export again, so the file is
   rewritten under its new name. Switching `auto_export_vault` or `auto_export_wikilinks` (same
   folder) queues the export of every summarized, non-confidential meeting in the new format.
+- `audio.shortcuts` (`toggle`, `aside`, `quick_note`, `mark`): each is empty (off) or one of two forms.
+  - One or two different modifiers (`Ctrl`, `Alt`/`Option`, `Shift`, `Cmd`/`Command`/`Super`) and exactly one other key: `Ctrl+Alt+D`, `Cmd+Shift+Space`. Names are case-insensitive; the canonical order is Ctrl, Alt, Shift, Cmd, then the key. Fn is not accepted with a key.
+  - The same modifier twice, a double press (second press within 400 ms): `Alt+Alt`, `Fn+Fn` (macOS only). The audio sidecar watches it; the global shortcut plugin cannot.
+  - Everything else is refused (a key alone, modifiers only, three modifiers, two regular keys). `save_settings` refuses a shortcut that changed and is invalid, or equal (once canonical) to another shortcut's, with the message « Un raccourci doit combiner… » or « Ce raccourci est déjà utilisé par « <label> » ». An unchanged invalid value saved by an older version passes, and `import_settings` and loading never refuse: the app reports it when registering the shortcuts and leaves it unregistered. The rules are `settings/shortcut.rs`, copied in the UI and kept identical by `fixtures/shortcuts/rules.json`.
 - TOML import/export: same sections, **without** `profile.name`, `privacy.auto_export_dir`,
   or repositories (no path, no personal data).
   The fields that belong to the user or to their computer are left out of the export and

@@ -1,0 +1,185 @@
+//! Rules for the global shortcuts (`audio.shortcuts`, `docs/contracts.md` §4).
+//!
+//! Two forms are accepted: one or two different modifiers with exactly one other key
+//! (`Ctrl+Alt+D`), or the same modifier twice (`Alt+Alt`, a double press, watched by the audio
+//! sidecar). An empty text is a shortcut that is off. The UI copies these rules in TypeScript;
+//! `fixtures/shortcuts/rules.json` keeps the two identical.
+
+use super::Shortcuts;
+
+/// A modifier key. Left and right sides are the same modifier. The order is the canonical one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Modifier {
+    Ctrl,
+    Alt,
+    Shift,
+    Cmd,
+    Fn,
+}
+
+impl Modifier {
+    pub fn token(self) -> &'static str {
+        match self {
+            Modifier::Ctrl => "Ctrl",
+            Modifier::Alt => "Alt",
+            Modifier::Shift => "Shift",
+            Modifier::Cmd => "Cmd",
+            Modifier::Fn => "Fn",
+        }
+    }
+
+    fn parse(part: &str) -> Option<Modifier> {
+        match part.to_lowercase().as_str() {
+            "ctrl" | "control" | "⌃" => Some(Modifier::Ctrl),
+            "alt" | "option" | "opt" | "⌥" => Some(Modifier::Alt),
+            "shift" | "⇧" => Some(Modifier::Shift),
+            "cmd" | "command" | "meta" | "super" | "⌘" => Some(Modifier::Cmd),
+            "fn" => Some(Modifier::Fn),
+            _ => None,
+        }
+    }
+}
+
+/// What a shortcut text means.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ShortcutKind {
+    /// Empty text: the shortcut is off.
+    Off,
+    /// One or two modifiers (canonical order) and one other key.
+    Keys { mods: Vec<Modifier>, key: String },
+    /// The same modifier pressed twice.
+    Double(Modifier),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ShortcutError {
+    Invalid,
+}
+
+impl ShortcutError {
+    /// The French message (translated at the boundaries by `i18n_messages`).
+    pub fn message(&self) -> &'static str {
+        match self {
+            ShortcutError::Invalid => {
+                "Un raccourci doit combiner une ou deux touches comme ⌃ ⌥ ⇧ ⌘ avec une autre touche, ou appuyer deux fois sur une touche comme ⌥ ou ⇧"
+            }
+        }
+    }
+}
+
+impl ShortcutKind {
+    /// A double press: watched by the audio sidecar, not by the global shortcut plugin.
+    pub fn on_sidecar(&self) -> bool {
+        matches!(self, ShortcutKind::Double(_))
+    }
+
+    /// The text in canonical form: modifiers in the order Ctrl, Alt, Shift, Cmd, Fn, then the key.
+    pub fn canonical(&self) -> String {
+        match self {
+            ShortcutKind::Off => String::new(),
+            ShortcutKind::Keys { mods, key } => {
+                let mut parts: Vec<&str> = mods.iter().map(|m| m.token()).collect();
+                parts.push(key);
+                parts.join("+")
+            }
+            ShortcutKind::Double(m) => format!("{0}+{0}", m.token()),
+        }
+    }
+}
+
+/// The shortcuts and whether each one is held (active while the key is held): one line to add
+/// an id.
+pub const SHORTCUT_IDS: &[(&str, bool)] = &[("toggle", false), ("aside", true), ("quick_note", false), ("mark", false)];
+
+pub fn parse_shortcut(text: &str) -> Result<ShortcutKind, ShortcutError> {
+    let text = text.trim();
+    if text.is_empty() {
+        return Ok(ShortcutKind::Off);
+    }
+    let parts: Vec<&str> = text.split('+').map(str::trim).collect();
+    if parts.iter().any(|p| p.is_empty()) {
+        return Err(ShortcutError::Invalid);
+    }
+    let parsed: Vec<(Option<Modifier>, &str)> = parts.iter().map(|p| (Modifier::parse(p), *p)).collect();
+    if let [(Some(a), _), (Some(b), _)] = parsed[..]
+        && a == b
+    {
+        return Ok(ShortcutKind::Double(a));
+    }
+    let mut mods: Vec<Modifier> = parsed.iter().filter_map(|(m, _)| *m).collect();
+    let others: Vec<&str> = parsed.iter().filter(|(m, _)| m.is_none()).map(|(_, p)| *p).collect();
+    let [key] = others[..] else { return Err(ShortcutError::Invalid) };
+    mods.sort();
+    let distinct = mods.windows(2).all(|w| w[0] != w[1]);
+    if mods.is_empty() || mods.len() > 2 || !distinct || mods.contains(&Modifier::Fn) {
+        return Err(ShortcutError::Invalid);
+    }
+    Ok(ShortcutKind::Keys { mods, key: normalize_key(key) })
+}
+
+/// A single character is uppercased; a name keeps its letters with the first one uppercased.
+fn normalize_key(key: &str) -> String {
+    let mut chars = key.chars();
+    match chars.next() {
+        Some(first) => first.to_uppercase().chain(chars).collect(),
+        None => String::new(),
+    }
+}
+
+impl Shortcuts {
+    /// The text of the shortcut `id` (one of `SHORTCUT_IDS`).
+    pub fn get(&self, id: &str) -> Option<&str> {
+        match id {
+            "toggle" => Some(&self.toggle),
+            "aside" => Some(&self.aside),
+            "quick_note" => Some(&self.quick_note),
+            "mark" => Some(&self.mark),
+            _ => None,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rules_match_the_shared_fixture() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/shortcuts/rules.json");
+        let cases: Vec<serde_json::Value> = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        assert!(cases.len() >= 30);
+        for case in cases {
+            let text = case["text"].as_str().unwrap();
+            let parsed = parse_shortcut(text);
+            if case.get("error").is_some() {
+                assert_eq!(parsed, Err(ShortcutError::Invalid), "{text:?} must be refused");
+                continue;
+            }
+            let kind = parsed.unwrap_or_else(|_| panic!("{text:?} must be accepted"));
+            let expected = match case["kind"].as_str().unwrap() {
+                "off" => matches!(kind, ShortcutKind::Off),
+                "keys" => matches!(kind, ShortcutKind::Keys { .. }),
+                "double" => matches!(kind, ShortcutKind::Double(_)),
+                other => panic!("unknown kind {other}"),
+            };
+            assert!(expected, "{text:?}: wrong kind {kind:?}");
+            assert_eq!(kind.canonical(), case["canonical"].as_str().unwrap(), "{text:?}");
+        }
+    }
+
+    #[test]
+    fn sidecar_forms() {
+        assert!(parse_shortcut("Alt+Alt").unwrap().on_sidecar());
+        assert!(!parse_shortcut("Ctrl+Alt+S").unwrap().on_sidecar());
+        assert!(!parse_shortcut("").unwrap().on_sidecar());
+    }
+
+    #[test]
+    fn ids_are_all_readable() {
+        let s = Shortcuts::default();
+        for (id, _) in SHORTCUT_IDS {
+            assert!(s.get(id).is_some(), "{id}");
+        }
+        assert_eq!(s.get("nope"), None);
+    }
+}

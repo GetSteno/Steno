@@ -1437,3 +1437,55 @@ fn shortcuts_saved_without_mark_get_its_default() {
     let s: Shortcuts = serde_json::from_str(r#"{"toggle":"Ctrl+Alt+T","aside":"Ctrl+Alt+Space","quick_note":"Ctrl+Alt+J"}"#).unwrap();
     assert_eq!((s.toggle.as_str(), s.quick_note.as_str(), s.mark.as_str()), ("Ctrl+Alt+T", "Ctrl+Alt+J", "Ctrl+Alt+M"));
 }
+
+fn core_with(db: Db) -> crate::core::Core {
+    crate::core::Core::new(db, Default::default()).unwrap()
+}
+
+#[test]
+fn save_refuses_a_changed_invalid_shortcut() {
+    let core = core_with(Db::open_in_memory().unwrap());
+    for bad in ["S", "Ctrl+Alt"] {
+        let mut s = core.settings();
+        s.audio.shortcuts.toggle = bad.into();
+        let err = core.save_settings(s).unwrap_err().to_string();
+        assert_eq!(err, ShortcutError::Invalid.message(), "{bad}");
+    }
+}
+
+#[test]
+fn save_refuses_a_shortcut_used_twice() {
+    let core = core_with(Db::open_in_memory().unwrap());
+    let mut s = core.settings();
+    s.audio.shortcuts.toggle = "Ctrl+Alt+K".into();
+    s.audio.shortcuts.mark = "Ctrl+Alt+K".into();
+    let err = core.save_settings(s).unwrap_err().to_string();
+    assert_eq!(err, "Ce raccourci est déjà utilisé par « Marquer ce moment »");
+    let mut s = core.settings();
+    s.audio.shortcuts.toggle = "Ctrl+Alt+K".into();
+    s.audio.shortcuts.mark = "alt+ctrl+k".into();
+    assert!(core.save_settings(s).unwrap_err().to_string().contains("Marquer ce moment"));
+}
+
+#[test]
+fn save_keeps_unchanged_legacy_shortcut() {
+    let db = Db::open_in_memory().unwrap();
+    db.set_setting("audio", r#"{"shortcuts":{"aside":"F5"}}"#).unwrap();
+    let core = core_with(db);
+    assert_eq!(core.settings().audio.shortcuts.aside, "F5");
+    let mut s = core.settings();
+    s.voice.wake_word = "Greffier".into();
+    let saved = core.save_settings(s).unwrap();
+    assert_eq!(saved.audio.shortcuts.aside, "F5");
+    assert_eq!(core.settings().voice.wake_word, "Greffier");
+}
+
+#[test]
+fn import_keeps_an_invalid_shortcut() {
+    let db = Db::open_in_memory().unwrap();
+    db.set_setting("audio", r#"{"shortcuts":{"toggle":"S"}}"#).unwrap();
+    let core = core_with(db);
+    let imported = core.import_settings("[voice]\nwake_word = \"Greffier\"\n").unwrap();
+    assert_eq!(imported.audio.shortcuts.toggle, "S");
+    assert_eq!(imported.voice.wake_word, "Greffier");
+}
