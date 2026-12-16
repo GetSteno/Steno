@@ -55,6 +55,21 @@ impl HotkeyBinding {
     }
 }
 
+/// The bindings a Linux or Windows sidecar can watch: `Fn` exists on the Mac keyboard only, so a
+/// binding on it is dropped and logged (R4).
+pub fn supported(bindings: Vec<HotkeyBinding>) -> Vec<HotkeyBinding> {
+    bindings
+        .into_iter()
+        .filter(|b| {
+            let ok = b.modifier != Mod::Fn;
+            if !ok {
+                crate::log::info(&format!("hotkey {} skipped: Fn", b.id));
+            }
+            ok
+        })
+        .collect()
+}
+
 /// A key event the sidecar feeds to the [`Matcher`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum KeyInput {
@@ -256,6 +271,17 @@ mod tests {
                 .collect();
             assert_eq!(got, want, "case {}", name);
         }
+    }
+
+    #[test]
+    fn fn_bindings_are_skipped() {
+        let all = vec![
+            HotkeyBinding::parse("mark", "Fn+Fn", false).unwrap(),
+            HotkeyBinding::parse("aside", "Alt+Alt", true).unwrap(),
+            HotkeyBinding::parse("toggle", "Shift+Shift", false).unwrap(),
+        ];
+        let kept: Vec<String> = supported(all).into_iter().map(|b| b.id).collect();
+        assert_eq!(kept, vec!["aside", "toggle"]);
     }
 
     #[test]

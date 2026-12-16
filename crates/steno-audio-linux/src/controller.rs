@@ -18,9 +18,10 @@ use crossbeam_channel::{Receiver, Sender, select, unbounded};
 
 use crate::calls::{CallMonitor, CallSnapshot, MonitorEvent};
 use crate::capture::{Session, SessionConfig, TapTargets};
+use crate::hotkeys::Hotkeys;
 use crate::pulse::{DeviceSnapshot, Pulse, PulseEvent, RecordSource};
 use steno_audio_common::calls::resolve_capture;
-use steno_audio_common::hotkeys::{HotkeyBinding, Mod};
+use steno_audio_common::hotkeys::supported;
 use steno_audio_common::jobs::{self, FileJobs, StopSignal};
 use steno_audio_common::log;
 use steno_audio_common::models::{self, SpeechModels};
@@ -67,8 +68,8 @@ pub(crate) struct Controller {
     mic_muted: bool,
     input_selection: Option<String>,
     capture_request: Vec<String>,
-    /// Double-press shortcuts of the last `hotkeys` command (nothing watches them yet).
-    _hotkeys: Vec<HotkeyBinding>,
+    /// Watches the double-press shortcuts (X11 only).
+    hotkeys: Hotkeys,
     devices: DeviceSnapshot,
     last_devices: Option<AudioDevices>,
     devices_due: Option<Instant>,
@@ -99,7 +100,7 @@ impl Controller {
             mic_muted: false,
             input_selection: None,
             capture_request: vec![],
-            _hotkeys: vec![],
+            hotkeys: Hotkeys::start(),
             devices: DeviceSnapshot::default(),
             last_devices: None,
             devices_due: None,
@@ -301,13 +302,9 @@ impl Controller {
                 self.monitor.set_apps(apps);
             }
             Command::Hotkeys(bindings) => {
-                // Nothing watches the keyboard yet; Fn exists on the Mac keyboard only (R4).
-                let (fn_bindings, bindings): (Vec<_>, Vec<_>) = bindings.into_iter().partition(|b| b.modifier == Mod::Fn);
-                for b in &fn_bindings {
-                    log::info(&format!("hotkey {} skipped: Fn", b.id));
-                }
+                let bindings = supported(bindings);
                 log::info(&format!("hotkeys: {} binding(s)", bindings.len()));
-                self._hotkeys = bindings;
+                self.hotkeys.update(bindings);
             }
             Command::Start(o) => self.start(o),
             Command::SetInput(sel) => {
