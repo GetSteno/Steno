@@ -138,6 +138,18 @@ fn normalize_key(key: &str) -> String {
     }
 }
 
+/// The double-press shortcuts the audio sidecar watches, in `SHORTCUT_IDS` order: only valid
+/// values that are `on_sidecar()`, in canonical form. The other forms stay with the app.
+pub fn sidecar_bindings(sc: &Shortcuts) -> Vec<steno_protocol::HotkeyBinding> {
+    SHORTCUT_IDS
+        .iter()
+        .filter_map(|(id, hold)| {
+            let kind = parse_shortcut(sc.get(id)?).ok()?;
+            kind.on_sidecar().then(|| steno_protocol::HotkeyBinding { id: (*id).into(), keys: kind.canonical(), hold: *hold })
+        })
+        .collect()
+}
+
 impl Shortcuts {
     /// The text of the shortcut `id` (one of `SHORTCUT_IDS`).
     pub fn get(&self, id: &str) -> Option<&str> {
@@ -177,6 +189,13 @@ mod tests {
             assert!(expected, "{text:?}: wrong kind {kind:?}");
             assert_eq!(kind.canonical(), case["canonical"].as_str().unwrap(), "{text:?}");
         }
+    }
+
+    #[test]
+    fn sidecar_bindings_lists_only_double_presses() {
+        let sc = Shortcuts { aside: "Alt+Alt".into(), toggle: "Shift+Shift".into(), mark: "Ctrl+Alt+M".into(), quick_note: "S".into() };
+        let b = |id: &str, keys: &str, hold| steno_protocol::HotkeyBinding { id: id.into(), keys: keys.into(), hold };
+        assert_eq!(sidecar_bindings(&sc), vec![b("toggle", "Shift+Shift", false), b("aside", "Alt+Alt", true)]);
     }
 
     #[test]

@@ -1724,3 +1724,105 @@ async fn crashed_meeting_keeps_its_audio() {
     assert!((audio.duration_s - 3.0 / 16_000.0).abs() < 1e-9);
     core.delete_meeting(&m.id).unwrap();
 }
+
+/// A core whose fake sidecar logs every command it reads to `<dir>/commands.log`.
+#[cfg(unix)]
+fn logging_sidecar_core(dir: &std::path::Path) -> crate::core::Core {
+    let script = r#"while IFS= read -r line; do
+    printf '%s\n' "$line" >> "$1/commands.log"
+    case "$line" in *'"cmd":"shutdown"'*) exit 0;; esac
+done"#;
+    let spec =
+        SidecarSpec { program: "sh".into(), args: vec!["-c".into(), script.into(), "fake-sidecar".into(), dir.display().to_string()] };
+    crate::core::Core::new(crate::db::Db::open_in_memory().unwrap(), crate::core::CoreOptions { sidecar: Some(spec), ..Default::default() })
+        .unwrap()
+}
+
+#[cfg(unix)]
+async fn hotkey_lines(dir: &std::path::Path, count: usize) -> Vec<String> {
+    let read = || -> Vec<String> {
+        let text = std::fs::read_to_string(dir.join("commands.log")).unwrap_or_default();
+        text.lines().filter(|l| l.contains(r#""cmd":"hotkeys""#)).map(str::to_string).collect()
+    };
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while read().len() < count {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("timed out waiting for {count} hotkeys lines: {:?}", read()));
+    read()
+}
+
+fn hotkeys_emitted(events: &mut tokio::sync::broadcast::Receiver<CoreEvent>) -> Vec<(String, bool)> {
+    std::iter::from_fn(|| events.try_recv().ok())
+        .filter_map(|e| if let CoreEvent::Hotkey { id, pressed } = e { Some((id, pressed)) } else { None })
+        .collect()
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn hotkeys_sent_when_ready_and_on_settings_change() {
+    let dir = tempfile::tempdir().unwrap();
+    let core = logging_sidecar_core(dir.path());
+    let mut session = Session::new(core.inner.clone(), false);
+    session.start_sidecar().await;
+    session.on_event(SidecarEvent::Ready { version: "t".into(), asr: "t".into() }).await;
+    let lines = hotkey_lines(dir.path(), 2).await;
+    assert!(lines.iter().all(|l| l == r#"{"cmd":"hotkeys","keys":[]}"#), "default shortcuts are key combinations: {lines:?}");
+    let mut s = core.settings();
+    s.audio.shortcuts.aside = "Alt+Alt".into();
+    core.save_settings(s).unwrap();
+    session.on_cmd(LiveCmd::SettingsChanged).await;
+    let lines = hotkey_lines(dir.path(), 3).await;
+    assert_eq!(lines[2], r#"{"cmd":"hotkeys","keys":[{"id":"aside","keys":"Alt+Alt","hold":true}]}"#);
+    if let Some(sc) = session.sidecar.take() {
+        sc.shutdown().await;
+    }
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn hotkey_event_becomes_core_event() {
+    let dir = tempfile::tempdir().unwrap();
+    let core = logging_sidecar_core(dir.path());
+    let mut s = core.settings();
+    s.audio.shortcuts.aside = "Alt+Alt".into();
+    core.save_settings(s).unwrap();
+    let mut session = Session::new(core.inner.clone(), false);
+    session.start_sidecar().await;
+    let mut events = core.subscribe();
+    let hk = |id: &str, state: &str| SidecarEvent::Hotkey { id: id.into(), state: state.into() };
+    session.on_event(hk("aside", "pressed")).await;
+    session.on_event(hk("toggle", "pressed")).await;
+    assert_eq!(hotkeys_emitted(&mut events), vec![("aside".to_string(), true)], "an id that was not sent emits nothing");
+    session.on_event(hk("aside", "released")).await;
+    assert_eq!(hotkeys_emitted(&mut events), vec![("aside".to_string(), false)]);
+    if let Some(sc) = session.sidecar.take() {
+        sc.shutdown().await;
+    }
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn ready_releases_held_hotkeys() {
+    let dir = tempfile::tempdir().unwrap();
+    let core = logging_sidecar_core(dir.path());
+    let mut s = core.settings();
+    s.audio.shortcuts.aside = "Alt+Alt".into();
+    core.save_settings(s).unwrap();
+    let mut session = Session::new(core.inner.clone(), false);
+    session.start_sidecar().await;
+    let mut events = core.subscribe();
+    let pressed = SidecarEvent::Hotkey { id: "aside".into(), state: "pressed".into() };
+    let ready = || SidecarEvent::Ready { version: "t".into(), asr: "t".into() };
+    session.on_event(pressed.clone()).await;
+    session.on_event(ready()).await;
+    assert_eq!(hotkeys_emitted(&mut events), vec![("aside".to_string(), true), ("aside".to_string(), false)]);
+    // The sidecar exits while the key is held: the same release.
+    session.on_event(pressed).await;
+    session.on_sidecar_exit();
+    assert_eq!(hotkeys_emitted(&mut events), vec![("aside".to_string(), true), ("aside".to_string(), false)]);
+    session.on_sidecar_exit();
+    assert_eq!(hotkeys_emitted(&mut events), vec![], "released once");
+}

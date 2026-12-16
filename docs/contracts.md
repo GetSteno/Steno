@@ -415,6 +415,10 @@ it. How the core reads the sidecar's lines and log
   hold one (its two events go together; the app acts on `pressed`). It only observes: it never
   swallows a key, and it sends nothing but this id, never a key code or typed text; its log
   holds nothing more than `hotkey <id> pressed`.
+  The core keeps an event only for an id it sent in the last `hotkeys` command, and turns it into
+  the internal `CoreEvent::Hotkey` (never sent to the UI), which the app answers with the same
+  action as the global shortcut plugin. When the sidecar sends `ready` again or exits, the core
+  emits `released` for any shortcut still held, so that the aside never stays on.
 - `teams_call`: **former format**, still accepted by the core; same as
   `{"type":"call","app":"teams",…}`.
 - `devices`: available microphones (`inputs`) and outputs (`outputs`). `id` = Core Audio UID

@@ -10,6 +10,9 @@ impl Session {
                 tracing::info!("sidecar prêt (v{version}, {asr})");
                 self.backoff = Duration::from_secs(2);
                 self.send_watch();
+                self.send_hotkeys();
+                // A new process knows nothing of a key the old one saw go down.
+                self.release_hotkeys();
             }
             SidecarEvent::Permissions { microphone, system_audio, accessibility, calendar } => {
                 let _ = self.inner.db.set_runtime(
@@ -163,7 +166,17 @@ impl Session {
                 }
             }
             // Not handled yet: the core turns it into a shortcut event in a later change.
-            SidecarEvent::Hotkey { .. } => {}
+            SidecarEvent::Hotkey { id, state } => {
+                let pressed = state == "pressed";
+                if self.hotkey_ids.contains(&id) {
+                    if pressed {
+                        self.held_hotkeys.insert(id.clone());
+                    } else {
+                        self.held_hotkeys.remove(&id);
+                    }
+                    self.inner.emit(CoreEvent::Hotkey { id, pressed });
+                }
+            }
             // A recording import runs in a sidecar of its own (`recording_import`): never this one.
             SidecarEvent::FileProgress { .. }
             | SidecarEvent::FileSegment { .. }
@@ -176,6 +189,7 @@ impl Session {
     /// restart is scheduled with a growing backoff.
     pub(super) fn on_sidecar_exit(&mut self) {
         self.accepting_segments = false;
+        self.release_hotkeys();
         self.sidecar = None;
         self.events = None;
         // Not while a stopped meeting drains: nothing is left to capture.
