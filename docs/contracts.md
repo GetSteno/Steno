@@ -1216,7 +1216,8 @@ type TagCount = { tag: string; meetings: number; memos: number };
 // `title`: one line, may be empty; `body`: Markdown as typed; `source`: `typed`; `tags` in reading order; dates RFC 3339, UTC.
 type Memo = { id: number; title: string; body: string; project_id: number | null; confidential: boolean;
   source: string; tags: string[]; created_at: string; updated_at: string };
-// The filter of `list_memos`: everything unset keeps every note; `query` searches the title and the body.
+// The filter of `list_memos`: everything unset keeps every note; `query` searches the title and the body;
+// `publicOnly` leaves out the confidential notes and those filed in a confidential project (the rule of `steno mcp`).
 type MemoFilter = { query?: string; projectId?: number; noProject?: boolean; tag?: string; publicOnly?: boolean;
   limit?: number; offset?: number };
 // A page per participant (#1035), built on the computer from the meetings: no AI, no lookup elsewhere.
@@ -1500,7 +1501,7 @@ type RecordingImport = { id: string; file_name: string; title: string;
 | `get_memo` | `id: number` | `Memo`; unknown id: « note introuvable » ("note not found") |
 | `export_memo` | `id: number` | `string`: the note as Markdown, in the interface language: `# <title>` (the title, else the first non-empty line of the body, else « Note du 15/12/2026 10:42 » / "Note of 2026-12-15 10:42"), then a line `Projet : <name> · #tag #tag` / `Project: <name> · #tag` with what the note has (none: no line), a blank line, and the body as typed. A confidential note is exported like any other (the user's own action); unknown id: « note introuvable » |
 | `create_memo` | `title?: string, body?: string, projectId?: number, confidential?: boolean` | `Memo` (source `typed`). The title is cleaned to one line and refused over 500 characters; the body is refused over 1,048,576 bytes; both empty once trimmed is refused (« la note est vide »: a new note left without typing leaves nothing behind). An unknown or archived project is refused as for a meeting; a note in a confidential project is confidential. Emits `steno://memos` |
-| `update_memo` | `id: number, title?: string, body?: string, projectId?: number \| null, clearProject?: boolean, confidential?: boolean` | `Memo`. A field left out stays as it is; `projectId: null` takes the note out of its project over HTTP. The Tauri app cannot tell an absent `projectId` from `null`, so `clearProject: true` takes the note out of its project too, on both backends (the interface sends it together with `projectId: null`). All or nothing, same checks as `create_memo` (a note may be emptied); making a note public while its project is confidential is refused (« le projet de cette note est confidentiel »), and moving a confidential note to another project or to none keeps it confidential. `updated_at` moves when something changed. Emits `steno://memos` |
+| `update_memo` | `id: number, title?: string, body?: string, projectId?: number \| null, clearProject?: boolean, confidential?: boolean` | `Memo`. A field left out stays as it is; `projectId: null` takes the note out of its project over HTTP. The Tauri app cannot tell an absent `projectId` from `null`, so `clearProject: true` takes the note out of its project too, on both backends (the interface sends it together with `projectId: null`). All or nothing, same checks as `create_memo` (a note may be emptied); making a note public while its project is confidential is refused (« le projet de cette note est confidentiel »), and moving a confidential note to another project or to none keeps it confidential. `updated_at` moves and `steno://memos` is emitted only when something changed |
 | `delete_memo` | `id: number` | `null`; its tags go with it; unknown id: « note introuvable ». Emits `steno://memos` |
 | `set_memo_tags` | `id: number, tags: string[]` | `string[]`: the note's tags as saved, replacing its previous ones, with the rules of `set_meeting_tags` (a tag already used on a meeting or a note takes the spelling it has there); more than 30 tags: « trop d'étiquettes sur une note ». Moves `updated_at`. Emits `steno://memos` |
 | `get_person` | `key: string` (a key or a name, compared as names are: case, accents and punctuation aside; at most 200 characters, more is refused) | `Person \| null`: a person's page (#1035): the meetings they were in (as a guest, a named speaker or an action owner), the open actions they own and the decisions of those meetings, from the meetings that took place, confidential ones included (the page stays on the computer). A spelling merged into someone opens that person's page (its `key` is theirs). `null` when no meeting holds that name. No AI call, nothing sent; `steno mcp` has no such tool |
@@ -2160,7 +2161,7 @@ unzipped; the archive itself has no manifest.
 | `steno://local-model` | `LocalDownload` (download of a local model: progress, checksum check, end) |
 | `steno://recording-import` | `RecordingImport` (recording import: start, progress about once a second, end) |
 | `steno://notes` | `{ meeting_id }` (a note added or deleted: voice, "mark this moment", island, another window; the notepad reads the notes again) |
-| `steno://memos` | `null` (a note was created, changed, tagged or deleted: the notes lists read again) |
+| `steno://memos` | `null` (a note was created, changed, tagged or deleted, or a project change reached notes: made confidential, merged, deleted; the notes lists read again) |
 
 ---
 
@@ -2297,7 +2298,8 @@ outputs of the user's agent, requests to its servers) is an input, read with the
 | Imported recordings | an audio or video file the user picks, drops on the Meetings window or gives to `steno import` (`inspect_recording`, `import_recording`) | [Imported recordings](#imported-recordings) below, and [§2](#2-steno-audio-sidecar-protocol), Recording import |
 | Attached documents | the user's files added to a meeting or a project (`add_context_file`, `add_project_file`) | [§5 Commands](#commands), `add_context_file` |
 | `report.templates` | settings saved by the user or imported with team settings | [§4 Settings](#4-settings), `report.templates` |
-| Notes outside meetings | what the user types in a note (`create_memo`, `update_memo`, `set_memo_tags`) | [§5 Commands](#commands): a title of one line (500 characters at most, cleaned as other single-line fields: control characters and line breaks become spaces), a body of 1 MiB at most (UTF-8 bytes; line breaks written `\n`, control characters other than `\n` and `\t` removed), tags as `set_meeting_tags`; the text is data, never an instruction |
+| Notes outside meetings | what the user types in a note (`create_memo`, `update_memo`, `set_memo_tags`) | [§5 Commands](#commands): a title of one line (500 characters at most, « titre de la note trop long », cleaned as other single-line fields: control characters and line breaks become spaces), a body of 1 MiB at most (« texte de la note trop long »; UTF-8 bytes; line breaks written `\n`, control characters other than `\n` and `\t` removed), tags as `set_meeting_tags`; the text is data, never an instruction |
+| Note filters | the `filter` of `list_memos` (the interface, `steno serve` clients), and the `query`, `tag`, `offset` and `limit` of the MCP tool `list_notes` | `MemoFilter` (`crates/steno-core/src/db/memos.rs`): `query` through `db::search::fts_query`, any characters accepted: each run of letters and digits becomes a quoted prefix (FTS5 syntax and operators are read as words, never an FTS5 error), and a query with no letter or digit matches nothing; `tag` through `inbound::tags::filter_key`, as the tag filter of [Meeting tags](#inputs-and-their-contracts) (one line, leading `#` removed, compared by its lowercase form; empty once cleaned, it filters nothing); `projectId`, `limit` and `offset` are bound as SQL parameters. `list_notes` pages as the other MCP lists ([MCP requests](#mcp-requests)) |
 | Team settings import | a TOML text the user picks, pastes or gives to the CLI (`import_settings`, `steno settings import`) | [§4 Settings](#4-settings), Team settings import, and Texts and lists of the settings |
 | Project template import | a TOML text the user picks (`import_project`) | [Project template import](#project-template-import) below, and [§5 Commands](#commands), `import_project` |
 | Settings file | the saved settings (table `settings`, JSON) | [§4 Settings](#4-settings), Settings file |
@@ -2806,7 +2808,9 @@ searched in the title and the body), `project` (as the other tools), `tag` (with
 and `limit` as `list_actions`. `get_note { id }` answers `{id, title, body, tags, project, source,
 created_at, updated_at}`. A confidential note, even when its project was since deleted, moved or made
 public, is left out of the list before the page is cut, and `get_note` answers it exactly as an
-unknown id: « note introuvable ». `search_meetings` never finds a note.
+unknown id: « note introuvable ». So is a note filed in a confidential project, even if its own flag
+were not set: both tools apply one rule (`Db::public_memo`, `MemoFilter.publicOnly`), in the query
+that pages the list. `search_meetings` never finds a note.
 
 ### Policy file
 
