@@ -43,6 +43,31 @@ describe('mock memos', () => {
     expect(events).toBe(4);
   });
 
+  it('refuses a too long title or text with the core messages', async () => {
+    const b = fresh();
+    expect(await refuses(b.invoke('create_memo', { title: 'é'.repeat(501) }))).toBe('Titre de la note trop long (plus de 500 caractères).');
+    expect(await refuses(b.invoke('create_memo', { body: 'a'.repeat(1_048_577) }))).toBe('Texte de la note trop long (plus de 1048576 octets).');
+  });
+
+  it('a no-op update emits nothing; project changes that touch notes emit steno://memos', async () => {
+    const b = fresh();
+    let events = 0;
+    await b.listen('steno://memos', () => events++);
+    const m = await b.invoke<Memo>('create_memo', { title: 'Plan', body: 'x', projectId: 1 });
+    events = 0;
+    await b.invoke('update_memo', { id: m.id, title: 'Plan', body: 'x' });
+    expect(events).toBe(0);
+    await b.invoke('set_project_settings', { id: 1, settings: { repoIds: null, connectors: null, correlation: null, confidential: true, retentionDays: null } });
+    expect(events).toBe(1);
+    expect((await b.invoke<Memo>('get_memo', { id: m.id })).confidential).toBe(true);
+    await b.invoke('delete_project', { id: 1, deleteMeetings: false });
+    expect(events).toBe(2);
+    expect((await b.invoke<Memo>('get_memo', { id: m.id })).project_id).toBeNull();
+    // Still listed, but never as public.
+    const pub = await b.invoke<Memo[]>('list_memos', { filter: { publicOnly: true } });
+    expect(pub.some((x) => x.id === m.id)).toBe(false);
+  });
+
   it('keeps the project when absent and removes it with null', async () => {
     const b = fresh();
     const m = await b.invoke<Memo>('create_memo', { title: 'Plan', projectId: 1 });

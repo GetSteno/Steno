@@ -12,7 +12,8 @@
   import RequestCard from '../lib/components/RequestCard.svelte';
   import { SEARCH_LIMIT, dateRange, groupHits, hitPath, searchCapped } from '../lib/group';
   import { projects, loadProjects } from '../lib/projects.svelte';
-  import { t, tn } from '../lib/i18n.svelte';
+  import { i18n, t, tn } from '../lib/i18n.svelte';
+  import { memoHitLabel } from '../lib/memos';
 
   let query = $state(router.route.query.q ?? '');
   // Project filter (`?project=<id>`): the search, and a question to the AI, stay in its meetings.
@@ -255,7 +256,7 @@
             <li>
               <a class="hit" href={href(hitPath(h))}>
                 <span class="kind" class:rep={h.kind !== 'segment'}>{h.kind === 'report' ? t('Compte rendu') : h.kind === 'note' || h.kind === 'memo' ? t('Note') : h.kind === 'extract' ? t('Extrait') : h.ts ? time(h.ts) : t('Transcription')}</span>
-                <span class="snip">{#if h.kind === 'memo'}<strong class="mtitle">{h.title || t('Sans titre')}</strong> {/if}{@html highlight(cleanSnippet(h.snippet, searched), searched)}</span>
+                <span class="snip">{#if h.kind === 'memo'}<strong class="mtitle">{memoHitLabel(h, i18n.lang)}</strong> {/if}{@html highlight(cleanSnippet(h.snippet, searched), searched)}</span>
               </a>
             </li>
           {/each}

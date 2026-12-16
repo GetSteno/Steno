@@ -1,5 +1,5 @@
 // Notes outside meetings (#1081): what the list shows for a note.
-import type { Memo } from './types';
+import type { Memo, SearchHit } from './types';
 
 /** First line of the body that holds text, trimmed; `''` when there is none. */
 export function memoFirstLine(m: Pick<Memo, 'body'>): string {
@@ -15,6 +15,15 @@ export function memoLabel(m: Pick<Memo, 'title' | 'body' | 'created_at'>, lang: 
   const d = new Date(m.created_at);
   if (!Number.isFinite(d.getTime())) return m.created_at;
   return new Intl.DateTimeFormat(lang === 'en' ? 'en-GB' : 'fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }).format(d);
+}
+
+/**
+ * What names a note found by the search, by the rule of [`memoLabel`] with what the hit carries:
+ * its title, else the first line of its excerpt (without the ellipsis the excerpt starts with),
+ * else its date (`started_at`: when the note was last changed).
+ */
+export function memoHitLabel(h: Pick<SearchHit, 'title' | 'snippet' | 'started_at'>, lang: string): string {
+  return memoLabel({ title: h.title ?? '', body: h.snippet.replace(/^\s*(…|\.\.\.)/, ''), created_at: h.started_at }, lang);
 }
 
 /** What the user types in a note: its title and its body. */
@@ -46,7 +55,9 @@ export type MemoAutosaveIo = {
  * user types, and a reload never reads the note in the middle of one of the editor's own writes.
  *
  * - A new note (`creates`) is created at the first character that is not white space; the text
- *   typed meanwhile is written once the core has answered.
+ *   typed meanwhile is written once the core has answered. After a failed creation, it is tried
+ *   again like any save, [`MEMO_SAVE_AFTER_MS`] after the last change: not at every key, each
+ *   failure being reported.
  * - The text is written [`MEMO_SAVE_AFTER_MS`] after the last change ([`typed`]), when a field is
  *   left and when the editor is ([`save`], [`leave`]); only the fields that changed are sent.
  * - A note is never written empty. One the user emptied is deleted when the editor is left.
@@ -63,6 +74,8 @@ export class MemoAutosave {
   private timer: ReturnType<typeof setTimeout> | undefined;
   private queue: Promise<unknown> = Promise.resolve();
   private creating = false;
+  /** The last creation failed: the next one waits for the usual delay after typing. */
+  private createFailed = false;
   /** The user changed the text in this editor (a note only looked at is never deleted). */
   private touched = false;
   /** Deleted, or left for good: nothing more is written. */
@@ -88,7 +101,7 @@ export class MemoAutosave {
     if (this.done) return;
     this.touched = true;
     clearTimeout(this.timer);
-    if (this.id === null && this.creates && !this.creating && !blankMemo(this.io.read())) {
+    if (this.id === null && this.creates && !this.creating && !this.createFailed && !blankMemo(this.io.read())) {
       void this.save();
       return;
     }
@@ -166,7 +179,14 @@ export class MemoAutosave {
     try {
       if (this.id === null) {
         if (!this.creates) return;
-        const m = await this.io.create(text);
+        let m: Memo;
+        try {
+          m = await this.io.create(text);
+        } catch (e) {
+          this.createFailed = true;
+          throw e;
+        }
+        this.createFailed = false;
         this.id = m.id;
         this.saved = text;
         this.io.stored(m, true);

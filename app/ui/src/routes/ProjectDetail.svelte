@@ -510,20 +510,22 @@
   async function remove(withMeetings: boolean) {
     if (!project) return;
     const n = pastCount + planned.length;
+    // Its notes outside meetings are never deleted with it: they lose their project.
+    const notesKept = memos.length ? ` ${tn(memos.length, 'Sa note reste dans Sténo, sans projet.', 'Ses {n} notes restent dans Sténo, sans projet.')}` : '';
     const ok = await confirmDialog(
       withMeetings
         ? {
             title: t('Supprimer le projet et ses réunions ?'),
-            message: tn(n, '« {name} » et sa réunion (transcription, compte rendu, notes) seront supprimés définitivement.', '« {name} » et ses {n} réunions (transcriptions, comptes rendus, notes) seront supprimés définitivement.', { name: project.name }),
+            message: tn(n, '« {name} » et sa réunion (transcription, compte rendu, notes de réunion) seront supprimés définitivement.', '« {name} » et ses {n} réunions (transcriptions, comptes rendus, notes de réunion) seront supprimés définitivement.', { name: project.name }) + notesKept,
             confirm: t('Tout supprimer'),
             danger: true,
             typeToConfirm: project.name,
           }
         : {
             title: t('Supprimer ce projet ?'),
-            message: n
+            message: (n
               ? tn(n, 'Sa réunion reste dans Sténo, sans projet. Le contexte et les documents du projet sont supprimés.', 'Ses {n} réunions restent dans Sténo, sans projet. Le contexte et les documents du projet sont supprimés.')
-              : t('Le contexte et les documents du projet sont supprimés.'),
+              : t('Le contexte et les documents du projet sont supprimés.')) + notesKept,
             confirm: t('Supprimer le projet'),
             danger: true,
           },

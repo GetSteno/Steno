@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
   listMemos: vi.fn(),
   getProject: vi.fn(),
   createMemo: vi.fn(),
+  confirm: vi.fn(),
   handlers: new Map<string, Set<(p: unknown) => void>>(),
 }));
 vi.mock('../api', () => ({
@@ -24,7 +25,7 @@ vi.mock('../api', () => ({
     {},
     {
       get: (_, k: string) =>
-        k in mocks && k !== 'handlers' ? mocks[k as 'search'] : async () => (k === 'getSettings' ? {} : k === 'projectBrief' || k === 'liveState' ? null : []),
+        k in mocks && k !== 'handlers' && k !== 'confirm' ? mocks[k as 'search'] : async () => (k === 'getSettings' ? {} : k === 'projectBrief' || k === 'liveState' ? null : []),
     },
   ),
   onEvent: (name: string, f: (p: unknown) => void) => {
@@ -34,6 +35,10 @@ vi.mock('../api', () => ({
     return () => set.delete(f);
   },
   onResync: () => () => {},
+}));
+vi.mock('../ui.svelte', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../ui.svelte')>()),
+  confirmDialog: mocks.confirm,
 }));
 
 let components: ReturnType<typeof mount>[] = [];
@@ -82,6 +87,56 @@ describe('Search page', () => {
     const titles = [...target.querySelectorAll('.gtitle')].map((e) => e.textContent ?? '');
     expect(titles.some((x) => x.includes('Notes'))).toBe(true);
     expect(target.querySelector('a[href="#/meetings/"]')).toBeNull();
+  });
+
+  it('names an untitled note hit as the Notes list does: first line of its excerpt, else its date', async () => {
+    const memoHit = (memo_id: number, snippet: string): SearchHit => ({
+      meeting_id: '', memo_id, kind: 'memo', title: null, snippet, started_at: '2026-12-10T11:20:00+01:00', ts: null, segment_id: null,
+    });
+    mocks.search.mockResolvedValue([
+      memoHit(5, 'Export du stock\nle reste'),
+      memoHit(6, '…du stock pour l’export'),
+      memoHit(7, ''),
+    ]);
+    router.route = { path: '/search', parts: ['search'], query: { q: 'export' } };
+    components.push(mount(Search, { target }));
+    await settle(50);
+    const labels = [...target.querySelectorAll('a.hit .mtitle')].map((e) => e.textContent);
+    expect(labels).toEqual(['Export du stock', 'du stock pour l’export', '10 décembre 2026']);
+    expect(target.textContent).not.toContain('Sans titre');
+  });
+});
+
+describe('Project deletion dialog', () => {
+  const project = { id: 7, name: 'Synthetic Nova', context: '', template: null, archived: false, created_at: '2026-11-01T09:00:00Z', updated_at: null, files: [], doc_chars: 0, doc_limit: 100_000, status: null, status_job: null, check_job: null } as unknown as ProjectDetail;
+  async function deleteFromMenu(item: string) {
+    router.route = { path: '/projects/7', parts: ['projects', '7'], query: {} };
+    components.push(mount(ProjectPage, { target, props: { id: 7 } }));
+    await settle();
+    target.querySelector<HTMLButtonElement>('button[title="Actions du projet"]')!.click();
+    await settle();
+    [...target.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent?.trim() === item)!.click();
+    await settle();
+  }
+  beforeEach(() => {
+    mocks.getProject.mockImplementation(async () => structuredClone(project));
+    mocks.confirm.mockReset();
+    mocks.confirm.mockResolvedValue(false);
+  });
+
+  it('says the project\'s notes stay, without a project, when it has some', async () => {
+    mocks.listMemos.mockResolvedValue([memo(1, 'Pistes export'), memo(2, 'Point individuel')]);
+    await deleteFromMenu('Supprimer le projet et ses réunions…');
+    const asked = mocks.confirm.mock.calls[0][0] as { message: string };
+    expect(asked.message).toContain('notes de réunion');
+    expect(asked.message).toContain('Ses 2 notes restent dans Sténo, sans projet.');
+  });
+
+  it('says nothing of notes when the project has none', async () => {
+    mocks.listMemos.mockResolvedValue([]);
+    await deleteFromMenu('Supprimer le projet');
+    const asked = mocks.confirm.mock.calls[0][0] as { message: string };
+    expect(asked.message).toBe('Le contexte et les documents du projet sont supprimés.');
   });
 });
 

@@ -594,8 +594,10 @@ const en: Record<string, string> = {
   'Lus par l’IA pour chaque compte rendu du projet.': 'Read by the AI for every summary of the project.',
   'Les documents dépassent ce que l’IA lit pour chaque compte rendu : les derniers seront laissés de côté. Retirez ceux qui ne servent plus.': 'The documents exceed what the AI reads for each summary: the last ones will be left out. Remove the ones you no longer need.',
   'Utilisé pour les réunions du projet qui n’ont pas de format choisi.': 'Used for the project’s meetings that have no format of their own.',
-  '« {name} » et sa réunion (transcription, compte rendu, notes) seront supprimés définitivement.': '“{name}” and its meeting (transcript, summary, notes) will be permanently deleted.',
-  '« {name} » et ses {n} réunions (transcriptions, comptes rendus, notes) seront supprimés définitivement.': '“{name}” and its {n} meetings (transcripts, summaries, notes) will be permanently deleted.',
+  '« {name} » et sa réunion (transcription, compte rendu, notes de réunion) seront supprimés définitivement.': '“{name}” and its meeting (transcript, summary, meeting notes) will be permanently deleted.',
+  '« {name} » et ses {n} réunions (transcriptions, comptes rendus, notes de réunion) seront supprimés définitivement.': '“{name}” and its {n} meetings (transcripts, summaries, meeting notes) will be permanently deleted.',
+  'Sa note reste dans Sténo, sans projet.': 'Its note stays in Sténo, without a project.',
+  'Ses {n} notes restent dans Sténo, sans projet.': 'Its {n} notes stay in Sténo, without a project.',
   'Sa réunion reste dans Sténo, sans projet. Le contexte et les documents du projet sont supprimés.': 'Its meeting stays in Sténo, without a project. The project’s context and documents are deleted.',
   'Ses {n} réunions restent dans Sténo, sans projet. Le contexte et les documents du projet sont supprimés.': 'Its {n} meetings stay in Sténo, without a project. The project’s context and documents are deleted.',
 

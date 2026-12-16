@@ -71,6 +71,40 @@ describe('MemoAutosave', () => {
     expect(io.update).toHaveBeenCalledWith(9, { body: 'ab' });
   });
 
+  it('after a failed creation, retries once per pause in typing, not at every key', async () => {
+    io.create.mockRejectedValue('Projet introuvable.');
+    const s = saver(null);
+    text = { title: '', body: 'a' };
+    s.typed();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(io.create).toHaveBeenCalledTimes(1);
+    expect(io.failed).toHaveBeenCalledTimes(1);
+    // Keys typed quickly: no new attempt, no new error, until the user pauses.
+    for (const body of ['ab', 'abc', 'abcd']) {
+      text = { title: '', body };
+      s.typed();
+      await vi.advanceTimersByTimeAsync(100);
+    }
+    expect(io.create).toHaveBeenCalledTimes(1);
+    expect(io.failed).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(300);
+    expect(io.create).toHaveBeenCalledTimes(2);
+    expect(io.create).toHaveBeenLastCalledWith({ title: '', body: 'abcd' });
+    expect(io.failed).toHaveBeenCalledTimes(2);
+    // Once it works, the note exists and the next keys update it.
+    io.create.mockImplementation(async (x: MemoText) => memo(x, 9));
+    text = { title: '', body: 'abcde' };
+    s.typed();
+    await vi.advanceTimersByTimeAsync(400);
+    expect(io.create).toHaveBeenCalledTimes(3);
+    expect(s.id).toBe(9);
+    text = { title: '', body: 'abcdef' };
+    s.typed();
+    await vi.advanceTimersByTimeAsync(400);
+    expect(io.update).toHaveBeenCalledWith(9, { body: 'abcdef' });
+    expect(io.failed).toHaveBeenCalledTimes(2);
+  });
+
   it('a reload changes only clean fields without focus, and a focused one when it is left', () => {
     const s = saver(memo({ title: 'Atelier', body: 'Texte' }));
     text = { title: 'Atelier', body: 'Texte modifié' };

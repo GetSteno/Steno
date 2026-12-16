@@ -296,14 +296,16 @@ const en: Record<string, string> = {
     'Its transcript, summary, requests and notes will be permanently deleted.',
   'Leurs transcriptions, comptes rendus, demandes et notes seront supprimés définitivement.':
     'Their transcripts, summaries, requests and notes will be permanently deleted.',
-  'Leur réunion (transcription, compte rendu, notes) sera supprimée définitivement.':
-    'Their meeting (transcript, summary, notes) will be permanently deleted.',
-  'Leurs {n} réunions (transcriptions, comptes rendus, notes) seront supprimées définitivement.':
-    'Their {n} meetings (transcripts, summaries, notes) will be permanently deleted.',
+  'Leur réunion (transcription, compte rendu, notes de réunion) sera supprimée définitivement.':
+    'Their meeting (transcript, summary, meeting notes) will be permanently deleted.',
+  'Leurs {n} réunions (transcriptions, comptes rendus, notes de réunion) seront supprimées définitivement.':
+    'Their {n} meetings (transcripts, summaries, meeting notes) will be permanently deleted.',
   'Leur réunion reste dans Sténo, sans projet.': 'Their meeting stays in Sténo, without a project.',
   'Leurs {n} réunions restent dans Sténo, sans projet.': 'Their {n} meetings stay in Sténo, without a project.',
   'Le contexte et les documents du projet sont supprimés.': 'The project’s context and documents are deleted.',
   'Le contexte et les documents des projets sont supprimés.': 'The projects’ context and documents are deleted.',
+  'Les notes rangées dans ce projet restent dans Sténo, sans projet.': 'The notes filed in this project stay in Sténo, without a project.',
+  'Les notes rangées dans ces projets restent dans Sténo, sans projet.': 'The notes filed in these projects stay in Sténo, without a project.',
   'Supprimer {n} réunion': 'Delete {n} meeting',
   'Supprimer {n} réunions': 'Delete {n} meetings',
   'Supprimer {n} projet et ses réunions': 'Delete {n} project and its meetings',

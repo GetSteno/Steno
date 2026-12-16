@@ -360,8 +360,11 @@ export function createMockBackend(): Backend {
       const gone = (m: { meeting: Meeting }) => out.deleted.includes(m.meeting.project_id ?? 0);
       if (deleteMeetings) meetings = meetings.filter((m) => !gone(m));
       else for (const m of meetings.filter(gone)) m.meeting.project_id = null;
+      // Their notes stay, without a project.
+      for (const m of memos) if (out.deleted.includes(m.project_id ?? 0)) m.project_id = null;
       projects = projects.filter((p) => !out.deleted.includes(p.id));
       emit('steno://meetings', null);
+      emit('steno://memos', null);
       emitLive();
     }
     return out;
@@ -1422,12 +1425,12 @@ export function createMockBackend(): Backend {
   const MEMO_MAX_BODY_BYTES = 1_048_576;
   const memoTitle = (v: unknown) => {
     const title = String(v ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim();
-    if ([...title].length > MEMO_MAX_TITLE) throw `Titre trop long (plus de ${MEMO_MAX_TITLE} caractères).`;
+    if ([...title].length > MEMO_MAX_TITLE) throw `Titre de la note trop long (plus de ${MEMO_MAX_TITLE} caractères).`;
     return title;
   };
   const memoBody = (v: unknown) => {
     const body = String(v ?? '').replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '');
-    if (new TextEncoder().encode(body).length > MEMO_MAX_BODY_BYTES) throw 'Note trop longue (plus de 1 Mo).';
+    if (new TextEncoder().encode(body).length > MEMO_MAX_BODY_BYTES) throw `Texte de la note trop long (plus de ${MEMO_MAX_BODY_BYTES} octets).`;
     return body;
   };
   const findMemo = (id: unknown) => {
@@ -1456,7 +1459,8 @@ export function createMockBackend(): Backend {
         .filter((m) => f.projectId === undefined || m.project_id === f.projectId)
         .filter((m) => !f.noProject || m.project_id === null)
         .filter((m) => !f.tag || m.tags.some((t) => tagKey(t) === tagKey(f.tag!)))
-        .filter((m) => !f.publicOnly || !m.confidential)
+        // As the core: neither a confidential note nor one filed in a confidential project.
+        .filter((m) => !f.publicOnly || (!m.confidential && !projects.find((p) => p.id === m.project_id)?.confidential))
         .sort((x, y) => y.updated_at.localeCompare(x.updated_at) || y.id - x.id);
       return clone(out.slice(f.offset ?? 0, f.limit === undefined ? undefined : (f.offset ?? 0) + f.limit));
     },
@@ -2493,9 +2497,11 @@ export function createMockBackend(): Backend {
       });
       if (p.confidential) {
         for (const m of meetings) if (m.meeting.project_id === p.id) m.meeting.confidential = true;
+        for (const m of memos) if (m.project_id === p.id) m.confidential = true;
         forgetStatus(p.id);
       }
       emit('steno://meetings', null);
+      emit('steno://memos', null);
       return clone(p);
     },
     export_project: (a) => {
@@ -2529,8 +2535,15 @@ export function createMockBackend(): Backend {
       dst.context = merged;
       forgetStatus(dst.id);
       dst.files.push(...src.files.map((f) => ({ ...f, project_id: dst.id })));
+      for (const m of memos) {
+        if (m.project_id === src.id) {
+          m.project_id = dst.id;
+          if (dst.confidential) m.confidential = true;
+        }
+      }
       projects = projects.filter((x) => x.id !== src.id);
       emit('steno://meetings', null);
+      emit('steno://memos', null);
       return clone(dst);
     },
     export_project_markdown: (a) => {
@@ -2657,8 +2670,11 @@ export function createMockBackend(): Backend {
       } else {
         for (const m of ms) m.meeting.project_id = null;
       }
+      // Its notes stay, without a project.
+      for (const m of memos) if (m.project_id === p.id) m.project_id = null;
       projects = projects.filter((x) => x.id !== p.id);
       emit('steno://meetings', null);
+      emit('steno://memos', null);
       emitLive();
       return null;
     },
