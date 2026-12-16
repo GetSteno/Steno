@@ -1,6 +1,6 @@
 ---
 name: steno
-description: Réunions transcrites par Sténo (comptes rendus, décisions, actions, transcriptions, projets) via le serveur MCP `steno`, en lecture seule. À utiliser pour « refais le compte rendu de la réunion d'hier au format client », « quelles actions m'ont été assignées cette semaine ? », « qu'a-t-on décidé sur X ? », « prépare-moi la réunion de demain à partir des précédentes », « retrouve ce que Marie a dit sur le budget », « où en est le projet Y ? », « reste sur le projet Y ». EN — "rewrite yesterday's meeting summary as an email", "what actions were assigned to me this week", "what did we decide about X", "prepare tomorrow's meeting from previous ones", "where does project Y stand?".
+description: Réunions transcrites par Sténo (comptes rendus, décisions, actions, transcriptions, projets) et notes de l'utilisateur hors réunion, via le serveur MCP `steno`, en lecture seule. À utiliser pour « refais le compte rendu de la réunion d'hier au format client », « quelles actions m'ont été assignées cette semaine ? », « qu'a-t-on décidé sur X ? », « prépare-moi la réunion de demain à partir des précédentes », « retrouve ce que Marie a dit sur le budget », « où en est le projet Y ? », « reste sur le projet Y », « retrouve ma note sur Z ». EN — "rewrite yesterday's meeting summary as an email", "what actions were assigned to me this week", "what did we decide about X", "prepare tomorrow's meeting from previous ones", "where does project Y stand?", "find my note about Z".
 ---
 
 # Sténo : les réunions de l'utilisateur

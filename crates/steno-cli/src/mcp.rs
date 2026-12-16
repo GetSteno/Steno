@@ -4,7 +4,7 @@
 
 use anyhow::Result;
 use serde_json::{Value, json};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, Write};
 use steno_core::db::{Db, ExtractFilter, has_search_terms};
 use steno_core::model::{ActionFilter, Decision, MeetingFilter, MemoFilter};
@@ -114,15 +114,21 @@ fn list_page<T: serde::Serialize>(list: Vec<T>, a: &Value, key: &str) -> Result<
     Ok(json!({key: page, "next_offset": next_offset}))
 }
 
-/// The page of `list` that `offset` and `limit` in `a` ask for, and the `next_offset` (none on
-/// the last page), with the rules of [`list_page`].
-fn cut_page<T>(list: Vec<T>, a: &Value) -> Result<(Vec<T>, Option<usize>)> {
+/// The `offset` and `limit` that `a` asks for, with the rules of [`list_page`].
+fn page_args(a: &Value) -> Result<(usize, usize)> {
     let offset = count_arg(a, "offset")?.unwrap_or(0);
     let limit = match count_arg(a, "limit")? {
         Some(0) => anyhow::bail!("limit : au moins 1"),
         Some(n) => n.min(MAX_LIST_PAGE),
         None => LIST_PAGE,
     };
+    Ok((offset, limit))
+}
+
+/// The page of `list` that `offset` and `limit` in `a` ask for, and the `next_offset` (none on
+/// the last page), with the rules of [`list_page`].
+fn cut_page<T>(list: Vec<T>, a: &Value) -> Result<(Vec<T>, Option<usize>)> {
+    let (offset, limit) = page_args(a)?;
     let total = list.len();
     let page: Vec<T> = list.into_iter().skip(offset).take(limit).collect();
     let end = offset.saturating_add(page.len());
@@ -163,26 +169,32 @@ fn project_arg(db: &Db, a: &Value) -> Result<Option<i64>> {
 /// Longest `first_line` of a `list_notes` item, in characters.
 const FIRST_LINE_CHARS: usize = 200;
 
-/// The note `id` names, if it exists and may be read: not confidential, and not filed in a
-/// confidential project (a note's flag already follows its project, this is a second lock). Same
-/// answer for an unknown id, a confidential note and one that is not a number, so the existence of a
-/// confidential note is never revealed.
+/// The note `id` names, if it exists and may be read: [`Db::public_memo`], the rule
+/// `list_notes` lists with (`MemoFilter::public_only`): not confidential, and not filed in a
+/// confidential project. Same answer for an unknown id, a confidential note and one that is not a
+/// number, so the existence of a confidential note is never revealed.
 fn public_note(db: &Db, a: &Value) -> Result<steno_core::model::Memo> {
     let v = a.get("id").filter(|v| !v.is_null()).ok_or_else(|| anyhow::anyhow!("id manquant"))?;
     let id = v.as_i64().or_else(|| v.as_str().and_then(|s| s.trim().parse().ok()));
     let memo = match id {
-        Some(id) => db.memo(id)?,
+        Some(id) => db.public_memo(id)?,
         None => None,
     };
-    match memo {
-        Some(m) if !m.confidential && m.project_id.map(|p| db.is_public_project(p)).transpose()?.unwrap_or(true) => Ok(m),
-        _ => anyhow::bail!("note introuvable"),
-    }
+    memo.ok_or_else(|| anyhow::anyhow!("note introuvable"))
 }
 
-/// The name of the project a note is filed in (a public one: see [`public_note`]).
-fn note_project(db: &Db, id: Option<i64>) -> Result<Option<String>> {
-    Ok(id.map(|p| db.get_project(p)).transpose()?.flatten().map(|p| p.name))
+/// The names of the projects the notes are filed in (public ones: see [`public_note`]), each
+/// project looked up once.
+fn note_projects(db: &Db, notes: &[steno_core::model::Memo]) -> Result<HashMap<i64, String>> {
+    let mut names = HashMap::new();
+    for p in notes.iter().filter_map(|m| m.project_id) {
+        if let std::collections::hash_map::Entry::Vacant(e) = names.entry(p)
+            && let Some(project) = db.get_project(p)?
+        {
+            e.insert(project.name);
+        }
+    }
+    Ok(names)
 }
 
 /// Decisions as if the `hidden` meetings did not exist: none of theirs, and one that a hidden
@@ -365,20 +377,25 @@ pub(crate) fn call_tool(db: &Db, name: &str, a: &Value) -> Result<Value> {
             list_page(v, a, "actions")?
         }
         "list_notes" => {
+            let (offset, limit) = page_args(a)?;
             let filter = MemoFilter {
                 query: arg(a, "query").map(String::from),
                 project_id: project,
                 tag: arg(a, "tag").map(String::from),
-                // Confidential notes are left out before the page is cut: they never take a place in it.
+                // Confidential notes and those of a confidential project are left out by the query,
+                // before the page is cut: they never take a place in it.
                 public_only: true,
+                // One more than the page: whether a next page exists.
+                limit: Some(i64::try_from(limit.saturating_add(1))?),
+                offset: Some(i64::try_from(offset)?),
                 ..Default::default()
             };
-            let mut notes = Vec::new();
-            for m in db.list_memos(&filter)? {
-                // Second lock: a note filed in a confidential project is never listed.
-                if m.project_id.map(|p| db.is_public_project(p)).transpose()?.is_some_and(|public| !public) {
-                    continue;
-                }
+            let mut page = db.list_memos(&filter)?;
+            let next_offset = (page.len() > limit).then(|| offset.saturating_add(limit));
+            page.truncate(limit);
+            let projects = note_projects(db, &page)?;
+            let mut notes = Vec::with_capacity(page.len());
+            for m in page {
                 let first_line = m
                     .body
                     .lines()
@@ -388,17 +405,19 @@ pub(crate) fn call_tool(db: &Db, name: &str, a: &Value) -> Result<Value> {
                     .chars()
                     .take(FIRST_LINE_CHARS)
                     .collect::<String>();
+                let project = m.project_id.and_then(|p| projects.get(&p));
                 notes.push(json!({
-                    "id": m.id, "title": m.title, "first_line": first_line, "tags": m.tags, "project": note_project(db, m.project_id)?,
+                    "id": m.id, "title": m.title, "first_line": first_line, "tags": m.tags, "project": project,
                     "created_at": m.created_at, "updated_at": m.updated_at
                 }));
             }
-            list_page(notes, a, "notes")?
+            json!({"notes": notes, "next_offset": next_offset})
         }
         "get_note" => {
             let m = public_note(db, a)?;
+            let project = m.project_id.map(|p| db.get_project(p)).transpose()?.flatten().map(|p| p.name);
             json!({
-                "id": m.id, "title": m.title, "body": m.body, "tags": m.tags, "project": note_project(db, m.project_id)?,
+                "id": m.id, "title": m.title, "body": m.body, "tags": m.tags, "project": project,
                 "source": m.source, "created_at": m.created_at, "updated_at": m.updated_at
             })
         }
@@ -456,7 +475,7 @@ pub(crate) fn handle(db: &Db, msg: &Value) -> Option<Value> {
                 "protocolVersion": pv,
                 "capabilities": {"tools": {"listChanged": false}},
                 "serverInfo": {"name": "steno", "title": "Sténo — réunions", "version": env!("CARGO_PKG_VERSION")},
-                "instructions": "Accès en lecture seule aux réunions transcrites par Sténo (comptes rendus, décisions, actions, transcriptions sans apartés)."
+                "instructions": "Accès en lecture seule aux réunions transcrites par Sténo (comptes rendus, décisions, actions, transcriptions sans apartés) et aux notes de l'utilisateur hors réunion (sans les notes confidentielles)."
             }))
         }
         "ping" => Ok(json!({})),
@@ -792,6 +811,52 @@ mod tests {
             .collect();
         assert_eq!(ids.len(), 5, "pages never overlap");
         assert!(call_tool(&db, "list_notes", &json!({"limit": 0})).is_err());
+        // Confidential notes take no place in a page: still two pages of two, then one.
+        for n in 0..3 {
+            core.create_memo(steno_core::core::MemoInput {
+                title: Some(format!("Secret {n}")),
+                confidential: Some(true),
+                ..Default::default()
+            })
+            .unwrap();
+        }
+        let first = call_tool(&db, "list_notes", &json!({"limit": 2})).unwrap();
+        assert_eq!((first["notes"].as_array().unwrap().len(), &first["next_offset"]), (2, &json!(2)));
+        let last = call_tool(&db, "list_notes", &json!({"limit": 2, "offset": 4})).unwrap();
+        assert_eq!((last["notes"].as_array().unwrap().len(), &last["next_offset"]), (1, &Value::Null));
+        // Exactly a full last page: no next page.
+        let exact = call_tool(&db, "list_notes", &json!({"limit": 5})).unwrap();
+        assert_eq!((exact["notes"].as_array().unwrap().len(), &exact["next_offset"]), (5, &Value::Null));
+    }
+
+    /// A note still flagged public in a project made confidential behind the core's back (an
+    /// older version, a hand edit) is neither read nor listed: `list_notes` and `get_note` share
+    /// one rule.
+    #[test]
+    fn a_note_of_a_confidential_project_is_hidden_even_if_not_flagged() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("steno.db");
+        let db = Db::open(&path).unwrap();
+        let core = steno_core::core::Core::new(db.clone(), Default::default()).unwrap();
+        let hublot = core.create_project("Hublot").unwrap().project.id;
+        let filed = core
+            .create_memo(steno_core::core::MemoInput {
+                title: Some("Budget Hublot".into()),
+                project_id: Some(Some(hublot)),
+                ..Default::default()
+            })
+            .unwrap();
+        let open = memo(&core, "Idée ouverte", "x");
+        assert_eq!(call_tool(&db, "get_note", &json!({"id": filed.id})).unwrap()["project"], "Hublot");
+        let raw = rusqlite::Connection::open(&path).unwrap();
+        raw.execute("UPDATE projects SET confidential=1 WHERE id=?1", [hublot]).unwrap();
+        assert!(!db.memo(filed.id).unwrap().unwrap().confidential, "the note's own flag was left as it was");
+        assert_eq!(call_tool(&db, "get_note", &json!({"id": filed.id})).unwrap_err().to_string(), "note introuvable");
+        let list = call_tool(&db, "list_notes", &json!({"limit": 1})).unwrap();
+        assert_eq!(list["notes"].as_array().unwrap().len(), 1);
+        assert_eq!(list["notes"][0]["id"], open.id);
+        assert_eq!(list["next_offset"], Value::Null);
+        assert!(!list.to_string().contains("Budget Hublot"));
     }
 
     /// MCP 2025-06-18: a tool result's `structuredContent` is an object, never an array, whatever
