@@ -650,6 +650,43 @@ test.describe('réglages', () => {
     await expect(page.getByText('L’écoute ne démarre jamais seule ; une fois lancée, le son capté est celui de l’app de l’appel en cours.')).toBeVisible();
   });
 
+  test('raccourcis globaux : enregistreur de touches (#1082)', async ({ page }) => {
+    await open(page, '/settings?section=audio');
+    const aside = page.getByRole('button', { name: 'Modifier : Aparté (maintenir)', exact: true });
+    // Two modifiers and a key.
+    await aside.click();
+    await expect(page.getByText('Appuyez sur les touches…', { exact: true })).toBeVisible();
+    await page.keyboard.down('Control');
+    await page.keyboard.down('Alt');
+    await page.keyboard.press('KeyD');
+    await page.keyboard.up('Alt');
+    await page.keyboard.up('Control');
+    await expect(page.getByText('Ctrl+Alt+D', { exact: true })).toBeVisible();
+    // A key alone is refused and recording goes on; Escape cancels.
+    await aside.click();
+    await page.keyboard.press('KeyS');
+    await expect(page.getByRole('alert').getByText(/Un raccourci doit combiner/)).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByText('Ctrl+Alt+D', { exact: true })).toBeVisible();
+    // A value another shortcut holds is refused.
+    await aside.click();
+    await page.keyboard.down('Control');
+    await page.keyboard.down('Alt');
+    await page.keyboard.press('KeyS');
+    await page.keyboard.up('Alt');
+    await page.keyboard.up('Control');
+    await expect(page.getByRole('alert').getByText('Ce raccourci est déjà utilisé par « Démarrer / arrêter l’écoute »')).toBeVisible();
+    await page.keyboard.press('Escape');
+    // The same modifier twice.
+    await aside.click();
+    await page.keyboard.press('Alt');
+    await page.keyboard.press('Alt');
+    await expect(page.getByText('Alt+Alt', { exact: true })).toBeVisible();
+    // Clear turns the shortcut off.
+    await page.getByRole('button', { name: 'Effacer : Aparté (maintenir)', exact: true }).click();
+    await expect(page.getByText('Désactivé', { exact: true })).toBeVisible();
+  });
+
   test('apps de visio : désactiver, ajouter, supprimer, avertissement navigateur', async ({ page }) => {
     await open(page, '/settings?section=audio');
     await expect(page.getByRole('heading', { name: 'Apps de visio' })).toBeVisible();

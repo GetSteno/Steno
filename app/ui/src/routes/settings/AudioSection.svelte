@@ -7,15 +7,18 @@
   import InputDevice from './InputDevice.svelte';
   import { t, tk } from '../../lib/i18n.svelte';
   import { isLinux, isMac, isWindows } from '../../lib/platform';
+  import ShortcutRecorder from '../../lib/components/ShortcutRecorder.svelte';
+  import { SHORTCUT_IDS, shortcutTakenBy, type ShortcutId } from '../../lib/shortcuts';
   import DesktopShortcuts from '../../lib/components/DesktopShortcuts.svelte';
 
   let { settings = $bindable() }: { settings: Settings } = $props();
-  const SHORTCUTS = [
-    { id: 'toggle', label: tk('Démarrer / arrêter l’écoute') },
-    { id: 'aside', label: tk('Aparté (maintenir)') },
-    { id: 'quick_note', label: tk('Note rapide') },
-    { id: 'mark', label: tk('Marquer ce moment') },
-  ] as const;
+  const SHORTCUTS = SHORTCUT_IDS;
+  /** Refuses a recorded value that another shortcut already holds (the core checks it again on saving). */
+  function taken(id: ShortcutId, text: string): string | null {
+    const other = shortcutTakenBy(text, id, settings.audio.shortcuts);
+    const label = SHORTCUTS.find((s) => s.id === other)?.label;
+    return label ? t('Ce raccourci est déjà utilisé par « {label} »', { label: t(label) }) : null;
+  }
   const FINAL_LANGUAGES = [['auto', tk('Automatique (langue de l’interface)')], ['off', tk('Désactivée (garder le direct)')], ...transcriptionLanguages(isLinux || isWindows)] as const;
 </script>
 
@@ -45,9 +48,9 @@
       <label class="check toggle"><span>{t('Afficher l’île')}</span><input class="switch" type="checkbox" role="switch" bind:checked={settings.audio.island} /></label>
   </SettingsRow>
 {/if}
-<SettingsRow label={t('Raccourcis globaux')} hint={isLinux ? t('Ex. Ctrl+Alt+S, Super+Shift+Space. La fin d’un appel n’arrête pas l’écoute : bouton, raccourci, icône de la barre d’état ou voix.') : isWindows ? t('Ex. Ctrl+Alt+S, Ctrl+Shift+Space. La fin d’un appel n’arrête pas l’écoute : bouton, raccourci, icône de la zone de notification ou voix.') : t('Ex. Ctrl+Alt+S, Cmd+Shift+Space. La fin d’un appel n’arrête pas l’écoute : bouton, raccourci, barre d’état ou voix.')}>
+<SettingsRow label={t('Raccourcis globaux')} hint={isLinux ? t('Cliquez sur Modifier, puis appuyez sur un ou deux modificateurs et une touche (Ctrl+Alt+S), ou deux fois sur le même modificateur (Alt Alt). La fin d’un appel n’arrête pas l’écoute : bouton, raccourci, icône de la barre d’état ou voix.') : isWindows ? t('Cliquez sur Modifier, puis appuyez sur un ou deux modificateurs et une touche (Ctrl+Alt+S), ou deux fois sur le même modificateur (Alt Alt). La fin d’un appel n’arrête pas l’écoute : bouton, raccourci, icône de la zone de notification ou voix.') : t('Cliquez sur Modifier, puis appuyez sur un ou deux modificateurs et une touche (Ctrl+Alt+S), ou deux fois sur le même modificateur (Alt Alt). La fin d’un appel n’arrête pas l’écoute : bouton, raccourci, barre d’état ou voix.')}>
     {#each SHORTCUTS as sc (sc.id)}
-      <label class="sc"><span>{t(sc.label)}</span><input class="input mono" bind:value={settings.audio.shortcuts[sc.id]} /></label>
+      <div class="sc"><span>{t(sc.label)}</span><ShortcutRecorder label={t(sc.label)} value={settings.audio.shortcuts[sc.id]} validate={(text) => taken(sc.id, text)} onchange={(text) => (settings.audio.shortcuts[sc.id] = text)} /></div>
     {/each}
     <DesktopShortcuts shortcuts={settings.audio.shortcuts} />
 </SettingsRow>
@@ -56,5 +59,5 @@
   .group-title { margin: 28px 0 -12px 4px; font-size: var(--fs-meta); font-weight: 600; color: var(--text-2); letter-spacing: 0.01em; }
   input[type='range'] { width: 280px; accent-color: var(--accent); }
   .val { min-width: 64px; height: 24px; display: inline-grid; place-items: center; padding: 0 8px; border-radius: var(--r-pill); background: var(--surface-2); color: var(--text-2); font-weight: 500; }
-  .sc { display: grid; grid-template-columns: 1fr 220px; align-items: center; gap: 12px; color: var(--text-2); }
+  .sc { display: grid; grid-template-columns: 1fr auto; align-items: start; gap: 12px; color: var(--text-2); }
 </style>
