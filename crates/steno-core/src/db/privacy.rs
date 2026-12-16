@@ -290,6 +290,31 @@ fn attach(t: &Transaction<'_>, meeting_id: &str, project_id: Option<i64>, w: &mu
     Ok(current != project_id)
 }
 
+/// Project of a memo and whether the memo is confidential; `None` when it does not exist.
+fn memo_membership(t: &Connection, memo_id: i64) -> rusqlite::Result<Option<(Option<i64>, bool)>> {
+    t.query_row("SELECT project_id, confidential <> 0 FROM memos WHERE id=?1", [memo_id], |r| Ok((r.get(0)?, r.get(1)?))).optional()
+}
+
+/// Moves a memo to a project (`None`: out of any). A confidential project makes it confidential;
+/// leaving a project never makes it public again.
+fn attach_memo(t: &Transaction<'_>, memo_id: i64, project_id: Option<i64>) -> Result<bool> {
+    let (current, _) = memo_membership(t, memo_id)?.context("note introuvable")?;
+    let target = match project_id {
+        Some(p) => Some(project_flags(t, p)?.context("projet introuvable")?),
+        None => None,
+    };
+    if current != project_id {
+        if target.is_some_and(|(_, archived)| archived) {
+            bail!("ce projet est archivé");
+        }
+        t.execute("UPDATE memos SET project_id=?2 WHERE id=?1", params![memo_id, project_id])?;
+    }
+    if target.is_some_and(|(secret, _)| secret) {
+        t.execute("UPDATE memos SET confidential=1 WHERE id=?1", [memo_id])?;
+    }
+    Ok(current != project_id)
+}
+
 fn delete_meeting(t: &Transaction<'_>, meeting_id: &str, w: &mut Withdrawn) -> rusqlite::Result<()> {
     leave_project(t, meeting_id, w)?;
     w.requests.extend(active_requests(t, "meeting_id=?1", &meeting_id)?);
@@ -366,6 +391,30 @@ impl Db {
     pub(crate) fn attach_meeting(&self, meeting_id: &str, project_id: Option<i64>) -> Result<Attached> {
         let (changed, withdrawn) = self.withdraw(|t, w| attach(t, meeting_id, project_id, w))?;
         Ok(Attached { changed, withdrawn })
+    }
+
+    /// Files a memo in a project, or out of any (`None`). Refused towards an unknown or archived
+    /// project; joining a confidential one makes the memo confidential. Returns whether it moved.
+    #[cfg_attr(not(test), expect(dead_code, reason = "used by the core's memo methods, added after the storage"))]
+    pub(crate) fn attach_memo(&self, memo_id: i64, project_id: Option<i64>) -> Result<bool> {
+        self.try_tx(|t| attach_memo(t, memo_id, project_id))
+    }
+
+    /// Makes a memo confidential, or not. A memo of a confidential project stays so. A memo has no
+    /// AI run, queued job or derived data to withdraw: only the flag changes.
+    #[cfg_attr(not(test), expect(dead_code, reason = "used by the core's memo methods, added after the storage"))]
+    pub(crate) fn set_memo_confidential(&self, memo_id: i64, on: bool) -> Result<()> {
+        self.try_tx(|t| {
+            let (project, _) = memo_membership(t, memo_id)?.context("note introuvable")?;
+            if !on
+                && let Some(p) = project
+                && project_flags(t, p)?.is_none_or(|(secret, _)| secret)
+            {
+                bail!("le projet de cette note est confidentiel");
+            }
+            t.execute("UPDATE memos SET confidential=?2 WHERE id=?1", params![memo_id, on])?;
+            Ok(())
+        })
     }
 
     /// Attaches a meeting without a project to the project its calendar series is linked to, if
@@ -448,6 +497,7 @@ impl Db {
                         make_confidential(t, &m, w)?;
                     }
                 }
+                t.execute("UPDATE memos SET confidential=1 WHERE project_id=?1", [id])?;
                 cancel_project_work(t, id, w)?;
                 w.member_lost(id);
                 w.projects.push(id);
@@ -523,6 +573,11 @@ impl Db {
             }
             for m in &ids {
                 attach(t, m, Some(into), w)?;
+            }
+            let memos: Vec<i64> =
+                t.prepare("SELECT id FROM memos WHERE project_id=?1")?.query_map([from], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+            for m in memos {
+                attach_memo(t, m, Some(into))?;
             }
             t.execute("UPDATE projects SET context=COALESCE(?2, context), updated_at=?3 WHERE id=?1", params![into, merged, now_iso()])?;
             for table in ["project_files", "requests", "project_series"] {

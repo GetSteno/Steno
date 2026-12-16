@@ -41,9 +41,18 @@ impl Db {
     pub(crate) fn insert_memo(&self, m: &NewMemo<'_>) -> Result<Memo> {
         let now = now_iso();
         let id = self.try_tx(|t| {
+            // A memo filed in a confidential project is confidential from the start.
+            let in_secret_project = match m.project_id {
+                Some(p) => t
+                    .query_row("SELECT confidential <> 0 FROM projects WHERE id=?1", [p], |r| r.get::<_, bool>(0))
+                    .optional()?
+                    .unwrap_or(false),
+                None => false,
+            };
+            let confidential = m.confidential || in_secret_project;
             t.execute(
                 "INSERT INTO memos (title, body, project_id, confidential, source, created_at, updated_at) VALUES (?1,?2,?3,?4,?5,?6,?6)",
-                rusqlite::params![m.title, m.body, m.project_id, m.confidential, m.source, now],
+                rusqlite::params![m.title, m.body, m.project_id, confidential, m.source, now],
             )?;
             Ok(t.last_insert_rowid())
         })?;
