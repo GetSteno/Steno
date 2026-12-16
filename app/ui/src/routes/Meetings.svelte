@@ -24,6 +24,7 @@
   import BulkDeleteDialog, { type BulkDeleteRequest } from '../lib/components/BulkDeleteDialog.svelte';
   import BulkTagDialog, { type BulkTagRequest } from '../lib/components/BulkTagDialog.svelte';
   import { meetingTags, tagKey } from '../lib/tags';
+  import { readCollapsed, writeCollapsed } from '../lib/sidebar';
 
   let query = $state('');
   let period = $state<'all' | '7' | '30' | 'custom'>('all');
@@ -169,6 +170,41 @@
   });
   const showUpcoming = $derived(!query.trim() && activeFilters === 0);
   const freeEvents = $derived((upcoming?.events ?? []).filter((e) => !e.meeting_id).slice(0, 8));
+  // Planned meetings and calendar events in one list by start time; only the first few are shown
+  // until « Voir les autres », so the past meetings stay in sight.
+  type UpcomingItem = { key: string; at: string; title: string } & (
+    | { kind: 'planned'; id: string }
+    | { kind: 'event'; event: (typeof freeEvents)[number] }
+  );
+  const upcomingItems = $derived.by((): UpcomingItem[] => {
+    const planned: UpcomingItem[] = (upcoming?.planned ?? []).map((p) => ({ key: `m:${p.id}`, at: p.started_at, title: p.title ?? t('Réunion sans titre'), kind: 'planned', id: p.id }));
+    const events: UpcomingItem[] = freeEvents.map((e) => ({ key: `e:${e.id}`, at: e.start, title: e.title || t('Sans titre'), kind: 'event', event: e }));
+    return [...planned, ...events].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+  });
+  const UPCOMING_SHOWN = 3;
+  let upcomingAll = $state(false);
+  const upcomingRows = $derived(upcomingAll ? upcomingItems : upcomingItems.slice(0, UPCOMING_SHOWN));
+  const upcomingHidden = $derived(upcomingItems.length - UPCOMING_SHOWN);
+  // Folded to its header: remembered in this browser, like the sidebar.
+  const UPCOMING_KEY = 'steno.meetings.upcoming.collapsed';
+  const storage = (() => {
+    try {
+      return window.localStorage;
+    } catch {
+      return null;
+    }
+  })();
+  let upcomingFolded = $state(readCollapsed(storage, UPCOMING_KEY));
+  function toggleUpcoming() {
+    upcomingFolded = !upcomingFolded;
+    writeCollapsed(storage, upcomingFolded, UPCOMING_KEY);
+  }
+  /** Calendar and invitees of an event, no longer shown in its one-line row. */
+  function eventDetails(e: (typeof freeEvents)[number]): string {
+    const guests = e.attendees.filter((x) => !x.me).length;
+    const cal = e.calendar ?? t('Calendrier');
+    return guests ? `${cal} · ${tn(guests, '{n} invité', '{n} invités')}` : cal;
+  }
   async function prepareEvent(e: { id: string; title: string; start: string }) {
     try {
       const m = await api.planMeeting(e.title, e.start, e.id);
@@ -377,38 +413,44 @@
       {#if showUpcoming}
         <div class="upcoming" aria-label={t('À venir')}>
           <div class="row uphead">
-            <h2 class="label day grow">{t('À venir')}</h2>
+            <h2 class="label day grow">
+              <button class="uptoggle" onclick={toggleUpcoming} aria-expanded={!upcomingFolded} aria-controls="upcoming-list">
+                {t('À venir')}{#if upcomingItems.length}{' · '}{upcomingItems.length}{/if}
+                <span class="chev" class:open={!upcomingFolded}><Icon name="chevron" size={13} stroke={2} /></span>
+              </button>
+            </h2>
             <button class="btn ghost sm" onclick={() => (planOpen = true)}><Icon name="plus" size={13} />{t('Prévoir')}</button>
           </div>
-          {#each upcoming?.planned ?? [] as p (p.id)}
-            <a class="mitem planned" class:sel={selected === p.id} href={href(`/meetings/${p.id}`)}>
-              <div class="row top">
-                <span class="title grow ellipsis">{p.title ?? t('Réunion sans titre')}</span>
-                <span class="when">{upcomingDay(p.started_at)} · {time(p.started_at)}</span>
-              </div>
-              <div class="row meta"><span class="pill acc"><Icon name="calendar" size={11} /> {t('Prévue')}</span></div>
-            </a>
-          {/each}
-          {#each freeEvents as e (e.id)}
-            <div class="mitem event">
-              <div class="row top">
-                <span class="title grow ellipsis">{e.title || t('Sans titre')}</span>
-                <span class="when">{upcomingDay(e.start)} · {time(e.start)}</span>
-              </div>
-              <div class="row meta">
-                <span class="pill"><Icon name="calendar" size={11} /> {e.calendar ?? t('Calendrier')}</span>
-                {#if e.attendees.some((x) => !x.me)}<span class="pill"><Icon name="users" size={11} /> {tn(e.attendees.filter((x) => !x.me).length, '{n} invité', '{n} invités')}</span>{/if}
-                <span class="grow"></span>
-                <button class="btn sm" onclick={() => prepareEvent(e)}>{t('Préparer')}</button>
-              </div>
+          {#if !upcomingFolded}
+            <div class="uplist" id="upcoming-list">
+              {#each upcomingRows as u (u.key)}
+                {#if u.kind === 'planned'}
+                  <a class="mitem up planned" class:sel={selected === u.id} href={href(`/meetings/${u.id}`)}>
+                    <span class="title grow ellipsis">{u.title}</span>
+                    <span class="when">{upcomingDay(u.at)} {time(u.at)}</span>
+                    <span class="pill acc"><Icon name="calendar" size={11} /> {t('Prévue')}</span>
+                  </a>
+                {:else}
+                  <div class="mitem up event" title={eventDetails(u.event)}>
+                    <span class="title grow ellipsis">{u.title}</span>
+                    <span class="when">{upcomingDay(u.at)} {time(u.at)}</span>
+                    <button class="btn sm" onclick={() => prepareEvent(u.event)}>{t('Préparer')}</button>
+                  </div>
+                {/if}
+              {/each}
+              {#if upcomingHidden > 0}
+                <button class="btn ghost sm upmore" onclick={() => (upcomingAll = !upcomingAll)}>
+                  {upcomingAll ? t('Afficher moins') : tn(upcomingHidden, 'Voir l’autre', 'Voir les {n} autres')}
+                </button>
+              {/if}
+              {#if upcoming && !upcomingItems.length}
+                <p class="faint small upempty">{t('Aucune réunion à venir.')}</p>
+              {/if}
+              <!-- Windows has no calendar source yet: nothing to connect. -->
+              {#if upcoming && !isWindows && upcoming.calendar !== 'granted' && !(isLinux && upcoming.calendar === 'unavailable')}
+                <button class="btn ghost sm cal" onclick={connectCalendar}><Icon name="calendar" size={13} />{calendarDenied ? t('Autoriser l’accès au calendrier dans les Réglages Système') : t('Afficher les réunions de mon calendrier')}</button>
+              {/if}
             </div>
-          {/each}
-          {#if upcoming && !upcoming.planned.length && !freeEvents.length}
-            <p class="faint small upempty">{t('Aucune réunion à venir.')}</p>
-          {/if}
-          <!-- Windows has no calendar source yet: nothing to connect. -->
-          {#if upcoming && !isWindows && upcoming.calendar !== 'granted' && !(isLinux && upcoming.calendar === 'unavailable')}
-            <button class="btn ghost sm cal" onclick={connectCalendar}><Icon name="calendar" size={13} />{calendarDenied ? t('Autoriser l’accès au calendrier dans les Réglages Système') : t('Afficher les réunions de mon calendrier')}</button>
           {/if}
         </div>
       {/if}
@@ -480,10 +522,22 @@
 </div>
 
 <style>
-  .upcoming { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
-  .uphead { align-items: center; }
+  .upcoming { margin-bottom: 10px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+  .uphead { position: relative; align-items: center; padding-right: 26px; }
+  .uptoggle { display: inline-flex; align-items: center; padding: 2px 4px; margin: -2px -4px; border: 0; border-radius: 6px; background: none; color: inherit; font: inherit; letter-spacing: inherit; text-transform: inherit; cursor: pointer; }
+  .uptoggle:hover { color: var(--text); }
+  /* The chevron sits at the end of the header, after « Prévoir », but belongs to the toggle. */
+  .chev { position: absolute; right: 6px; top: 50%; display: inline-flex; color: var(--text-3); transform: translateY(-50%); transition: transform var(--t-fast) var(--ease); }
+  .chev.open { transform: translateY(-50%) rotate(90deg); }
+  .uplist { display: flex; flex-direction: column; gap: 1px; }
+  /* One line per upcoming meeting: title, day and time, then its pill or « Préparer ». */
+  .mitem.up { display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 5px 12px; margin-bottom: 0; }
+  .mitem.up .title { min-width: 0; }
+  .mitem.up.sel::before { top: 8px; bottom: 8px; }
+  .mitem.up .when { flex: none; }
+  .mitem.up .pill, .mitem.up .btn { flex: none; }
   .mitem.event { cursor: default; }
-  .mitem.event .meta { align-items: center; }
+  .upmore { align-self: flex-start; margin: 2px 6px 2px; }
   .upempty { padding: 4px 12px 6px; }
   .cal { align-self: flex-start; margin: 2px 6px 4px; }
   .split { display: grid; grid-template-columns: minmax(290px, 340px) 1fr; height: 100%; }
