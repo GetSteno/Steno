@@ -86,8 +86,9 @@ impl Db {
         self.with(|c| c.query_row(&format!("SELECT {} FROM memos m WHERE m.id=?1", memo_cols()), [id], memo_row).optional())
     }
 
-    /// The memo, if a third-party tool may read it ([`PUBLIC_MEMO`]); `None` for an unknown id as
-    /// for a confidential memo, so that its existence is never revealed.
+    /// The memo, if a third-party tool may read it: not confidential, and filed in no project or in
+    /// one that is not confidential (the rule of [`MemoFilter::public_only`]). `None` for an
+    /// unknown id as for a confidential memo, so that its existence is never revealed.
     pub fn public_memo(&self, id: i64) -> Result<Option<Memo>> {
         self.with(|c| {
             c.query_row(&format!("SELECT {} FROM memos m WHERE m.id=?1 AND {PUBLIC_MEMO}", memo_cols()), [id], memo_row).optional()
