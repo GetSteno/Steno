@@ -1754,6 +1754,7 @@ async fn hotkey_lines(dir: &std::path::Path, count: usize) -> Vec<String> {
     read()
 }
 
+#[cfg(unix)]
 fn hotkeys_emitted(events: &mut tokio::sync::broadcast::Receiver<CoreEvent>) -> Vec<(String, bool)> {
     std::iter::from_fn(|| events.try_recv().ok())
         .filter_map(|e| if let CoreEvent::Hotkey { id, pressed } = e { Some((id, pressed)) } else { None })
