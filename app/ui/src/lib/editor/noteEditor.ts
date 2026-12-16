@@ -4,7 +4,8 @@
 import { EditorState, Transaction, type Extension } from '@codemirror/state';
 import { EditorView, keymap, placeholder } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap, indentLess, indentMore } from '@codemirror/commands';
-import { markdown, markdownKeymap, markdownLanguage } from '@codemirror/lang-markdown';
+import { LanguageSupport } from '@codemirror/language';
+import { markdownKeymap, markdownLanguage, pasteURLAsLink } from '@codemirror/lang-markdown';
 import { livePreview } from './livePreview';
 
 export type NoteEditorOptions = {
@@ -40,7 +41,8 @@ export function createNoteEditor(parent: HTMLElement, o: NoteEditorOptions): Edi
     state: EditorState.create({
       doc: o.doc,
       extensions: [
-        markdown({ base: markdownLanguage }),
+        // Not `markdown()`: it pulls the HTML, CSS and JavaScript grammars into the bundle.
+        new LanguageSupport(markdownLanguage, [pasteURLAsLink]),
         history(),
         keymap.of([
           ...markdownKeymap,
