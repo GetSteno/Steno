@@ -47,7 +47,7 @@ test.describe('navigation', () => {
   test('a change of screen titles the window and focuses the new heading', async ({ page }) => {
     await open(page);
     await expect(page).toHaveTitle('Réunions — Sténo');
-    await page.locator('body').press('ControlOrMeta+2');
+    await page.locator('body').press('ControlOrMeta+3');
     await expect(page).toHaveTitle('Projets — Sténo');
     await expect(main(page).getByRole('heading', { level: 1, name: 'Projets', exact: true })).toBeFocused();
 
@@ -57,7 +57,7 @@ test.describe('navigation', () => {
     await expect(main(page).getByRole('heading', { level: 1, name: 'Agent IA', exact: true })).toBeFocused();
 
     // Search keeps the focus in its field.
-    await page.locator('body').press('ControlOrMeta+4');
+    await page.locator('body').press('ControlOrMeta+5');
     await expect(page).toHaveTitle('Recherche — Sténo');
     await expect(main(page).locator('[data-search]')).toBeFocused();
   });

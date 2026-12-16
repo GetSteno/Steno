@@ -22,6 +22,7 @@ export type SettingsSection = (typeof SETTINGS_SECTIONS)[number]['id'];
 
 export const MAIN_SECTIONS = [
   { id: 'meetings', label: tk('Réunions'), icon: 'meetings', path: '/meetings' },
+  { id: 'notes', label: tk('Notes'), icon: 'notes', path: '/notes' },
   { id: 'projects', label: tk('Projets'), icon: 'project', path: '/projects' },
   { id: 'live', label: tk('En direct'), icon: 'live', path: '/live' },
   { id: 'search', label: tk('Recherche'), icon: 'search', path: '/search' },

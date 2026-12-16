@@ -1,0 +1,268 @@
+<script lang="ts">
+  import { onMount, untrack } from 'svelte';
+  import { api, onEvent } from '../lib/api';
+  import { router, href } from '../lib/router.svelte';
+  import type { Memo, MemoFilter, TagCount } from '../lib/types';
+  import { debounce, isoDate, shortDate, time } from '../lib/format';
+  import { memoFirstLine, memoLabel } from '../lib/memos';
+  import { toastError } from '../lib/ui.svelte';
+  import Icon from '../lib/components/Icon.svelte';
+  import { i18n, t, tn } from '../lib/i18n.svelte';
+  import { pickable, projectName, projects } from '../lib/projects.svelte';
+  import { memoTags, tagKey } from '../lib/tags';
+
+  let query = $state('');
+  /** `all`, `none` (sans projet) ou l'identifiant d'un projet. */
+  let project = $state('all');
+  /** `''` for every note. */
+  let tag = $state('');
+  /** The tags used on notes, for the filter. */
+  let tagList = $state<TagCount[]>([]);
+  async function loadTags() {
+    try {
+      tagList = memoTags(await api.listTags());
+    } catch {
+      tagList = [];
+    }
+  }
+  let list = $state<Memo[]>([]);
+  let loading = $state(true);
+  let resultsStatus = $state('');
+  let seq = 0;
+
+  const filtered = $derived(!!query.trim() || project !== 'all' || !!tag);
+  const selected = $derived(router.route.parts[1]);
+  const selectedId = $derived(selected && /^\d+$/.test(selected) ? Number(selected) : null);
+
+  function filter(): MemoFilter {
+    const f: MemoFilter = {};
+    if (query.trim()) f.query = query.trim();
+    if (project === 'none') f.noProject = true;
+    else if (project !== 'all') f.projectId = Number(project);
+    if (tag) f.tag = tag;
+    return f;
+  }
+  async function load(announceResult = false) {
+    const my = ++seq;
+    try {
+      const l = await api.listMemos(filter());
+      if (my !== seq) return;
+      list = l;
+      if (announceResult) {
+        resultsStatus = !filtered ? '' : l.length ? tn(l.length, '{n} note trouvée', '{n} notes trouvées') : t('Aucune note ne correspond.');
+      }
+    } catch (e) {
+      if (my === seq) toastError(e);
+    } finally {
+      if (my === seq) loading = false;
+    }
+  }
+  const loadSoon = debounce(() => load(true), 180);
+
+  $effect(() => {
+    // Reload on every filter change. The text query goes through the debounce (`loadSoon`).
+    void [project, tag];
+    untrack(() => load(true));
+  });
+
+  // Core events come in bursts (several notes changed, an import): they are coalesced into one reload.
+  const RELOAD_DELAY_MS = 300;
+  let reloadTimer: ReturnType<typeof setTimeout> | undefined;
+  function scheduleReload() {
+    clearTimeout(reloadTimer);
+    reloadTimer = setTimeout(() => {
+      void load();
+      void loadTags();
+    }, RELOAD_DELAY_MS);
+  }
+  onMount(() => {
+    void loadTags();
+    const off = onEvent('steno://memos', scheduleReload);
+    return () => {
+      off();
+      clearTimeout(reloadTimer);
+    };
+  });
+
+  /** The time for a note updated today, the date otherwise. */
+  const when = (m: Memo) => (isoDate(new Date(m.updated_at)) === isoDate(new Date()) ? time(m.updated_at) : shortDate(m.updated_at));
+
+  function listKeydown(e: KeyboardEvent) {
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    const links = [...document.querySelectorAll<HTMLAnchorElement>('.mlist a.mitem')];
+    const i = links.indexOf(document.activeElement as HTMLAnchorElement);
+    const next = links[e.key === 'ArrowDown' ? Math.min(links.length - 1, i + 1) : Math.max(0, i - 1)];
+    if (next) {
+      e.preventDefault();
+      next.focus();
+      next.click();
+    }
+  }
+</script>
+
+<div class="split">
+  <section class="listpane" aria-label={t('Liste des notes')}>
+    <header class="lhead">
+      <div class="row">
+        <h1 class="grow">{t('Notes')}</h1>
+        <a class="btn sm" href={href('/notes/new')}><Icon name="notes" size={14} /> {t('Nouvelle note')}</a>
+      </div>
+      <label class="searchbox">
+        <Icon name="search" size={14} />
+        <input
+          data-search
+          type="search"
+          placeholder={t('Rechercher dans les notes')}
+          title={t('Plein texte : titres et textes des notes')}
+          aria-label={t('Rechercher dans les notes')}
+          bind:value={query}
+          oninput={loadSoon}
+        />
+      </label>
+      {#if projects.list.length || tagList.length || tag}
+        <div class="filters">
+          {#if projects.list.length}
+            <select class="input" bind:value={project} aria-label={t('Projet')}>
+              <option value="all">{t('Tous les projets')}</option>
+              <option value="none">{t('Sans projet')}</option>
+              {#each pickable(projects.list, project === 'all' || project === 'none' ? null : Number(project)) as p (p.id)}<option value={String(p.id)}>{p.name}</option>{/each}
+            </select>
+          {/if}
+          {#if tagList.length || tag}
+            <select class="input" bind:value={tag} aria-label={t('Étiquette')}>
+              <option value="">{t('Toutes les étiquettes')}</option>
+              {#if tag && !tagList.some((x) => tagKey(x.tag) === tagKey(tag))}<option value={tag}>{tag}</option>{/if}
+              {#each tagList as x (x.tag)}<option value={x.tag}>{x.tag} ({x.memos})</option>{/each}
+            </select>
+          {/if}
+        </div>
+      {/if}
+    </header>
+
+    <p class="sr-only" role="status">{resultsStatus}</p>
+    <!-- svelte-ignore a11y_no_static_element_interactions (delegated arrow keys of the focused links inside the list) -->
+    <div class="mlist scroll" onkeydown={listKeydown}>
+      {#if loading && !list.length}
+        <div class="skel" aria-hidden="true">
+          {#each [0, 1, 2] as k (k)}
+            <div class="skel-item"><span class="skeleton" style="width: {68 - k * 9}%"></span><span class="skeleton short"></span></div>
+          {/each}
+        </div>
+      {:else if !list.length}
+        <div class="empty">
+          <Icon name="notes" size={24} stroke={1.5} />
+          <p>{filtered ? t('Aucune note ne correspond.') : t('Aucune note pour l’instant.')}</p>
+        </div>
+      {/if}
+      {#each list as m (m.id)}
+        {@const label = memoLabel(m, i18n.lang)}
+        {@const first = m.title.trim() ? memoFirstLine(m) : ''}
+        <a class="mitem" class:sel={selectedId === m.id} href={href(`/notes/${m.id}`)} aria-current={selectedId === m.id ? 'true' : undefined}>
+          <div class="row top">
+            <span class="title grow ellipsis">{label}</span>
+            <span class="when">{when(m)}</span>
+          </div>
+          {#if first}<p class="snippet">{first}</p>{/if}
+          {#if projectName(projects.list, m.project_id) || m.tags.length || m.confidential}
+            <div class="row meta">
+              {#if projectName(projects.list, m.project_id)}<span class="pill proj" title={t('Projet')}><Icon name="project" size={11} /> {projectName(projects.list, m.project_id)}</span>{/if}
+              {#each m.tags as x (x)}<span class="pill tag" title={t('Étiquette')}><Icon name="tag" size={11} /> {x}</span>{/each}
+              {#if m.confidential}<span class="pill" title={t('Confidentielle')}><Icon name="lock" size={11} /> {t('Confidentielle')}</span>{/if}
+            </div>
+          {/if}
+        </a>
+      {/each}
+    </div>
+  </section>
+
+  <!-- The editor (task 9) takes this pane over for a note and for a new one. -->
+  <section class="detailpane" aria-label={t('Détail de la note')}>
+    <div class="empty full">
+      <Icon name="notes" size={26} stroke={1.5} />
+      <h2>{selected === 'new' ? t('Nouvelle note') : t('Choisissez une note')}</h2>
+    </div>
+  </section>
+</div>
+
+<style>
+  .split { display: grid; grid-template-columns: minmax(290px, 340px) 1fr; height: 100%; }
+  .listpane { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--line); background: var(--bg); }
+  .lhead { padding: 20px 16px 12px; display: flex; flex-direction: column; gap: 12px; }
+  .lhead h1 { font-size: var(--fs-h2); }
+  .searchbox {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 32px;
+    padding: 0 6px 0 10px;
+    border-radius: 9px;
+    background: var(--surface);
+    border: 1px solid var(--field-border);
+    box-shadow: var(--shadow-xs);
+    color: var(--text-3);
+    transition: border-color var(--t-fast) var(--ease), box-shadow var(--t-fast) var(--ease);
+  }
+  .searchbox:focus-within { border-color: var(--focus); box-shadow: var(--field-ring); }
+  .searchbox input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--text); font: inherit; }
+  .searchbox input::-webkit-search-cancel-button { opacity: 0.5; }
+  .filters { display: flex; gap: 8px; }
+  .filters .input { flex: 1; min-width: 0; height: 28px; font-size: 12.5px; }
+
+  .mlist { flex: 1; min-height: 0; padding: 8px 10px 16px; border-top: 1px solid var(--line); }
+  .mitem {
+    display: block;
+    padding: 10px 12px;
+    border-radius: 10px;
+    text-decoration: none;
+    color: inherit;
+    margin-bottom: 2px;
+    position: relative;
+    transition: background var(--t-fast) var(--ease), box-shadow var(--t-fast) var(--ease);
+    animation: appear var(--t) var(--ease) both;
+  }
+  .mitem:hover { background: var(--hover); }
+  .mitem.sel { background: var(--surface); box-shadow: 0 0 0 1px var(--accent-line), var(--shadow-md); }
+  .mitem.sel::before { content: ''; position: absolute; left: 0; top: 12px; bottom: 12px; width: 3px; border-radius: 0 3px 3px 0; background: var(--accent); }
+  .mitem:focus-visible { outline-offset: -2px; }
+  .title { font-weight: 600; font-size: 13.5px; letter-spacing: -0.005em; }
+  .when { font-size: var(--fs-meta); color: var(--text-3); font-variant-numeric: tabular-nums; }
+  .top { gap: 8px; }
+  .meta { gap: 6px; color: var(--text-3); font-size: var(--fs-meta); margin-top: 6px; flex-wrap: wrap; }
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 19px;
+    padding: 0 7px;
+    border-radius: var(--r-pill);
+    background: var(--surface-2);
+    box-shadow: inset 0 0 0 1px var(--line);
+    font-size: var(--fs-micro);
+    font-weight: 500;
+    color: var(--text-2);
+  }
+  .mitem.sel .pill { background: var(--bg); }
+  .snippet {
+    margin-top: 4px;
+    color: var(--text-2);
+    font-size: 12.5px;
+    line-height: 1.45;
+    display: -webkit-box;
+    -webkit-line-clamp: 1;
+    line-clamp: 1;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .skel { padding: 18px 4px; display: flex; flex-direction: column; gap: 18px; }
+  .skel-item { padding: 0 8px; }
+  .skeleton.short { width: 34%; height: 10px; }
+
+  .detailpane { min-width: 0; min-height: 0; height: 100%; background: var(--surface); }
+  .empty.full { height: 100%; }
+
+  /* Narrow window (text zoomed in): the list above the note, which keeps most of the height. */
+  @media (max-width: 680px) {
+    .split { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(160px, 34%) minmax(360px, 1fr); }
+    .listpane { border-right: 0; border-bottom: 1px solid var(--line); }
+  }
+</style>
