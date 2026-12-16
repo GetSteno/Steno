@@ -115,9 +115,10 @@ describe('Notes list', () => {
 
   it('New note goes to /notes/new', async () => {
     await open();
-    const link = [...target.querySelectorAll('a, button')].find((e) => e.textContent?.includes('Nouvelle note')) as HTMLElement;
-    expect(link).toBeTruthy();
-    if (link instanceof HTMLAnchorElement) expect(link.getAttribute('href')).toBe('#/notes/new');
+    const link = [...target.querySelectorAll('a')].find((e) => e.textContent?.includes('Nouvelle note'));
+    expect(link?.getAttribute('href')).toBe('#/notes/new');
+    await open('/notes/new');
+    expect(target.querySelector('.detailpane h2')?.textContent).toBe('Nouvelle note');
   });
 
   it('shows an empty state on /notes, /notes/<id> and /notes/new, marking the open note', async () => {
