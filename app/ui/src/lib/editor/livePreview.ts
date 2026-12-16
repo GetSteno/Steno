@@ -1,6 +1,7 @@
 // Live preview for the note editor: markdown renders in place, and a line touched by the
-// selection shows its raw text. The document is never converted; everything here is
-// decorations, built for the visible ranges only so a 1 MiB note stays responsive.
+// selection shows its raw text while the editor has focus. The document is never converted;
+// everything here is decorations, built for the visible ranges only so a 1 MiB note stays
+// responsive.
 import { HighlightStyle, syntaxHighlighting, syntaxTree } from '@codemirror/language';
 import type { EditorState, Extension, Range } from '@codemirror/state';
 import {
@@ -95,21 +96,30 @@ const INLINE_MARKS: Record<string, string> = {
   InlineCode: 'CodeMark',
 };
 
+/** A link destination without the `<…>` that markdown allows around it. */
+function linkTarget(raw: string): string {
+  return raw.startsWith('<') && raw.endsWith('>') ? raw.slice(1, -1) : raw;
+}
+
 /**
  * Builds the preview decorations for `ranges` only: the syntax tree is walked inside each range
- * and nothing outside them is decorated. Pure, so it can be tested without a view.
+ * and nothing outside them is decorated. Lines touched by the selection stay raw, but only while
+ * the editor is `focused`. Pure, so it can be tested without a view.
  */
 export function previewDecorations(
   state: EditorState,
   ranges: readonly { from: number; to: number }[],
+  focused = true,
 ): DecorationSet {
   const doc = state.doc;
   const tree = syntaxTree(state);
   // Lines touched by a selection range, as [first line start, last line end].
-  const active = state.selection.ranges.map((r) => ({
-    from: doc.lineAt(r.from).from,
-    to: doc.lineAt(r.to).to,
-  }));
+  const active = !focused
+    ? []
+    : state.selection.ranges.map((r) => ({
+        from: doc.lineAt(r.from).from,
+        to: doc.lineAt(r.to).to,
+      }));
   const raw = (from: number, to: number) => active.some((a) => a.from <= to && a.to >= from);
   const out: Range<Decoration>[] = [];
   // A node across two ranges is entered twice: decorate it once.
@@ -191,8 +201,10 @@ export function previewDecorations(
             }
             return;
           case 'ListMark':
-            if (n.node.parent?.parent?.name === 'BulletList' && !raw(n.from, n.to))
-              replace(n.from, n.to, bullet);
+            if (n.node.parent?.parent?.name !== 'BulletList' || raw(n.from, n.to)) return;
+            // A task item shows its checkbox only: its `- ` goes, its indentation stays.
+            if (n.node.nextSibling?.firstChild?.name === 'TaskMarker') replace(n.from, withSpace(n.to));
+            else replace(n.from, n.to, bullet);
             return;
           case 'TaskMarker':
             if (!raw(n.from, n.to)) {
@@ -219,18 +231,17 @@ export function previewDecorations(
     });
   }
 
-  // `[label](url)` → only the label, which carries the URL for the click handler.
+  // `[label](url)` → only the label. A label whose URL may open is styled as a link and carries
+  // the URL for the click handler; any other stays plain text.
   function renderLink(link: SyntaxNode) {
     const marks = link.getChildren('LinkMark');
-    const url = link.getChild('URL');
-    if (marks.length < 3 || !url || doc.sliceString(marks[1].to, marks[1].to + 1) !== '(') return;
+    const urlNode = link.getChild('URL');
+    if (marks.length < 3 || !urlNode || doc.sliceString(marks[1].to, marks[1].to + 1) !== '(') return;
     const [open, close] = marks;
+    const url = linkTarget(doc.sliceString(urlNode.from, urlNode.to));
     replace(open.from, open.to);
-    mark(
-      open.to,
-      close.from,
-      Decoration.mark({ class: 'cm-link', attributes: { 'data-url': doc.sliceString(url.from, url.to) } }),
-    );
+    if (SAFE_LINK.test(url))
+      mark(open.to, close.from, Decoration.mark({ class: 'cm-link', attributes: { 'data-url': url } }));
     replace(close.from, link.to);
   }
 
@@ -286,16 +297,17 @@ export function livePreview(openLink: (url: string) => void): Extension {
     class {
       decorations: DecorationSet;
       constructor(view: EditorView) {
-        this.decorations = previewDecorations(view.state, view.visibleRanges);
+        this.decorations = previewDecorations(view.state, view.visibleRanges, view.hasFocus);
       }
       update(u: ViewUpdate) {
         if (
           u.docChanged ||
           u.selectionSet ||
           u.viewportChanged ||
+          u.focusChanged ||
           syntaxTree(u.startState) !== syntaxTree(u.state)
         )
-          this.decorations = previewDecorations(u.state, u.view.visibleRanges);
+          this.decorations = previewDecorations(u.state, u.view.visibleRanges, u.view.hasFocus);
       }
     },
     {

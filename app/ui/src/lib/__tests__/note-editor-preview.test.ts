@@ -9,7 +9,23 @@ import { previewDecorations, SAFE_LINK } from '../editor/livePreview';
 
 let view: EditorView | undefined;
 
-function make(doc: string, cursor: number, openLink: (url: string) => void = () => {}): EditorView {
+// CodeMirror reports a focus change 10 ms after the DOM event.
+const settle = () => new Promise((r) => setTimeout(r, 20));
+
+async function focus(v: EditorView) {
+  v.focus();
+  await settle();
+  expect(v.hasFocus).toBe(true);
+}
+
+// A focused editor with the cursor at `cursor`: the cursor line is raw.
+async function make(doc: string, cursor: number, openLink: (url: string) => void = () => {}) {
+  const v = makeUnfocused(doc, cursor, openLink);
+  await focus(v);
+  return v;
+}
+
+function makeUnfocused(doc: string, cursor: number, openLink: (url: string) => void = () => {}) {
   const parent = document.createElement('div');
   document.body.appendChild(parent);
   view = createNoteEditor(parent, {
@@ -37,9 +53,9 @@ afterEach(() => {
 });
 
 describe('live preview', () => {
-  it('hides heading marks off the cursor line and shows them on it', () => {
+  it('hides heading marks off the cursor line and shows them on it', async () => {
     const doc = '# Titre\n\nTexte';
-    const v = make(doc, doc.length);
+    const v = await make(doc, doc.length);
     expect(lines(v)[0].textContent).toBe('Titre');
     expect(lines(v)[0].classList.contains('cm-h1')).toBe(true);
 
@@ -48,9 +64,9 @@ describe('live preview', () => {
     expect(lines(v)[0].classList.contains('cm-h1')).toBe(false);
   });
 
-  it('renders a link label only, and raw text when the cursor is in it', () => {
+  it('renders a link label only, and raw text when the cursor is in it', async () => {
     const doc = 'Voir [site](https://exemple.org)\n\nfin';
-    const v = make(doc, doc.length);
+    const v = await make(doc, doc.length);
     expect(lines(v)[0].textContent).toBe('Voir site');
     expect(v.contentDOM.querySelector('.cm-link')?.textContent).toBe('site');
 
@@ -79,9 +95,9 @@ describe('live preview', () => {
     expect(starts.some((s) => s >= late.from)).toBe(true);
   });
 
-  it('toggles a task when its checkbox is clicked', () => {
+  it('toggles a task when its checkbox is clicked', async () => {
     const doc = '- [ ] a\n\nfin';
-    const v = make(doc, doc.length);
+    const v = await make(doc, doc.length);
     const box = v.contentDOM.querySelector<HTMLInputElement>('input[type="checkbox"]');
     expect(box).not.toBeNull();
     expect(box?.getAttribute('aria-label')).toBe('a');
@@ -97,28 +113,69 @@ describe('live preview', () => {
     expect(v.state.doc.toString()).toBe('- [ ] a\n\nfin');
   });
 
-  it('opens https and mailto links only', () => {
+  it('opens https and mailto links only', async () => {
     expect(SAFE_LINK.test('https://exemple.org')).toBe(true);
     expect(SAFE_LINK.test('mailto:alice@exemple.org')).toBe(true);
     expect(SAFE_LINK.test('javascript:alert(1)')).toBe(false);
 
     const openLink = vi.fn();
     const safe = '[x](https://exemple.org)\n\nfin';
-    let v = make(safe, safe.length, openLink);
+    let v = await make(safe, safe.length, openLink);
     mousedown(v.contentDOM.querySelector('.cm-link') as Element);
     expect(openLink).toHaveBeenCalledWith('https://exemple.org');
     v.destroy();
 
     openLink.mockClear();
     const unsafe = '[x](javascript:alert(1))\n\nfin';
-    v = make(unsafe, unsafe.length, openLink);
-    mousedown(v.contentDOM.querySelector('.cm-link') as Element);
+    v = await make(unsafe, unsafe.length, openLink);
+    // Rendered as plain text: not styled as a link, and a press on it opens nothing.
+    expect(lines(v)[0].textContent).toBe('x');
+    expect(v.contentDOM.querySelector('.cm-link')).toBeNull();
+    mousedown(lines(v)[0].querySelector('span') ?? lines(v)[0]);
     expect(openLink).not.toHaveBeenCalled();
   });
 
-  it('renders --- as a divider widget', () => {
+  it('strips the angle brackets around a link destination', async () => {
+    const openLink = vi.fn();
+    const doc = '[x](<https://a.org>)\n\nfin';
+    const v = await make(doc, doc.length, openLink);
+    const link = v.contentDOM.querySelector('.cm-link');
+    expect(link?.getAttribute('data-url')).toBe('https://a.org');
+    mousedown(link as Element);
+    expect(openLink).toHaveBeenCalledWith('https://a.org');
+  });
+
+  it('hides closing heading marks without passing the opening one', async () => {
+    const doc = '## Titre ##\n# #\n\nfin';
+    const v = await make(doc, doc.length);
+    expect(lines(v)[0].textContent).toBe('Titre');
+    expect(lines(v)[0].classList.contains('cm-h2')).toBe(true);
+    expect(lines(v)[1].textContent).toBe('');
+    expect(lines(v)[1].classList.contains('cm-h1')).toBe(true);
+  });
+
+  it('shows a task item as its checkbox only, a bullet item with its bullet', async () => {
+    const doc = '- [ ] a\n- b\n\nfin';
+    const v = await make(doc, doc.length);
+    expect(lines(v)[0].querySelector('input[type="checkbox"]')).not.toBeNull();
+    expect(lines(v)[0].querySelector('.cm-bullet')).toBeNull();
+    expect(lines(v)[0].textContent).toBe(' a'); // checkbox, then the text's own space
+    expect(lines(v)[1].querySelector('.cm-bullet')).not.toBeNull();
+    expect(lines(v)[1].textContent).toBe('• b');
+  });
+
+  it('renders every line while the editor is not focused', async () => {
+    const v = makeUnfocused('# Titre\n\nTexte', 3);
+    expect(v.hasFocus).toBe(false);
+    expect(lines(v)[0].textContent).toBe('Titre');
+
+    await focus(v);
+    expect(lines(v)[0].textContent).toBe('# Titre');
+  });
+
+  it('renders --- as a divider widget', async () => {
     const doc = 'a\n\n---\n\nb';
-    const v = make(doc, 0);
+    const v = await make(doc, 0);
     expect(lines(v)[2].querySelector('hr')).not.toBeNull();
     expect(lines(v)[2].textContent).toBe('');
 
