@@ -951,8 +951,9 @@ pub struct Memo {
     pub updated_at: String,
 }
 
-/// Which memos to list ([`Db::list_memos`]); everything unset keeps every memo.
+/// Which memos to list ([`crate::Db::list_memos`]); everything unset keeps every memo.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct MemoFilter {
     /// Words to look for in the title and the body.
     #[serde(default)]

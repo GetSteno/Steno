@@ -1,0 +1,250 @@
+#![cfg(test)]
+//! Notes outside meetings (issue #1081) through `Core`: what is refused, what a change leaves
+//! alone, the events, the project rules. Invented data only.
+
+use super::Core;
+use super::memos::MemoInput;
+use crate::Db;
+use crate::events::CoreEvent;
+use crate::model::*;
+
+fn core() -> Core {
+    Core::new(Db::open_in_memory().unwrap(), Default::default()).unwrap()
+}
+
+fn input(title: &str, body: &str) -> MemoInput {
+    MemoInput { title: Some(title.into()), body: Some(body.into()), ..Default::default() }
+}
+
+fn project(core: &Core, name: &str, confidential: bool) -> i64 {
+    let id = core.db().insert_project(name).unwrap();
+    if confidential {
+        core.db().with(|c| c.execute("UPDATE projects SET confidential=1 WHERE id=?1", [id])).unwrap();
+    }
+    id
+}
+
+fn set_updated(core: &Core, id: i64, at: &str) {
+    core.db().with(|c| c.execute("UPDATE memos SET updated_at=?2 WHERE id=?1", rusqlite::params![id, at])).unwrap();
+}
+
+#[test]
+fn an_empty_note_is_refused() {
+    let core = core();
+    for (title, body) in [("", ""), ("  ", "\n\t "), ("\n", "   ")] {
+        let err = core.create_memo(input(title, body)).unwrap_err().to_string();
+        assert_eq!(err, "la note est vide", "{title:?} {body:?}");
+    }
+    assert!(core.create_memo(MemoInput::default()).is_err());
+    assert!(core.list_memos(&MemoFilter::default()).unwrap().is_empty());
+    // A title alone, or a body alone, is a note.
+    assert!(core.create_memo(input("Idée Hublot", "")).is_ok());
+    assert!(core.create_memo(input("", "Trois écrans")).is_ok());
+}
+
+#[test]
+fn a_title_of_501_characters_is_refused() {
+    let core = core();
+    let err = core.create_memo(input(&"é".repeat(501), "")).unwrap_err().to_string();
+    assert_eq!(err, "titre trop long (plus de 500 caractères)");
+    assert!(core.create_memo(input(&"é".repeat(500), "")).is_ok());
+    let m = core.create_memo(input("Idée", "x")).unwrap();
+    assert!(core.update_memo(m.id, MemoInput { title: Some("é".repeat(501)), ..Default::default() }).is_err());
+}
+
+#[test]
+fn a_body_over_one_mebibyte_is_refused() {
+    let core = core();
+    let err = core.create_memo(input("", &"a".repeat(1_048_577))).unwrap_err().to_string();
+    assert_eq!(err, "note trop long (plus de 1048576 octets)");
+    assert!(core.create_memo(input("", &"a".repeat(1_048_576))).is_ok());
+}
+
+#[test]
+fn a_title_with_a_line_break_is_cleaned_to_one_line() {
+    let core = core();
+    let m = core.create_memo(input(" Idée\nHublot\r\n Nova ", "Trois écrans\nDeux salles")).unwrap();
+    assert_eq!(m.title, "Idée Hublot Nova");
+    assert_eq!(m.body, "Trois écrans\nDeux salles");
+    assert_eq!(m.source, "typed");
+}
+
+#[test]
+fn every_change_emits_steno_memos() {
+    let core = core();
+    let mut rx = core.subscribe();
+    let wire = |rx: &mut tokio::sync::broadcast::Receiver<CoreEvent>| {
+        let events: Vec<_> = std::iter::from_fn(|| rx.try_recv().ok()).collect();
+        events.iter().filter_map(|e| e.to_wire()).map(|(name, _)| name.to_string()).collect::<Vec<_>>()
+    };
+    let m = core.create_memo(input("Idée", "x")).unwrap();
+    assert_eq!(wire(&mut rx), ["steno://memos"], "create");
+    core.update_memo(m.id, input("Idée 2", "y")).unwrap();
+    assert_eq!(wire(&mut rx), ["steno://memos"], "update");
+    core.set_memo_tags(m.id, &["recrutement".to_string()]).unwrap();
+    assert_eq!(wire(&mut rx), ["steno://memos"], "tags");
+    core.delete_memo(m.id).unwrap();
+    assert_eq!(wire(&mut rx), ["steno://memos"], "delete");
+    // A refused change tells nobody.
+    assert!(core.update_memo(m.id, input("Idée 3", "z")).is_err());
+    assert!(wire(&mut rx).is_empty());
+}
+
+#[test]
+fn update_leaves_absent_fields_alone() {
+    let core = core();
+    let p = project(&core, "Hublot", false);
+    let m = core.create_memo(MemoInput { project_id: Some(Some(p)), ..input("Idée", "Trois écrans") }).unwrap();
+    core.set_memo_tags(m.id, &["recrutement".to_string()]).unwrap();
+    let after = core.update_memo(m.id, MemoInput { title: Some("Idée Nova".into()), ..Default::default() }).unwrap();
+    assert_eq!((after.title.as_str(), after.body.as_str()), ("Idée Nova", "Trois écrans"));
+    assert_eq!(after.project_id, Some(p));
+    assert!(!after.confidential);
+    assert_eq!(after.tags, ["recrutement"]);
+    let after = core.update_memo(m.id, MemoInput { body: Some("Deux écrans".into()), ..Default::default() }).unwrap();
+    assert_eq!((after.title.as_str(), after.body.as_str()), ("Idée Nova", "Deux écrans"));
+}
+
+#[test]
+fn project_null_removes_the_project() {
+    let core = core();
+    let p = project(&core, "Hublot", false);
+    let m = core.create_memo(MemoInput { project_id: Some(Some(p)), ..input("Idée", "x") }).unwrap();
+    assert_eq!(m.project_id, Some(p));
+    let m = core.update_memo(m.id, MemoInput { project_id: Some(None), ..Default::default() }).unwrap();
+    assert_eq!(m.project_id, None);
+}
+
+#[test]
+fn an_unknown_or_archived_project_is_refused_like_for_a_meeting() {
+    let core = core();
+    let archived = project(&core, "Ancien", false);
+    core.db().set_project_archived(archived, true).unwrap();
+    let m = core.create_memo(input("Idée", "x")).unwrap();
+    for (project_id, expected) in [(999, "projet introuvable"), (archived, "ce projet est archivé")] {
+        let err = core.create_memo(MemoInput { project_id: Some(Some(project_id)), ..input("Autre", "y") }).unwrap_err();
+        assert_eq!(err.to_string(), expected, "create {project_id}");
+        let err = core.update_memo(m.id, MemoInput { project_id: Some(Some(project_id)), ..Default::default() }).unwrap_err();
+        assert_eq!(err.to_string(), expected, "update {project_id}");
+    }
+    // Nothing was left behind: only the first memo exists, still without a project.
+    let all = core.list_memos(&MemoFilter::default()).unwrap();
+    assert_eq!(all.len(), 1);
+    assert_eq!(all[0].project_id, None);
+}
+
+#[test]
+fn a_change_refused_half_way_changes_nothing() {
+    let core = core();
+    let secret = project(&core, "Secret", true);
+    let public = project(&core, "Public", false);
+    let m = core.create_memo(MemoInput { project_id: Some(Some(secret)), ..input("Idée", "x") }).unwrap();
+    assert!(m.confidential);
+    // Out of the secret project while staying confidential, together with a new title: all applied.
+    let moved = core
+        .update_memo(m.id, MemoInput { title: Some("Autre".into()), project_id: Some(Some(public)), confidential: Some(true), ..Default::default() })
+        .unwrap();
+    assert_eq!((moved.title.as_str(), moved.project_id, moved.confidential), ("Autre", Some(public), true));
+    // Public inside a secret project is refused, and the new title is not kept.
+    let m2 = core.create_memo(MemoInput { project_id: Some(Some(secret)), ..input("Idée 2", "x") }).unwrap();
+    let err = core.update_memo(m2.id, MemoInput { title: Some("Nouveau".into()), confidential: Some(false), ..Default::default() }).unwrap_err();
+    assert_eq!(err.to_string(), "le projet de cette note est confidentiel");
+    assert_eq!(core.memo(m2.id).unwrap().title, "Idée 2");
+}
+
+#[test]
+fn a_confidential_memo_moved_into_a_public_project_stays_confidential() {
+    let core = core();
+    let secret = project(&core, "Secret", true);
+    let public = project(&core, "Public", false);
+    let m = core.create_memo(MemoInput { project_id: Some(Some(secret)), ..input("Idée", "x") }).unwrap();
+    assert!(m.confidential);
+    let m = core.update_memo(m.id, MemoInput { project_id: Some(Some(public)), ..Default::default() }).unwrap();
+    assert_eq!(m.project_id, Some(public));
+    assert!(m.confidential);
+    let m = core.update_memo(m.id, MemoInput { project_id: Some(None), ..Default::default() }).unwrap();
+    assert!(m.confidential);
+    // It becomes public only when the user says so.
+    let m = core.update_memo(m.id, MemoInput { confidential: Some(false), ..Default::default() }).unwrap();
+    assert!(!m.confidential);
+}
+
+#[test]
+fn a_memo_filed_in_a_confidential_project_is_confidential() {
+    let core = core();
+    let secret = project(&core, "Secret", true);
+    let m = core.create_memo(MemoInput { project_id: Some(Some(secret)), ..input("Idée", "x") }).unwrap();
+    assert!(m.confidential);
+    let m = core.create_memo(MemoInput { confidential: Some(true), ..input("Autre", "x") }).unwrap();
+    assert!(m.confidential);
+}
+
+#[test]
+fn a_change_moves_updated_at_and_a_non_change_does_not() {
+    let core = core();
+    let public = project(&core, "Public", false);
+    let m = core.create_memo(input("Idée", "x")).unwrap();
+    let old = "2026-01-01T00:00:00Z";
+    for (what, change) in [
+        ("title", MemoInput { title: Some("Idée 2".into()), ..Default::default() }),
+        ("body", MemoInput { body: Some("y".into()), ..Default::default() }),
+        ("confidential", MemoInput { confidential: Some(true), ..Default::default() }),
+        ("project", MemoInput { project_id: Some(Some(public)), ..Default::default() }),
+    ] {
+        set_updated(&core, m.id, old);
+        let after = core.update_memo(m.id, change).unwrap();
+        assert_ne!(after.updated_at, old, "{what}");
+    }
+    // The same values again change nothing.
+    set_updated(&core, m.id, old);
+    let same = core.memo(m.id).unwrap();
+    let after = core
+        .update_memo(m.id, MemoInput { title: Some(same.title.clone()), body: Some(same.body.clone()), confidential: Some(true), ..Default::default() })
+        .unwrap();
+    assert_eq!(after.updated_at, old);
+    // Tags move it too.
+    core.set_memo_tags(m.id, &["recrutement".to_string()]).unwrap();
+    assert_ne!(core.memo(m.id).unwrap().updated_at, old);
+}
+
+#[test]
+fn tags_are_checked_and_a_memo_has_at_most_thirty() {
+    let core = core();
+    let m = core.create_memo(input("Idée", "x")).unwrap();
+    let saved = core.set_memo_tags(m.id, &["Recrutement".into(), "recrutement".into(), " #Budget ".into()]).unwrap();
+    assert_eq!(saved, ["Budget", "Recrutement"]);
+    let many: Vec<String> = (0..31).map(|i| format!("t{i}")).collect();
+    let err = core.set_memo_tags(m.id, &many).unwrap_err().to_string();
+    assert_eq!(err, "trop d'étiquettes sur une note (plus de 30)");
+    assert!(core.set_memo_tags(m.id, &["é".repeat(41)]).is_err());
+    assert!(core.set_memo_tags(999, &[]).is_err());
+    assert_eq!(core.memo(m.id).unwrap().tags, ["Budget", "Recrutement"]);
+}
+
+#[test]
+fn a_meeting_keeps_its_own_too_many_tags_message() {
+    let many: Vec<String> = (0..31).map(|i| format!("t{i}")).collect();
+    assert_eq!(crate::inbound::tags::checked(&many).unwrap_err().to_string(), "trop d'étiquettes sur une réunion (plus de 30)");
+}
+
+#[test]
+fn delete_and_unknown_ids() {
+    let core = core();
+    let m = core.create_memo(input("Idée", "x")).unwrap();
+    core.delete_memo(m.id).unwrap();
+    assert_eq!(core.memo(m.id).unwrap_err().to_string(), "note introuvable");
+    assert_eq!(core.delete_memo(m.id).unwrap_err().to_string(), "note introuvable");
+    assert_eq!(core.update_memo(m.id, input("a", "b")).unwrap_err().to_string(), "note introuvable");
+}
+
+#[test]
+fn list_memos_filters() {
+    let core = core();
+    let p = project(&core, "Hublot", false);
+    core.create_memo(MemoInput { project_id: Some(Some(p)), ..input("Idée Hublot", "Trois écrans") }).unwrap();
+    core.create_memo(input("Courses", "Pain")).unwrap();
+    let f = |f: MemoFilter| core.list_memos(&f).unwrap().into_iter().map(|m| m.title).collect::<Vec<_>>();
+    assert_eq!(f(MemoFilter { project_id: Some(p), ..Default::default() }), ["Idée Hublot"]);
+    assert_eq!(f(MemoFilter { no_project: true, ..Default::default() }), ["Courses"]);
+    assert_eq!(f(MemoFilter { query: Some("écrans".into()), ..Default::default() }), ["Idée Hublot"]);
+}

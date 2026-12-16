@@ -172,7 +172,7 @@ fn membership(t: &Connection, meeting_id: &str) -> rusqlite::Result<Option<(Opti
 }
 
 /// Whether a project is confidential, and archived; `None` when it does not exist.
-fn project_flags(t: &Connection, project_id: i64) -> rusqlite::Result<Option<(bool, bool)>> {
+pub(super) fn project_flags(t: &Connection, project_id: i64) -> rusqlite::Result<Option<(bool, bool)>> {
     t.query_row("SELECT confidential <> 0, archived <> 0 FROM projects WHERE id=?1", [project_id], |r| Ok((r.get(0)?, r.get(1)?)))
         .optional()
 }
@@ -297,7 +297,7 @@ fn memo_membership(t: &Connection, memo_id: i64) -> rusqlite::Result<Option<(Opt
 
 /// Moves a memo to a project (`None`: out of any). A confidential project makes it confidential;
 /// leaving a project never makes it public again.
-fn attach_memo(t: &Transaction<'_>, memo_id: i64, project_id: Option<i64>) -> Result<bool> {
+pub(super) fn attach_memo(t: &Transaction<'_>, memo_id: i64, project_id: Option<i64>) -> Result<bool> {
     let (current, _) = memo_membership(t, memo_id)?.context("note introuvable")?;
     let target = match project_id {
         Some(p) => Some(project_flags(t, p)?.context("projet introuvable")?),
@@ -313,6 +313,19 @@ fn attach_memo(t: &Transaction<'_>, memo_id: i64, project_id: Option<i64>) -> Re
         t.execute("UPDATE memos SET confidential=1 WHERE id=?1", [memo_id])?;
     }
     Ok(current != project_id)
+}
+
+/// Makes a memo confidential, or not; a memo of a confidential project stays so.
+pub(super) fn set_memo_confidential(t: &Transaction<'_>, memo_id: i64, on: bool) -> Result<()> {
+    let (project, _) = memo_membership(t, memo_id)?.context("note introuvable")?;
+    if !on
+        && let Some(p) = project
+        && project_flags(t, p)?.is_none_or(|(secret, _)| secret)
+    {
+        bail!("le projet de cette note est confidentiel");
+    }
+    t.execute("UPDATE memos SET confidential=?2 WHERE id=?1", params![memo_id, on])?;
+    Ok(())
 }
 
 fn delete_meeting(t: &Transaction<'_>, meeting_id: &str, w: &mut Withdrawn) -> rusqlite::Result<()> {
@@ -395,26 +408,16 @@ impl Db {
 
     /// Files a memo in a project, or out of any (`None`). Refused towards an unknown or archived
     /// project; joining a confidential one makes the memo confidential. Returns whether it moved.
-    #[cfg_attr(not(test), expect(dead_code, reason = "used by the core's memo methods, added after the storage"))]
+    #[cfg(test)]
     pub(crate) fn attach_memo(&self, memo_id: i64, project_id: Option<i64>) -> Result<bool> {
         self.try_tx(|t| attach_memo(t, memo_id, project_id))
     }
 
     /// Makes a memo confidential, or not. A memo of a confidential project stays so. A memo has no
     /// AI run, queued job or derived data to withdraw: only the flag changes.
-    #[cfg_attr(not(test), expect(dead_code, reason = "used by the core's memo methods, added after the storage"))]
+    #[cfg(test)]
     pub(crate) fn set_memo_confidential(&self, memo_id: i64, on: bool) -> Result<()> {
-        self.try_tx(|t| {
-            let (project, _) = memo_membership(t, memo_id)?.context("note introuvable")?;
-            if !on
-                && let Some(p) = project
-                && project_flags(t, p)?.is_none_or(|(secret, _)| secret)
-            {
-                bail!("le projet de cette note est confidentiel");
-            }
-            t.execute("UPDATE memos SET confidential=?2 WHERE id=?1", params![memo_id, on])?;
-            Ok(())
-        })
+        self.try_tx(|t| set_memo_confidential(t, memo_id, on))
     }
 
     /// Attaches a meeting without a project to the project its calendar series is linked to, if

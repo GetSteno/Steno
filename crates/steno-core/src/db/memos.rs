@@ -2,11 +2,12 @@
 
 use super::Db;
 use super::search::fts_query;
+use super::privacy::{attach_memo, project_flags, set_memo_confidential};
 use super::tags::{memo_has_tag, memo_tags};
 use crate::inbound::tags::filter_key;
 use crate::model::*;
 use crate::now_iso;
-use anyhow::{Result, anyhow};
+use anyhow::{Context, Result, anyhow, bail};
 use rusqlite::{OptionalExtension, Row, params_from_iter, types::Value};
 
 const MEMO_COLS: &str = "m.id, m.title, m.body, m.project_id, m.confidential, m.source, m.created_at, m.updated_at";
@@ -27,7 +28,6 @@ fn memo_row(r: &Row<'_>) -> rusqlite::Result<Memo> {
 
 /// A memo to insert ([`Db::insert_memo`]).
 #[derive(Debug, Clone)]
-#[cfg_attr(not(test), expect(dead_code, reason = "used by the core's memo methods, added after the storage"))]
 pub(crate) struct NewMemo<'a> {
     pub title: &'a str,
     pub body: &'a str,
@@ -36,17 +36,30 @@ pub(crate) struct NewMemo<'a> {
     pub source: &'a str,
 }
 
+/// What [`Db::update_memo`] changes; `None` leaves a field as it is.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct MemoChange<'a> {
+    pub title: Option<&'a str>,
+    pub body: Option<&'a str>,
+    /// `Some(None)`: out of any project.
+    pub project_id: Option<Option<i64>>,
+    pub confidential: Option<bool>,
+}
+
 impl Db {
-    #[cfg_attr(not(test), expect(dead_code, reason = "used by the core's memo methods, added after the storage"))]
+    /// Inserts a memo. Refused for an unknown or archived project, as for a meeting; a memo filed
+    /// in a confidential project is confidential from the start.
     pub(crate) fn insert_memo(&self, m: &NewMemo<'_>) -> Result<Memo> {
         let now = now_iso();
         let id = self.try_tx(|t| {
-            // A memo filed in a confidential project is confidential from the start.
             let in_secret_project = match m.project_id {
-                Some(p) => t
-                    .query_row("SELECT confidential <> 0 FROM projects WHERE id=?1", [p], |r| r.get::<_, bool>(0))
-                    .optional()?
-                    .unwrap_or(false),
+                Some(p) => {
+                    let (secret, archived) = project_flags(t, p)?.context("projet introuvable")?;
+                    if archived {
+                        bail!("ce projet est archivé");
+                    }
+                    secret
+                }
                 None => false,
             };
             let confidential = m.confidential || in_secret_project;
@@ -66,24 +79,34 @@ impl Db {
         })
     }
 
-    /// Replaces the title and/or the body (`None` keeps it) and moves `updated_at`. Fails with
+    /// Changes a memo, all or nothing: the title and the body (`None` keeps them), the project
+    /// (`Some(None)`: out of any; rules of `attach_memo`) and confidentiality (rules of
+    /// `set_memo_confidential`). `updated_at` moves when something changed. Fails with
     /// « note introuvable » for an unknown id.
-    #[cfg_attr(not(test), expect(dead_code, reason = "used by the core's memo methods, added after the storage"))]
-    pub(crate) fn update_memo_text(&self, id: i64, title: Option<&str>, body: Option<&str>) -> Result<Memo> {
-        let changed = self.with(|c| {
-            c.execute(
-                "UPDATE memos SET title=coalesce(?2, title), body=coalesce(?3, body), updated_at=?4 WHERE id=?1",
-                rusqlite::params![id, title, body, now_iso()],
-            )
+    pub(crate) fn update_memo(&self, id: i64, change: &MemoChange<'_>) -> Result<Memo> {
+        self.try_tx(|t| {
+            let before = t.query_row(&format!("SELECT {MEMO_COLS} FROM memos m WHERE m.id=?1"), [id], memo_row).optional()?;
+            let before = before.context("note introuvable")?;
+            if let Some(project) = change.project_id {
+                attach_memo(t, id, project)?;
+            }
+            if let Some(on) = change.confidential {
+                set_memo_confidential(t, id, on)?;
+            }
+            t.execute(
+                "UPDATE memos SET title=coalesce(?2, title), body=coalesce(?3, body) WHERE id=?1",
+                rusqlite::params![id, change.title, change.body],
+            )?;
+            let after = t.query_row(&format!("SELECT {MEMO_COLS} FROM memos m WHERE m.id=?1"), [id], memo_row)?;
+            if (&before.title, &before.body, before.project_id, before.confidential) != (&after.title, &after.body, after.project_id, after.confidential) {
+                t.execute("UPDATE memos SET updated_at=?2 WHERE id=?1", rusqlite::params![id, now_iso()])?;
+            }
+            Ok(())
         })?;
-        if changed == 0 {
-            anyhow::bail!("note introuvable");
-        }
         self.memo(id)?.ok_or_else(|| anyhow!("note introuvable"))
     }
 
     /// Deletes a memo (its tags go with it). `false` when it did not exist.
-    #[cfg_attr(not(test), expect(dead_code, reason = "used by the core's memo methods, added after the storage"))]
     pub(crate) fn delete_memo(&self, id: i64) -> Result<bool> {
         Ok(self.with(|c| c.execute("DELETE FROM memos WHERE id=?1", [id]))? > 0)
     }
@@ -150,10 +173,10 @@ mod tests {
         assert_eq!(read.created_at, read.updated_at);
         assert!(read.tags.is_empty() && !read.confidential && read.project_id.is_none());
 
-        let up = db.update_memo_text(m.id, None, Some("Quatre écrans")).unwrap();
+        let up = db.update_memo(m.id, &MemoChange { body: Some("Quatre écrans"), ..Default::default() }).unwrap();
         assert_eq!((up.title.as_str(), up.body.as_str()), ("Idée Hublot", "Quatre écrans"));
         assert!(up.updated_at >= m.updated_at && up.created_at == m.created_at);
-        assert!(db.update_memo_text(m.id + 100, Some("x"), None).is_err());
+        assert!(db.update_memo(m.id + 100, &MemoChange { title: Some("x"), ..Default::default() }).is_err());
 
         assert!(db.delete_memo(m.id).unwrap());
         assert!(!db.delete_memo(m.id).unwrap());
@@ -221,7 +244,7 @@ mod tests {
         assert_eq!(ids(&MemoFilter { public_only: true, ..Default::default() }), [b.id, a.id]);
 
         // The index follows an update.
-        db.update_memo_text(a.id, None, Some("Deux fenêtres")).unwrap();
+        db.update_memo(a.id, &MemoChange { body: Some("Deux fenêtres"), ..Default::default() }).unwrap();
         assert!(ids(&MemoFilter { query: Some("ecrans".into()), ..Default::default() }).is_empty());
         assert_eq!(ids(&MemoFilter { query: Some("fenetres".into()), ..Default::default() }), [a.id]);
     }

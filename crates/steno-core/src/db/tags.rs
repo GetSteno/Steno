@@ -4,6 +4,7 @@
 use super::Db;
 use crate::inbound::tags::{self, MAX_MEETING_TAGS};
 use crate::model::TagCount;
+use crate::now_iso;
 use anyhow::{Result, bail};
 use rusqlite::{Connection, OptionalExtension, ToSql, params};
 
@@ -55,10 +56,12 @@ fn spelling(c: &Connection, key: &str) -> rusqlite::Result<Option<String>> {
 struct TagTable {
     table: &'static str,
     owner: &'static str,
+    /// The owner is a memo, not a meeting (the message of « trop d'étiquettes »).
+    memo: bool,
 }
 
-const MEETING_TAGS: TagTable = TagTable { table: "meeting_tags", owner: "meeting_id" };
-const MEMO_TAGS: TagTable = TagTable { table: "memo_tags", owner: "memo_id" };
+const MEETING_TAGS: TagTable = TagTable { table: "meeting_tags", owner: "meeting_id", memo: false };
+const MEMO_TAGS: TagTable = TagTable { table: "memo_tags", owner: "memo_id", memo: true };
 
 /// Adds `tags` (cleaned) to the owner, those it has (whatever their case) left as they are. A
 /// tag already used elsewhere (meeting or memo) takes the spelling it has there, so that one tag
@@ -66,7 +69,7 @@ const MEMO_TAGS: TagTable = TagTable { table: "memo_tags", owner: "memo_id" };
 /// user's own action) the whole change is refused, otherwise (a `.steno` file) the rest is left
 /// out. Returns whether a tag was added.
 fn add_tags_to(c: &Connection, t: &TagTable, id: &dyn ToSql, tags: &[String], strict: bool) -> Result<bool> {
-    let TagTable { table, owner } = t;
+    let TagTable { table, owner, memo } = t;
     let count: i64 = c.query_row(&format!("SELECT COUNT(*) FROM {table} WHERE {owner}=?1"), [id], |r| r.get(0))?;
     let mut count = usize::try_from(count)?;
     let mut added = false;
@@ -79,6 +82,9 @@ fn add_tags_to(c: &Connection, t: &TagTable, id: &dyn ToSql, tags: &[String], st
         }
         if count >= MAX_MEETING_TAGS {
             if strict {
+                if *memo {
+                    bail!("trop d'étiquettes sur une note (plus de {MAX_MEETING_TAGS})");
+                }
                 bail!("trop d'étiquettes sur une réunion (plus de {MAX_MEETING_TAGS})");
             }
             break;
@@ -150,8 +156,8 @@ impl Db {
     ///
     /// # Errors
     ///
-    /// Refused for an unknown memo (« note introuvable ») and past [`MAX_MEETING_TAGS`] tags.
-    #[cfg_attr(not(test), expect(dead_code, reason = "used by the core's memo methods, added after the storage"))]
+    /// Refused for an unknown memo (« note introuvable ») and past [`MAX_MEETING_TAGS`] tags. Moves the
+    /// memo's `updated_at`.
     pub(crate) fn set_memo_tags(&self, memo_id: i64, tags: &[String]) -> Result<Vec<String>> {
         self.try_tx(|t| {
             if t.query_row("SELECT 1 FROM memos WHERE id=?1", [memo_id], |_| Ok(())).optional()?.is_none() {
@@ -159,6 +165,7 @@ impl Db {
             }
             t.execute("DELETE FROM memo_tags WHERE memo_id=?1", [memo_id])?;
             add_tags_to(t, &MEMO_TAGS, &memo_id, tags, true)?;
+            t.execute("UPDATE memos SET updated_at=?2 WHERE id=?1", params![memo_id, now_iso()])?;
             Ok(memo_tags(t, memo_id)?)
         })
     }
