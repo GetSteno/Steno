@@ -1,19 +1,20 @@
 //! Double-press shortcuts (`hotkeys` command, `docs/contracts.md` §2) on X11: a worker thread
 //! listens to XInput2 raw key events, which are delivered to every client whichever window has
-//! the focus and without grabbing anything (a key is never swallowed). Wayland sessions without
-//! XWayland have no X server, so nothing is watched there.
+//! the focus and without grabbing anything (a key is never swallowed). Keys are watched only
+//! while there is a binding: the worker starts with the first one and lets go of the X server
+//! when the list empties. Wayland sessions are never watched, even with XWayland.
 //!
 //! Privacy: key codes and keysyms stay in this module. Only the binding ids leave it, and the
 //! log holds nothing but `hotkey <id> pressed`.
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use x11rb::connection::Connection;
 use x11rb::protocol::Event;
 use x11rb::protocol::xinput::{self, ConnectionExt as _, XIEventMask};
-use x11rb::protocol::xproto::ConnectionExt as _;
+use x11rb::protocol::xproto::{AtomEnum, ClientMessageEvent, ConnectionExt as _, CreateWindowAux, EventMask, Window, WindowClass};
 use x11rb::rust_connection::RustConnection;
 
 use steno_audio_common::hotkeys::{self, HotkeyBinding, KeyInput, Matcher, Mod};
@@ -57,12 +58,28 @@ impl KeyTracker {
     }
 }
 
-/// The matcher, shared by `update` and the worker. Locks are held for a few instructions only.
-type Shared = Arc<Mutex<Matcher>>;
-
-fn lock(m: &Shared) -> MutexGuard<'_, Matcher> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
+/// What `update` and the worker share.
+struct State {
+    matcher: Matcher,
+    /// The worker thread was started (with the first binding). It lives as long as the process.
+    started: bool,
+    /// Wakes the worker's event loop, which then lets go of the X server if there is no binding
+    /// left. Set by the worker while it is connected.
+    wake: Option<Box<dyn Fn() + Send>>,
 }
+
+/// The state and the signal of its changes. Locks are held for a few instructions only.
+struct Shared {
+    state: Mutex<State>,
+    changed: Condvar,
+}
+
+fn lock(shared: &Shared) -> MutexGuard<'_, State> {
+    shared.state.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Starts the worker thread.
+type Spawn = Box<dyn Fn(Arc<Shared>) + Send>;
 
 /// A Wayland session: XWayland may be there (`DISPLAY` set) but it sees keys only while an X11
 /// window has the focus, so nothing is watched. Takes the values of `WAYLAND_DISPLAY` and
@@ -94,8 +111,8 @@ impl Unavailable {
     }
 }
 
-/// Emits events while the caller still holds the matcher lock, so a `pressed` can never be sent
-/// after the `released` of a later `update` (lock order: matcher, then stdout).
+/// Emits events while the caller still holds the state lock, so a `pressed` can never be sent
+/// after the `released` of a later `update` (lock order: state, then stdout).
 fn emit(events: Vec<(String, bool)>) {
     for (id, pressed) in events {
         if pressed {
@@ -105,42 +122,77 @@ fn emit(events: Vec<(String, bool)>) {
     }
 }
 
-/// Watches the double-press shortcuts. The worker thread lives as long as the process.
+/// Watches the double-press shortcuts. Nothing runs before the first binding.
 pub(crate) struct Hotkeys {
-    matcher: Shared,
+    shared: Arc<Shared>,
+    spawn: Spawn,
 }
 
 impl Hotkeys {
-    pub(crate) fn start() -> Hotkeys {
-        let matcher: Shared = Arc::new(Mutex::new(Matcher::new(vec![])));
-        let worker = matcher.clone();
-        let spawned = std::thread::Builder::new().name("hotkeys".into()).spawn(move || run(&worker));
-        if let Err(e) = spawned {
-            log::warn(&format!("hotkeys unavailable: {e}"));
-        }
-        Hotkeys { matcher }
+    pub(crate) fn new() -> Hotkeys {
+        Hotkeys::with_spawn(Box::new(spawn_worker))
     }
 
-    /// Replaces the bindings. A hold hotkey still held is released first (never stuck on).
+    fn with_spawn(spawn: Spawn) -> Hotkeys {
+        let state = State { matcher: Matcher::new(vec![]), started: false, wake: None };
+        Hotkeys { shared: Arc::new(Shared { state: Mutex::new(state), changed: Condvar::new() }), spawn }
+    }
+
+    /// Replaces the bindings. A hold hotkey still held is released first (never stuck on). The
+    /// first binding starts the worker; without any, the worker lets go of the X server.
     pub(crate) fn update(&self, bindings: Vec<HotkeyBinding>) {
-        let mut matcher = lock(&self.matcher);
-        emit(matcher.release_all());
-        *matcher = Matcher::new(bindings);
+        let mut state = lock(&self.shared);
+        emit(state.matcher.release_all());
+        state.matcher = Matcher::new(bindings);
+        if state.matcher.is_empty() {
+            if let Some(wake) = &state.wake {
+                wake();
+            }
+        } else if !state.started {
+            state.started = true;
+            (self.spawn)(self.shared.clone());
+        }
+        self.shared.changed.notify_all();
     }
 }
 
-fn run(matcher: &Shared) {
+fn spawn_worker(shared: Arc<Shared>) {
+    let spawned = std::thread::Builder::new().name("hotkeys".into()).spawn(move || run(&shared));
+    if let Err(e) = spawned {
+        log::warn(&format!("hotkeys unavailable: {e}"));
+    }
+}
+
+fn run(shared: &Shared) {
+    // The session does not change while the process runs: a Wayland session or the lack of a
+    // display is reported once, and the worker ends.
+    let env = |name| std::env::var(name).ok();
+    if wayland_session(env("WAYLAND_DISPLAY").as_deref(), env("XDG_SESSION_TYPE").as_deref()) {
+        log::info(Unavailable::Wayland.text());
+        return;
+    }
+    if std::env::var_os("DISPLAY").is_none() {
+        log::info(Unavailable::NoServer.text());
+        return;
+    }
     let mut reported = false;
     loop {
-        if let Err(why) = watch(matcher)
-            && !reported
-        {
-            reported = true;
-            log::info(why.text());
+        // Nothing to watch: no connection, no retry.
+        drop(shared.changed.wait_while(lock(shared), |s| s.matcher.is_empty()).unwrap_or_else(|e| e.into_inner()));
+        let result = watch(shared);
+        // The connection is gone (dropped with the last reference, held by `wake`): let go of any
+        // hold.
+        let mut state = lock(shared);
+        state.wake = None;
+        emit(state.matcher.release_all());
+        if let Err(why) = result {
+            if !reported {
+                reported = true;
+                log::info(why.text());
+            }
+            // Look for the server again later, or never if the bindings go first.
+            drop(shared.changed.wait_timeout_while(state, RETRY, |s| !s.matcher.is_empty()).unwrap_or_else(|e| e.into_inner()));
         }
-        // The connection is gone: let go of any hold, then look for the server again.
-        emit(lock(matcher).release_all());
-        std::thread::sleep(RETRY);
     }
 }
 
@@ -154,21 +206,32 @@ fn lost<E>(_: E) -> Unavailable {
     Unavailable::NoServer
 }
 
-/// Connects and feeds the matcher until the connection breaks. Always returns `Err`: the reason
-/// nothing is (or no longer) watched.
-fn watch(matcher: &Shared) -> Result<(), Unavailable> {
-    let env = |name| std::env::var(name).ok();
-    if wayland_session(env("WAYLAND_DISPLAY").as_deref(), env("XDG_SESSION_TYPE").as_deref()) {
-        return Err(Unavailable::Wayland);
-    }
-    std::env::var_os("DISPLAY").ok_or(Unavailable::NoServer)?;
+/// Sends an event to the worker's own window: its event loop wakes up.
+fn wake(conn: &RustConnection, window: Window) {
+    let event = ClientMessageEvent::new(32, window, AtomEnum::NONE, [0u32; 5]);
+    // A broken connection ends the worker's loop anyway.
+    let _ = conn.send_event(false, window, EventMask::NO_EVENT, event);
+    let _ = conn.flush();
+}
+
+/// Connects and feeds the matcher until there is no binding left (`Ok`) or the connection
+/// breaks (`Err`: the reason nothing is, or no longer, watched).
+fn watch(shared: &Shared) -> Result<(), Unavailable> {
     let (conn, screen) = x11rb::connect(None).map_err(lost)?;
+    let conn = Arc::new(conn);
     let root = conn.setup().roots.get(screen).ok_or(Unavailable::NoServer)?.root;
     // Ask for 2.2: the server answers with the version it supports.
     let version = conn.xinput_xi_query_version(2, 2).map_err(lost)?.reply().map_err(no_xinput)?;
     if !raw_events_supported(version.major_version, version.minor_version) {
         return Err(Unavailable::NoXInput);
     }
+    // An unmapped input-only window: an event sent to it with no mask reaches this client only,
+    // which is how `update` wakes the loop below.
+    let window = conn.generate_id().map_err(lost)?;
+    conn.create_window(0, window, root, 0, 0, 1, 1, 0, WindowClass::INPUT_ONLY, 0, &CreateWindowAux::new())
+        .map_err(lost)?
+        .check()
+        .map_err(lost)?;
     let mask = XIEventMask::RAW_KEY_PRESS | XIEventMask::RAW_KEY_RELEASE;
     conn.xinput_xi_select_events(root, &[xinput::EventMask { deviceid: ALL_MASTER_DEVICES, mask: vec![mask] }])
         .map_err(lost)?
@@ -177,17 +240,31 @@ fn watch(matcher: &Shared) -> Result<(), Unavailable> {
 
     let mut tracker = KeyTracker::default();
     let _ = tracker.set_map(keyboard_map(&conn).map_err(lost)?);
+    {
+        let mut state = lock(shared);
+        if state.matcher.is_empty() {
+            return Ok(());
+        }
+        let waker = conn.clone();
+        state.wake = Some(Box::new(move || wake(&waker, window)));
+    }
     let origin = Instant::now();
     loop {
         let (keycode, pressed) = match conn.wait_for_event().map_err(lost)? {
             Event::XinputRawKeyPress(e) => (e.detail, true),
             Event::XinputRawKeyRelease(e) => (e.detail, false),
+            Event::ClientMessage(e) if e.window == window => {
+                if lock(shared).matcher.is_empty() {
+                    return Ok(());
+                }
+                continue;
+            }
             Event::MappingNotify(_) => {
                 let held = tracker.set_map(keyboard_map(&conn).map_err(lost)?);
                 let at_ms = elapsed_ms(origin);
-                let mut matcher = lock(matcher);
+                let mut state = lock(shared);
                 for m in held {
-                    emit(matcher.feed(KeyInput::Up(m), at_ms));
+                    emit(state.matcher.feed(KeyInput::Up(m), at_ms));
                 }
                 continue;
             }
@@ -195,8 +272,8 @@ fn watch(matcher: &Shared) -> Result<(), Unavailable> {
         };
         let Ok(keycode) = u8::try_from(keycode) else { continue };
         let Some(input) = tracker.input(keycode, pressed) else { continue };
-        let mut matcher = lock(matcher);
-        emit(matcher.feed(input, elapsed_ms(origin)));
+        let mut state = lock(shared);
+        emit(state.matcher.feed(input, elapsed_ms(origin)));
     }
 }
 
@@ -222,6 +299,8 @@ fn keyboard_map(conn: &RustConnection) -> Result<HashMap<u8, Mod>, x11rb::errors
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
     use super::*;
 
     #[test]
@@ -268,6 +347,41 @@ mod tests {
         assert!(raw_events_supported(2, 1));
         assert!(raw_events_supported(2, 2));
         assert!(raw_events_supported(3, 0));
+    }
+
+    fn binding(id: &str, keys: &str) -> HotkeyBinding {
+        HotkeyBinding::parse(id, keys, false).unwrap()
+    }
+
+    #[test]
+    fn the_worker_starts_with_the_first_binding_and_lets_go_without_any() {
+        let spawned = Arc::new(AtomicUsize::new(0));
+        let counter = spawned.clone();
+        let hotkeys = Hotkeys::with_spawn(Box::new(move |_| {
+            counter.fetch_add(1, Ordering::SeqCst);
+        }));
+        // No binding: no worker, so no X connection, no log line and no retry.
+        hotkeys.update(vec![]);
+        hotkeys.update(vec![]);
+        assert_eq!(spawned.load(Ordering::SeqCst), 0);
+        hotkeys.update(vec![binding("mark", "Alt+Alt")]);
+        hotkeys.update(vec![binding("mark", "Shift+Shift")]);
+        assert_eq!(spawned.load(Ordering::SeqCst), 1);
+
+        // Once connected, the worker leaves a way to wake it: an empty list uses it, a new list
+        // does not, and the worker keeps it until it lets go of the X server.
+        let woken = Arc::new(AtomicUsize::new(0));
+        let counter = woken.clone();
+        lock(&hotkeys.shared).wake = Some(Box::new(move || {
+            counter.fetch_add(1, Ordering::SeqCst);
+        }));
+        hotkeys.update(vec![binding("mark", "Alt+Alt")]);
+        assert_eq!(woken.load(Ordering::SeqCst), 0);
+        hotkeys.update(vec![]);
+        hotkeys.update(vec![binding("mark", "Alt+Alt")]);
+        hotkeys.update(vec![]);
+        assert_eq!(woken.load(Ordering::SeqCst), 2);
+        assert_eq!(spawned.load(Ordering::SeqCst), 1);
     }
 
     #[test]

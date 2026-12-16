@@ -92,7 +92,8 @@ the protocol controller (`controller.rs`, which drives these) and the command-li
 ## Double-press shortcuts
 
 Shortcuts such as `Alt+Alt` (the `hotkeys` command) work in **X11 sessions only**: `hotkeys.rs`
-listens to XInput 2.1+ raw key events, which never swallow a key. In a Wayland session (even with
+listens to XInput 2.1+ raw key events, which never swallow a key, and only while at least one
+double-press shortcut is set (no X connection otherwise). In a Wayland session (even with
 XWayland, which sees keys only while an X11 window has the focus) or without an X server, the
 sidecar logs `hotkeys unavailable: ...` once and the desktop actions remain. `Fn` bindings are
 skipped. Only the binding id is logged and sent, never a key.

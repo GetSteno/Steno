@@ -165,6 +165,11 @@ impl Matcher {
         Matcher { bindings, down: BTreeSet::new(), clean: false, pending: None, last_tap: None, active: Vec::new() }
     }
 
+    /// No binding: there is nothing to watch.
+    pub fn is_empty(&self) -> bool {
+        self.bindings.is_empty()
+    }
+
     /// Feeds one key event; returns the (id, pressed) events it produces, in order.
     pub fn feed(&mut self, input: KeyInput, at_ms: u64) -> Vec<(String, bool)> {
         let mut out = Vec::new();
@@ -341,6 +346,12 @@ mod tests {
         ];
         let kept: Vec<String> = supported(all).into_iter().map(|b| b.id).collect();
         assert_eq!(kept, vec!["aside", "toggle"]);
+    }
+
+    #[test]
+    fn a_matcher_without_bindings_is_empty() {
+        assert!(Matcher::new(vec![]).is_empty());
+        assert!(!Matcher::new(vec![HotkeyBinding::parse("aside", "Alt+Alt", true).unwrap()]).is_empty());
     }
 
     #[test]

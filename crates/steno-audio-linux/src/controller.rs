@@ -100,7 +100,7 @@ impl Controller {
             mic_muted: false,
             input_selection: None,
             capture_request: vec![],
-            hotkeys: Hotkeys::start(),
+            hotkeys: Hotkeys::new(),
             devices: DeviceSnapshot::default(),
             last_devices: None,
             devices_due: None,
