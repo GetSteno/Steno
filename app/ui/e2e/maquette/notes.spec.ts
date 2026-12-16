@@ -15,6 +15,8 @@ test('write, tag, find and delete a note, by keyboard only', async ({ page }) =>
   await expect(page).toHaveURL(/#\/notes\/new/);
   const editor = main.getByRole('region', { name: 'Détail de la note' });
   const title = editor.getByRole('textbox', { name: 'Titre de la note' });
+  // A new note focuses its body once mounted: wait for it, or it could take the focus back from the title.
+  await expect(editor.getByRole('textbox', { name: 'Texte de la note' })).toBeFocused();
   await title.focus();
   await page.keyboard.type('Plan de la rétro');
   // The note is created on the first input: the route becomes /notes/<id>.
@@ -39,6 +41,7 @@ test('write, tag, find and delete a note, by keyboard only', async ({ page }) =>
   await expect(list.getByRole('link', { name: /Plan de la rétro/ })).toContainText('ORION');
   await expect(list.getByRole('link', { name: /Plan de la rétro/ })).toContainText('idée');
 
+  // Leaving the editor flushes the autosave, so the body is saved before Search looks for it.
   // Search finds it by its text, and the hit opens the note.
   await page.goto('/#/search');
   await page.getByRole('searchbox', { name: 'Rechercher dans toutes les réunions' }).focus();

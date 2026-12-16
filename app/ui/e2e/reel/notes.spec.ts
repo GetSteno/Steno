@@ -14,6 +14,7 @@ test('notes: a typed note survives a reload, is found by Search and can be made 
   try {
     await go(page, '/notes/new');
     const editor = main(page).getByRole('region', { name: 'Détail de la note' });
+    await expect(editor.getByRole('textbox', { name: 'Texte de la note' })).toBeFocused();
     await editor.getByRole('textbox', { name: 'Titre de la note' }).fill('Carnet des lanternes');
     await expect(page).toHaveURL(/#\/notes\/\d+/);
     memoId = Number(/notes\/(\d+)/.exec(page.url())![1]);
