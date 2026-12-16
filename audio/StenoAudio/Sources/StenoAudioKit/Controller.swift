@@ -15,9 +15,9 @@ actor Controller {
     private let deviceWatcher = AudioDeviceWatcher()
     private let feedback = FeedbackPlayer()
     private var session: CaptureSession?
+    /// Watches the double-press shortcuts of the `hotkeys` command (listen-only event tap).
+    private lazy var hotkeyMonitor = HotkeyMonitor(send: { [output] in output.send($0) })
     /// Micro coupé dans Sténo : appliqué aussi à la capture suivante.
-    /// Double-press shortcuts of the last `hotkeys` command (nothing watches them yet).
-    private var hotkeys: [HotkeyBinding] = []
     private var micMuted = false
     /// Capture drain owns the WAV files until their final headers are written and
     /// the files close. Post-processing and the stopped acknowledgement wait for it.
@@ -128,8 +128,7 @@ actor Controller {
             Log.info("apps surveillées : \(apps.isEmpty ? "aucune" : apps.map(\.id).joined(separator: ", "))")
 
         case let .hotkeys(bindings):
-            // Rien n'écoute encore le clavier : les raccourcis sont seulement mémorisés.
-            hotkeys = bindings
+            hotkeyMonitor.update(bindings)
             Log.info("hotkeys: \(bindings.count) binding(s)")
 
         case let .start(options):
@@ -211,6 +210,8 @@ actor Controller {
 
         case .permissions:
             output.send(.permissions(permissions.snapshot()))
+            // The Accessibility permission may have just been granted.
+            hotkeyMonitor.retryIfNeeded()
 
         case let .calendarEvents(from, to):
             let start = from ?? Date()
@@ -223,6 +224,7 @@ actor Controller {
             Task {
                 await tracker.request(kind)
                 out.send(.permissions(tracker.snapshot()))
+                self.hotkeyMonitor.retryIfNeeded()
             }
 
         case .shutdown:
@@ -640,6 +642,7 @@ actor Controller {
         shuttingDown = true
         Log.info("arrêt (\(reason))")
         monitor.stop()
+        hotkeyMonitor.update([])
         deviceWatcher.stop()
         feedback.stop()
         for job in jobProcesses.values {
