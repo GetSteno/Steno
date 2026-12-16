@@ -834,5 +834,15 @@ const en: Record<string, string> = {
   '{n} personnes trouvées': '{n} people found',
   'Personnes': 'People',
   'Colonne': 'Column',
+  'Titre 1': 'Heading 1',
+  'Titre 2': 'Heading 2',
+  'Titre 3': 'Heading 3',
+  'Liste à puces': 'Bulleted list',
+  'Liste numérotée': 'Numbered list',
+  'Liste de cases': 'Checklist',
+  'Citation': 'Quote',
+  'Bloc de code': 'Code block',
+  'Tableau': 'Table',
+  'Séparateur': 'Divider',
 };
 export default en;
