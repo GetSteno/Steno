@@ -161,8 +161,10 @@ function prefixFor(kind: Block, index: number): string {
 export function setBlock(kind: Block): StateCommand {
   return ({ state, dispatch }) => {
     const doc = state.doc;
-    const first = doc.lineAt(state.selection.main.from).number;
-    const last = doc.lineAt(state.selection.main.to).number;
+    const { from, to } = state.selection.main;
+    const first = doc.lineAt(from).number;
+    // A triple-click selects the line and its line break: `to` is then the next line's start.
+    const last = doc.lineAt(to > from && doc.lineAt(to).from === to ? to - 1 : to).number;
     const lines = [];
     for (let n = first; n <= last; n++) lines.push(doc.line(n));
     const same = lines.every((l) => kindOf(PREFIX.exec(l.text)?.[2]) === kind);

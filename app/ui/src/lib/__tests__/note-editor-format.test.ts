@@ -79,6 +79,9 @@ describe('insertLink', () => {
 });
 
 describe('setBlock', () => {
+  it('leaves the next line alone after a triple-click selection', () => {
+    expect(run(setBlock('h1'), 'un\ndeux', sel(0, 3))).toBe('# un\ndeux');
+  });
   it('replaces an existing prefix', () => {
     expect(run(setBlock('h2'), '# Titre', cur(3))).toBe('## Titre');
     expect(run(setBlock('task'), '- un', cur(2))).toBe('- [ ] un');

@@ -113,9 +113,11 @@ describe('live preview', () => {
     expect(v.state.doc.toString()).toBe('- [ ] a\n\nfin');
   });
 
-  it('opens https and mailto links only', async () => {
+  it('opens https links only (what `openExternal` lets through)', async () => {
     expect(SAFE_LINK.test('https://exemple.org')).toBe(true);
-    expect(SAFE_LINK.test('mailto:alice@exemple.org')).toBe(true);
+    expect(SAFE_LINK.test('http://exemple.org')).toBe(true);
+    expect(SAFE_LINK.test('http:exemple.org')).toBe(false);
+    expect(SAFE_LINK.test('mailto:alice@exemple.org')).toBe(false);
     expect(SAFE_LINK.test('javascript:alert(1)')).toBe(false);
 
     const openLink = vi.fn();
@@ -133,6 +135,13 @@ describe('live preview', () => {
     expect(v.contentDOM.querySelector('.cm-link')).toBeNull();
     mousedown(lines(v)[0].querySelector('span') ?? lines(v)[0]);
     expect(openLink).not.toHaveBeenCalled();
+  });
+
+  it('names a checkbox after its task, or "Tâche" when it has none', async () => {
+    const doc = '- [ ] relire\n- [x] \n\nfin';
+    const v = await make(doc, doc.length);
+    const names = [...v.contentDOM.querySelectorAll('input[type="checkbox"]')].map((b) => b.getAttribute('aria-label'));
+    expect(names).toEqual(['relire', 'Tâche']);
   });
 
   it('strips the angle brackets around a link destination', async () => {

@@ -14,9 +14,13 @@ import {
 } from '@codemirror/view';
 import { tags } from '@lezer/highlight';
 import type { SyntaxNode } from '@lezer/common';
+import { t } from '../i18n.svelte';
 
-/** Links that may open: the same rule as `lib/markdown.ts`. Anything else does nothing. */
-export const SAFE_LINK = /^(https?:|mailto:)/i;
+/**
+ * Links that may open: what `openExternal` (`lib/api.ts`) lets through. Anything else does
+ * nothing. `mailto:` waits for `openExternal` to accept it.
+ */
+export const SAFE_LINK = /^https?:\/\//i;
 
 class BulletWidget extends WidgetType {
   eq(): boolean {
@@ -210,7 +214,7 @@ export function previewDecorations(
             if (!raw(n.from, n.to)) {
               const checked = doc.sliceString(n.from + 1, n.from + 2) !== ' ';
               const label = doc.sliceString(n.to, doc.lineAt(n.from).to).trim();
-              replace(n.from, n.to, Decoration.replace({ widget: new CheckboxWidget(checked, label) }));
+              replace(n.from, n.to, Decoration.replace({ widget: new CheckboxWidget(checked, label || t('Tâche')) }));
             }
             return;
           case 'HorizontalRule':
@@ -264,7 +268,6 @@ const highlight = HighlightStyle.define([
 ]);
 
 const theme = EditorView.baseTheme({
-  '.cm-h1, .cm-h2, .cm-h3, .cm-h4, .cm-h5, .cm-h6': { paddingTop: '0.4em' },
   '.cm-link': {
     color: 'var(--accent-text)',
     textDecoration: 'underline',

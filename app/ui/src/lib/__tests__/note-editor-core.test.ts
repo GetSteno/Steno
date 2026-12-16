@@ -64,6 +64,25 @@ describe('note editor core', () => {
     expect(v.state.doc.toString()).toBe('x');
   });
 
+  it('replaceDoc drops the undo history: undo never writes old text back', () => {
+    const onChange = vi.fn();
+    const v = make('alpha foo beta', onChange);
+    v.dispatch({
+      changes: { from: 6, to: 10 },
+      userEvent: 'delete.backward',
+    });
+    expect(v.state.doc.toString()).toBe('alpha beta');
+    onChange.mockClear();
+    replaceDoc(v, 'alpha beta gamma (edited in another window)');
+    undo(v);
+    expect(v.state.doc.toString()).toBe('alpha beta gamma (edited in another window)');
+    expect(onChange).not.toHaveBeenCalled();
+    // Typing after a reload is undoable again.
+    v.dispatch({ changes: { from: 0, insert: 'x' }, userEvent: 'input.type' });
+    expect(undo(v)).toBe(true);
+    expect(v.state.doc.toString()).toBe('alpha beta gamma (edited in another window)');
+  });
+
   it('exposes the accessible name and data-memo-body', () => {
     const v = make('');
     expect(v.contentDOM.getAttribute('aria-label')).toBe('Texte de la note');

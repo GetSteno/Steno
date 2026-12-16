@@ -843,6 +843,7 @@ const en: Record<string, string> = {
   'Citation': 'Quote',
   'Bloc de code': 'Code block',
   'Tableau': 'Table',
+  'Tâche': 'Task',
   'Séparateur': 'Divider',
   'Mise en forme': 'Formatting',
   'Gras': 'Bold',

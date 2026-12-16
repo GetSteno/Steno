@@ -289,8 +289,8 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
   actions with their checks, standing decisions), your extracts and your notes outside meetings
   (`list_notes`, `get_note`), and filters every tool by project.
 - **Notes outside meetings**: the "Notes" section (second in the sidebar) keeps what is not a
-  meeting: a title, a Markdown text saved as you type and shown as you type it (live preview), with a
-  formatting bar, ⌘B / ⌘I / ⌘K / ⌘E (Ctrl on Linux), lists that continue on Enter and a `/` menu,
+  meeting: a title, a Markdown text saved as you type and shown formatted in place (live preview), with a
+  formatting bar, ⌘B / ⌘I / ⌘K / ⌘E (Ctrl on Linux and Windows), lists that continue on Enter and a `/` menu,
   your own tags (the same list as meetings),
   an optional project and a "Confidential" switch. A note in a confidential project is
   confidential, and stays so if the project is deleted, moved or made public. Search, the tag

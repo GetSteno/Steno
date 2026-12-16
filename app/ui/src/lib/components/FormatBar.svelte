@@ -19,7 +19,7 @@
     { label: t('Code'), key: 'E', glyph: '<>', command: toggleMark('code') },
     { label: t('Lien'), key: 'K', icon: 'link', command: insertLink },
     { label: t('Liste à puces'), glyph: '•', command: setBlock('bullet') },
-    { label: t('Liste numérotée'), glyph: '⒈', command: setBlock('ordered') },
+    { label: t('Liste numérotée'), glyph: '', command: setBlock('ordered') },
     { label: t('Liste de cases'), glyph: '☐', command: setBlock('task') },
     { label: t('Citation'), glyph: '❝', command: setBlock('quote') },
     { label: t('Tableau'), glyph: '⊞', command: insertTable },
@@ -46,7 +46,7 @@
       onmousedown={(e) => e.preventDefault()}
       onclick={() => run(b.command)}
     >
-      {#if b.icon}<Icon name={b.icon} size={14} />{:else}<span aria-hidden="true">{b.glyph}</span>{/if}
+      {#if b.icon}<Icon name={b.icon} size={14} />{:else}<span aria-hidden="true" class:ordered={b.label === t('Liste numérotée')}>{b.glyph}</span>{/if}
     </button>
   {/each}
 </div>
@@ -73,4 +73,6 @@
   .italic { font-style: italic; }
   .strike { text-decoration: line-through; }
   .mono { font-family: var(--mono); }
+  /* "1." drawn by CSS: axe reads a text glyph as visible text missing from the button's name. */
+  .ordered::before { content: '1.'; }
 </style>

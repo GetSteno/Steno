@@ -36,8 +36,7 @@
       placeholder: untrack(() => placeholder),
       onChange: (text) => onchange(text),
       onBlur: () => onblur(),
-      // The live preview only hands over https, http and mailto addresses; `openExternal` and
-      // the app's opener permission let only web addresses through.
+      // The live preview only hands over web addresses (http and https), as `openExternal` does.
       openLink: (url) => void openExternal(url),
       // Above the default keymap, which binds Mod-i to "select parent syntax".
       extensions: [Prec.high(keymap.of(formatKeymap)), slashMenu()],
