@@ -54,11 +54,7 @@ pub(crate) fn update_memo(
     confidential: Option<bool>,
 ) -> R<Memo> {
     main_window_only(&window)?;
-    let project_id = match (project_id, clear_project.unwrap_or(false)) {
-        (Some(p), _) => Some(Some(p)),
-        (None, true) => Some(None),
-        (None, false) => None,
-    };
+    let project_id = project_patch(project_id, clear_project);
     st.core.update_memo(id, MemoInput { title, body, project_id, confidential }).map_err(er)
 }
 
@@ -73,4 +69,29 @@ pub(crate) fn delete_memo(window: tauri::WebviewWindow, st: State<'_, AppState>,
 pub(crate) fn set_memo_tags(window: tauri::WebviewWindow, st: State<'_, AppState>, id: i64, tags: Vec<String>) -> R<Vec<String>> {
     main_window_only(&window)?;
     st.core.set_memo_tags(id, &tags).map_err(er)
+}
+
+/// `Some(Some(p))`: file in `p`; `Some(None)`: no project; `None`: leave it. `clearProject` wins
+/// over a `projectId`, as in the HTTP dispatcher.
+fn project_patch(project_id: Option<i64>, clear_project: Option<bool>) -> Option<Option<i64>> {
+    if clear_project == Some(true) {
+        Some(None)
+    } else {
+        project_id.map(Some)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::project_patch;
+
+    #[test]
+    fn project_patch_tells_leave_file_and_clear_apart() {
+        assert_eq!(project_patch(None, None), None);
+        assert_eq!(project_patch(None, Some(false)), None);
+        assert_eq!(project_patch(Some(3), None), Some(Some(3)));
+        assert_eq!(project_patch(Some(3), Some(false)), Some(Some(3)));
+        assert_eq!(project_patch(None, Some(true)), Some(None));
+        assert_eq!(project_patch(Some(3), Some(true)), Some(None));
+    }
 }

@@ -393,7 +393,7 @@ export const api = {
   setMeetingTags: (id: string, tags: string[]) => call<string[]>('set_meeting_tags', { id, tags }),
   /** Adds and removes tags on several meetings; returns how many changed. */
   tagMeetings: (ids: string[], add: string[], remove: string[]) => call<number>('tag_meetings', { ids, add, remove }),
-  /** Every tag used on a meeting, with its number of meetings. */
+  /** Every tag used on a meeting or a note, with its number of meetings and of notes. */
   listTags: () => call<TagCount[]>('list_tags'),
   /** The notes outside meetings (#1081), most recently changed first. */
   listMemos: (filter?: MemoFilter) => call<Memo[]>('list_memos', { filter }),

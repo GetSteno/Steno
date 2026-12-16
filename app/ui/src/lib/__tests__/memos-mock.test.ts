@@ -3,6 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Memo, SearchHit, TagCount } from '../types';
 import { createMockBackend } from '../mock';
+import { api } from '../api';
 import { meetingTags } from '../tags';
 
 const fresh = () => createMockBackend();
@@ -56,7 +57,7 @@ describe('mock memos', () => {
     const hit = hits.find((h) => h.kind === 'memo');
     expect(hit).toMatchObject({ meeting_id: '', kind: 'memo' });
     expect(typeof hit?.memo_id).toBe('number');
-    const m = await b.invoke<Memo>('create_memo', { body: 'seul', });
+    const m = await b.invoke<Memo>('create_memo', { body: 'seul' });
     await b.invoke('set_memo_tags', { id: m.id, tags: ['seulement-notes'] });
     const tags = await b.invoke<TagCount[]>('list_tags');
     expect(tags.find((x) => x.tag === 'seulement-notes')).toMatchObject({ meetings: 0, memos: 1 });
@@ -69,5 +70,11 @@ describe('mock memos', () => {
     await b.invoke('set_memo_tags', { id: m.id, tags: ['idée'] });
     const md = await b.invoke<string>('export_memo', { id: m.id });
     expect(md).toMatch(/^# Plan\n\nProjet : .+ · #idée\n\nUn\nDeux\n$/);
+  });
+
+  it('api.updateMemo: null removes the project, other patches leave it', async () => {
+    const m = await api.createMemo({ title: 'Plan', projectId: 1 });
+    expect((await api.updateMemo(m.id, { title: 'x' })).project_id).toBe(1);
+    expect((await api.updateMemo(m.id, { projectId: null })).project_id).toBeNull();
   });
 });

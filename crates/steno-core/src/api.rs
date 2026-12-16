@@ -283,9 +283,15 @@ impl Args {
     /// The fields of a note: `projectId` absent leaves the project as it is, `null` takes the note
     /// out of its project.
     fn memo_input(&self) -> Result<MemoInput, ApiError> {
-        let project_id = match self.0.get("projectId") {
-            None => None,
-            Some(_) => Some(self.opt::<i64>("projectId")?),
+        // `clearProject: true` says "no project" where a client cannot send `null` apart from
+        // an absent `projectId` (the Tauri app).
+        let project_id = if self.opt::<bool>("clearProject")?.unwrap_or(false) {
+            Some(None)
+        } else {
+            match self.0.get("projectId") {
+                None => None,
+                Some(_) => Some(self.opt::<i64>("projectId")?),
+            }
         };
         Ok(MemoInput { title: self.opt("title")?, body: self.opt("body")?, project_id, confidential: self.opt("confidential")? })
     }
@@ -910,6 +916,18 @@ mod tests {
         assert_eq!(m["project_id"], Value::Null);
         let listed = dispatch(&core, "list_memos", json!({ "filter": { "noProject": true } })).await.unwrap();
         assert_eq!(listed.as_array().map(Vec::len), Some(1));
+    }
+
+    /// `clearProject: true` takes a note out of its project like `projectId: null`; `false` leaves it.
+    #[tokio::test]
+    async fn clear_project_removes_a_memo_project() {
+        let core = Core::new(crate::Db::open_in_memory().unwrap(), Default::default()).unwrap();
+        let project = core.db().insert_project("Hublot").unwrap();
+        let m = dispatch(&core, "create_memo", json!({ "title": "Idée", "projectId": project })).await.unwrap();
+        let m = dispatch(&core, "update_memo", json!({ "id": m["id"], "clearProject": false })).await.unwrap();
+        assert_eq!(m["project_id"], project);
+        let m = dispatch(&core, "update_memo", json!({ "id": m["id"], "clearProject": true })).await.unwrap();
+        assert_eq!(m["project_id"], Value::Null);
     }
 
     /// Saving settings notifies every window (`steno://settings`): the menu bar panel and the
