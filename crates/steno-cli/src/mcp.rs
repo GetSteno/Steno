@@ -607,7 +607,7 @@ mod tests {
     #[test]
     fn call_once_answers_like_tools_call() {
         let db = Db::open_in_memory().unwrap();
-        db.insert_meeting(&meeting("pub", "Daily ORION")).unwrap();
+        db.insert_meeting(&meeting("pub", "Daily CYGNE")).unwrap();
         let once = call_once(&db, "get_report", Some(r#"{"id":"pub"}"#)).unwrap();
         let msg = json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_report","arguments":{"id":"pub"}}});
         assert_eq!(once, handle(&db, &msg).unwrap()["result"]["structuredContent"]);
@@ -864,7 +864,7 @@ mod tests {
     #[test]
     fn structured_content_is_always_an_object() {
         let db = Db::open_in_memory().unwrap();
-        db.insert_meeting(&meeting("pub", "Daily ORION")).unwrap();
+        db.insert_meeting(&meeting("pub", "Daily CYGNE")).unwrap();
         let args = json!({"id": "pub", "query": "Brindille", "project": null});
         for tool in tools().as_array().unwrap() {
             let name = tool["name"].as_str().unwrap();
@@ -877,7 +877,7 @@ mod tests {
             assert!(r["structuredContent"].is_object(), "{name}: {r}");
         }
         let core = steno_core::core::Core::new(db.clone(), Default::default()).unwrap();
-        let p = core.create_project("Orion").unwrap().project.id;
+        let p = core.create_project("Cygne").unwrap().project.id;
         let msg = json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name": "get_project", "arguments": {"project": p}}});
         assert!(handle(&db, &msg).unwrap()["result"]["structuredContent"].is_object());
         for (tool, key) in [("list_actions", "actions"), ("list_decisions", "decisions"), ("list_projects", "projects")] {
@@ -1008,7 +1008,7 @@ mod tests {
         next.status = "planned".into();
         next.started_at = "2026-12-30T10:00:00+01:00".into();
         db.insert_meeting(&next).unwrap();
-        db.insert_meeting(&meeting("pub", "Daily ORION")).unwrap(); // 2026-11-26
+        db.insert_meeting(&meeting("pub", "Daily CYGNE")).unwrap(); // 2026-11-26
         let r = call_tool(&db, "list_meetings", &json!({})).unwrap();
         let ids: Vec<&str> = r["meetings"].as_array().unwrap().iter().map(|m| m["id"].as_str().unwrap()).collect();
         assert_eq!(ids, ["pub", "old"]);
@@ -1025,14 +1025,14 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let db = Db::open(&dir.path().join("steno.db")).unwrap();
         let core = steno_core::core::Core::new(db.clone(), Default::default()).unwrap();
-        let orion = core.create_project("Orion").unwrap().project.id;
+        let cygne = core.create_project("Cygne").unwrap().project.id;
         db.insert_meeting(&steno_core::model::Meeting {
             ended_at: Some("2026-11-26T11:00:00+01:00".into()),
-            ..meeting("o", "Daily ORION")
+            ..meeting("o", "Daily CYGNE")
         })
         .unwrap();
-        core.set_meeting_project("o", Some(orion)).unwrap();
-        db.save_report("o", "# Daily ORION\n\nBrindille", None, None, false).unwrap();
+        core.set_meeting_project("o", Some(cygne)).unwrap();
+        db.save_report("o", "# Daily CYGNE\n\nBrindille", None, None, false).unwrap();
         core.set_meeting_tags("o", &["Recrutement".into(), "à relire".into()]).unwrap();
         let mut free = meeting("x", "Point libre");
         free.started_at = "2026-11-20T10:00:00+01:00".into();
@@ -1042,8 +1042,8 @@ mod tests {
         assert_eq!(
             all["meetings"][0],
             json!({
-                "id": "o", "title": "Daily ORION", "started_at": "2026-11-26T10:30:00+01:00",
-                "ended_at": "2026-11-26T11:00:00+01:00", "status": "done", "project_id": orion,
+                "id": "o", "title": "Daily CYGNE", "started_at": "2026-11-26T10:30:00+01:00",
+                "ended_at": "2026-11-26T11:00:00+01:00", "status": "done", "project_id": cygne,
                 "tags": ["à relire", "Recrutement"], "has_report": true
             })
         );
@@ -1054,7 +1054,7 @@ mod tests {
                 "status": "done", "project_id": null, "tags": [], "has_report": false
             })
         );
-        for project in [json!(orion), json!("orion")] {
+        for project in [json!(cygne), json!("cygne")] {
             let only = call_tool(&db, "list_meetings", &json!({"project": project})).unwrap();
             let ids: Vec<&str> = only["meetings"].as_array().unwrap().iter().map(|m| m["id"].as_str().unwrap()).collect();
             assert_eq!(ids, ["o"], "{project}");
@@ -1066,7 +1066,7 @@ mod tests {
     fn list_meetings_pages_after_leaving_confidential_out() {
         let db = Db::open_in_memory().unwrap();
         for (id, day, secret) in [("a", 10, false), ("s1", 11, true), ("b", 12, false), ("s2", 13, true), ("c", 14, false)] {
-            let mut m = meeting(id, "Daily ORION");
+            let mut m = meeting(id, "Daily CYGNE");
             m.started_at = format!("2026-11-{day:02}T10:00:00+01:00");
             m.confidential = secret;
             db.insert_meeting(&m).unwrap();
@@ -1087,7 +1087,7 @@ mod tests {
     #[test]
     fn transcript_window_bounds_are_applied_or_refused() {
         let db = Db::open_in_memory().unwrap();
-        db.insert_meeting(&meeting("pub", "Daily ORION")).unwrap();
+        db.insert_meeting(&meeting("pub", "Daily CYGNE")).unwrap();
         for (i, ts) in ["2026-11-26T10:30:00+01:00", "2026-11-26T10:41:00+01:00", "2026-11-26T10:50:00+01:00"].iter().enumerate() {
             db.insert_segment(&steno_core::db::NewSegment {
                 meeting_id: "pub".into(),
@@ -1126,7 +1126,7 @@ mod tests {
     #[test]
     fn transcript_comes_in_pages() {
         let db = Db::open_in_memory().unwrap();
-        db.insert_meeting(&meeting("long", "Revue ORION")).unwrap();
+        db.insert_meeting(&meeting("long", "Revue CYGNE")).unwrap();
         for i in 0..1000 {
             db.insert_segment(&steno_core::db::NewSegment {
                 meeting_id: "long".into(),
@@ -1237,7 +1237,7 @@ mod tests {
     #[test]
     fn confidential_meetings_and_asides_left_out() {
         let db = Db::open_in_memory().unwrap();
-        for (id, title) in [("pub", "Daily ORION"), ("conf", "Point RH")] {
+        for (id, title) in [("pub", "Daily CYGNE"), ("conf", "Point RH")] {
             db.insert_meeting(&meeting(id, title)).unwrap();
             db.insert_segment(&steno_core::db::NewSegment {
                 meeting_id: id.into(),
@@ -1262,7 +1262,7 @@ mod tests {
         db.set_confidential("conf", true).unwrap();
         let call = |name: &str, args: Value| call_tool(&db, name, &args);
         let found = call("search_meetings", json!({"query": "Brindille"})).unwrap().to_string();
-        assert!(found.contains("Daily ORION") && !found.contains("Point RH"), "{found}");
+        assert!(found.contains("Daily CYGNE") && !found.contains("Point RH"), "{found}");
         for tool in ["get_meeting", "get_transcript", "get_report"] {
             let conf = call(tool, json!({"id": "conf"})).unwrap_err().to_string();
             let absent = call(tool, json!({"id": "n-existe-pas"})).unwrap_err().to_string();
@@ -1271,10 +1271,10 @@ mod tests {
             assert!(call(tool, json!({"id": "pub"})).is_ok(), "{tool}");
         }
         let d = call("list_decisions", json!({})).unwrap().to_string();
-        assert!(d.contains("Daily ORION") || d.contains("décision Daily"), "{d}");
+        assert!(d.contains("Daily CYGNE") || d.contains("décision Daily"), "{d}");
         assert!(!d.contains("Point RH"), "{d}");
         let a = call("list_actions", json!({})).unwrap().to_string();
-        assert!(a.contains("action Daily ORION") && !a.contains("action Point RH"), "{a}");
+        assert!(a.contains("action Daily CYGNE") && !a.contains("action Point RH"), "{a}");
 
         let q = |origin: &str, query: &str| steno_core::model::Request {
             id: format!("r-{origin}"),
@@ -1307,8 +1307,8 @@ mod tests {
     fn confidential_replacements_and_counters_left_out() {
         let db = Db::open_in_memory().unwrap();
         let core = steno_core::core::Core::new(db.clone(), Default::default()).unwrap();
-        let p = core.create_project("Orion").unwrap().project.id;
-        for (id, title, day) in [("a", "Daily ORION", 10), ("b", "Point RH", 20), ("c", "Revue ORION", 15)] {
+        let p = core.create_project("Cygne").unwrap().project.id;
+        for (id, title, day) in [("a", "Daily CYGNE", 10), ("b", "Point RH", 20), ("c", "Revue CYGNE", 15)] {
             let mut m = meeting(id, title);
             m.started_at = format!("2026-11-{day}T10:30:00+01:00");
             m.project_id = Some(p);
@@ -1334,7 +1334,7 @@ mod tests {
         core.set_confidential("b", true).unwrap();
         core.set_confidential("next", true).unwrap();
         for answer in [
-            call("list_decisions", json!({"project": "Orion"}))["decisions"].clone(),
+            call("list_decisions", json!({"project": "Cygne"}))["decisions"].clone(),
             call("get_meeting", json!({"id": "a"}))["decisions"].clone(),
         ] {
             let d = first(&answer).unwrap();
@@ -1385,10 +1385,10 @@ mod tests {
         let path = dir.path().join("steno.db");
         let db = Db::open(&path).unwrap();
         let core = steno_core::core::Core::new(db.clone(), Default::default()).unwrap();
-        let orion = core.create_project("Orion").unwrap().project.id;
+        let cygne = core.create_project("Cygne").unwrap().project.id;
         let rh = core.create_project("RH").unwrap().project.id;
-        core.update_project(orion, "Orion", "Refonte de l'export.", None, None).unwrap();
-        for (id, title, project) in [("o", "Daily ORION", orion), ("x", "Point libre", 0), ("r", "Point RH", rh)] {
+        core.update_project(cygne, "Cygne", "Refonte de l'export.", None, None).unwrap();
+        for (id, title, project) in [("o", "Daily CYGNE", cygne), ("x", "Point libre", 0), ("r", "Point RH", rh)] {
             db.insert_meeting(&meeting(id, title)).unwrap();
             if project > 0 {
                 core.set_meeting_project(id, Some(project)).unwrap();
@@ -1405,14 +1405,14 @@ mod tests {
         let call = |name: &str, args: Value| call_tool(&db, name, &args);
 
         let list = call("list_projects", json!({})).unwrap().to_string();
-        assert!(list.contains("Orion") && list.contains("Refonte de l'export.") && !list.contains("RH"), "{list}");
+        assert!(list.contains("Cygne") && list.contains("Refonte de l'export.") && !list.contains("RH"), "{list}");
         // By id or name; a confidential project reads exactly like a missing one.
-        let p = call("get_project", json!({"project": "orion"})).unwrap();
-        assert_eq!(p["id"], orion);
+        let p = call("get_project", json!({"project": "cygne"})).unwrap();
+        assert_eq!(p["id"], cygne);
         assert!(
-            p["open_actions"].to_string().contains("action Daily ORION") && p["decisions"].to_string().contains("décision Daily ORION")
+            p["open_actions"].to_string().contains("action Daily CYGNE") && p["decisions"].to_string().contains("décision Daily CYGNE")
         );
-        assert_eq!(call("get_project", json!({"project": orion})).unwrap()["name"], "Orion");
+        assert_eq!(call("get_project", json!({"project": cygne})).unwrap()["name"], "Cygne");
         for missing in [json!(rh), json!("RH"), json!(9999), json!("inconnu")] {
             assert_eq!(call("get_project", json!({"project": missing})).unwrap_err().to_string(), "projet introuvable");
         }
@@ -1426,18 +1426,18 @@ mod tests {
             }
         }
         assert!(call("list_projects", json!({})).is_ok());
-        raw.execute("UPDATE projects SET repo_ids='{' WHERE id=?1", [orion]).unwrap();
-        let err = call("get_project", json!({"project": orion})).unwrap_err().to_string();
+        raw.execute("UPDATE projects SET repo_ids='{' WHERE id=?1", [cygne]).unwrap();
+        let err = call("get_project", json!({"project": cygne})).unwrap_err().to_string();
         assert!(err.contains("illisibles"), "{err}");
-        raw.execute("UPDATE projects SET repo_ids=NULL WHERE id=?1", [orion]).unwrap();
+        raw.execute("UPDATE projects SET repo_ids=NULL WHERE id=?1", [cygne]).unwrap();
 
-        let found = call("search_meetings", json!({"query": "Brindille", "project": orion})).unwrap().to_string();
-        assert!(found.contains("Daily ORION") && !found.contains("Point libre"), "{found}");
+        let found = call("search_meetings", json!({"query": "Brindille", "project": cygne})).unwrap().to_string();
+        assert!(found.contains("Daily CYGNE") && !found.contains("Point libre"), "{found}");
         assert!(call("search_meetings", json!({"query": "Brindille", "project": "RH"})).is_err());
-        let d = call("list_decisions", json!({"project": "Orion"})).unwrap().to_string();
-        assert!(d.contains("décision Daily ORION") && !d.contains("Point libre"), "{d}");
-        let a = call("list_actions", json!({"project": orion})).unwrap().to_string();
-        assert!(a.contains("action Daily ORION") && !a.contains("action Point libre"), "{a}");
+        let d = call("list_decisions", json!({"project": "Cygne"})).unwrap().to_string();
+        assert!(d.contains("décision Daily CYGNE") && !d.contains("Point libre"), "{d}");
+        let a = call("list_actions", json!({"project": cygne})).unwrap().to_string();
+        assert!(a.contains("action Daily CYGNE") && !a.contains("action Point libre"), "{a}");
     }
 
     /// `search_meetings` takes a `tag` filter (#1034), compared without case, alone or with a query;
@@ -1447,7 +1447,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let db = Db::open(&dir.path().join("steno.db")).unwrap();
         let core = steno_core::core::Core::new(db.clone(), Default::default()).unwrap();
-        for (id, title, confidential) in [("a", "Entretien Nova", false), ("b", "Daily ORION", false), ("c", "Point paie", true)] {
+        for (id, title, confidential) in [("a", "Entretien Nova", false), ("b", "Daily CYGNE", false), ("c", "Point paie", true)] {
             db.insert_meeting(&steno_core::model::Meeting { confidential, ..meeting(id, title) }).unwrap();
             db.save_report(id, &format!("# {title}\n\nBrindille"), None, None, false).unwrap();
         }
@@ -1480,9 +1480,9 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let db = Db::open(&dir.path().join("steno.db")).unwrap();
         let core = steno_core::core::Core::new(db.clone(), Default::default()).unwrap();
-        let orion = core.create_project("Orion").unwrap().project.id;
+        let cygne = core.create_project("Cygne").unwrap().project.id;
         let mut ids = vec![];
-        for (id, title) in [("o", "Daily ORION"), ("x", "Point libre"), ("c", "Point paie")] {
+        for (id, title) in [("o", "Daily CYGNE"), ("x", "Point libre"), ("c", "Point paie")] {
             db.insert_meeting(&meeting(id, title)).unwrap();
             let mut said = vec![];
             for (k, (text, private)) in
@@ -1508,19 +1508,19 @@ mod tests {
             assert!(core.create_extract(id, &[said[1].id], None, None).is_err());
             ids.push(core.create_extract(id, &[said[0].id], None, Some(&format!("Extrait {title}"))).unwrap().id);
         }
-        core.set_meeting_project("o", Some(orion)).unwrap();
+        core.set_meeting_project("o", Some(cygne)).unwrap();
         db.set_confidential("c", true).unwrap();
         let call = |args: Value| call_tool(&db, "list_extracts", &args);
 
         let all = call(json!({})).unwrap();
         let text = all.to_string();
-        assert!(text.contains("Extrait Daily ORION") && text.contains("Extrait Point libre"), "{text}");
+        assert!(text.contains("Extrait Daily CYGNE") && text.contains("Extrait Point libre"), "{text}");
         assert!(!text.contains("Point paie") && !text.contains("Entre nous"), "{text}");
         assert_eq!(all["next_offset"], Value::Null);
-        let only = call(json!({"project": "orion"})).unwrap();
+        let only = call(json!({"project": "cygne"})).unwrap();
         assert_eq!(only["extracts"].as_array().unwrap().len(), 1);
         assert_eq!(only["extracts"][0]["id"], ids[0]);
-        assert_eq!(only["extracts"][0]["sentences"][0]["text"], "Daily ORION : Le lot Brindille part vendredi.");
+        assert_eq!(only["extracts"][0]["sentences"][0]["text"], "Daily CYGNE : Le lot Brindille part vendredi.");
         assert_eq!(call(json!({"meeting_id": "x"})).unwrap()["extracts"][0]["title"], "Extrait Point libre");
         assert_eq!(call(json!({"meeting_id": "c"})).unwrap_err().to_string(), "réunion introuvable");
         assert_eq!(call(json!({"meeting_id": "inconnue"})).unwrap_err().to_string(), "réunion introuvable");
@@ -1613,7 +1613,7 @@ mod tests {
     #[test]
     fn tool_arguments_are_bounded_single_lines() {
         let db = Db::open_in_memory().unwrap();
-        db.insert_meeting(&meeting("pub", "Daily ORION")).unwrap();
+        db.insert_meeting(&meeting("pub", "Daily CYGNE")).unwrap();
         let search = |query: &str| {
             let msg =
                 json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"search_meetings","arguments":{"query": query}}});
@@ -1625,8 +1625,8 @@ mod tests {
         assert_eq!(refused["isError"], true);
         assert_eq!(refused["content"][0]["text"], format!("Erreur : argument trop long (plus de {MAX_ARG_CHARS} caractères)"));
         assert_eq!(
-            checked_args(json!({"query": "Daily\nORION\u{1b}[2J", "include_archived": true})).unwrap(),
-            json!({"query": "Daily ORION [2J", "include_archived": true})
+            checked_args(json!({"query": "Daily\nCYGNE\u{1b}[2J", "include_archived": true})).unwrap(),
+            json!({"query": "Daily CYGNE [2J", "include_archived": true})
         );
         assert_eq!(checked_args(json!({"id": "é".repeat(MAX_ARG_CHARS)})).unwrap()["id"].as_str().unwrap().chars().count(), MAX_ARG_CHARS);
         assert!(checked_args(json!({"id": "é".repeat(MAX_ARG_CHARS + 1)})).is_err());
@@ -1637,7 +1637,7 @@ mod tests {
     #[test]
     fn a_query_without_search_terms_is_refused() {
         let db = Db::open_in_memory().unwrap();
-        db.insert_meeting(&meeting("pub", "Daily ORION")).unwrap();
+        db.insert_meeting(&meeting("pub", "Daily CYGNE")).unwrap();
         let search = |arguments: Value| {
             let msg = json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"search_meetings","arguments":arguments}});
             handle(&db, &msg).unwrap()["result"].clone()
@@ -1649,6 +1649,6 @@ mod tests {
         assert_eq!(search(json!({}))["isError"], true, "a missing query must be refused");
         let listed = search(json!({"query": "", "from": "2000-01-01"}));
         assert_eq!(listed["isError"], false, "a date filter lists by date: {listed}");
-        assert!(listed.to_string().contains("Daily ORION"), "{listed}");
+        assert!(listed.to_string().contains("Daily CYGNE"), "{listed}");
     }
 }

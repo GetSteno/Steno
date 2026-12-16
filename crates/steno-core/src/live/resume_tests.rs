@@ -262,7 +262,7 @@ async fn post_meeting_tokens_are_dropped_after_the_window() {
     let mut session = Session::new(core.inner.clone(), false);
     let old = stopped(&mut session, "Revue Nova", 4.0).await;
     let gone = stopped(&mut session, "Point Atlas", 4.0).await;
-    let recent = stopped(&mut session, "Revue Orion", 4.0).await;
+    let recent = stopped(&mut session, "Revue Cygne", 4.0).await;
     let old_work = core.inner.post_meeting_work(&old.id);
     core.inner.post_meeting_work(&gone.id);
     let recent_work = core.inner.post_meeting_work(&recent.id);

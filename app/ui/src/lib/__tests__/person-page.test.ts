@@ -34,7 +34,7 @@ const action = (id: number, text: string, due: string | null, m: Meeting): Actio
   id, meeting_id: m.id, owner: 'Léa Martin', text, due, status: 'open', meeting_title: m.title, meeting_started_at: m.started_at,
 });
 const PAIE = meeting('paie', 'Point paie', 16, true);
-const ORION = meeting('orion', 'Daily Orion', 9, false, 2);
+const CYGNE = meeting('cygne', 'Daily Cygne', 9, false, 2);
 const LEA: Person = {
   key: 'lea martin',
   name: 'Léa Martin',
@@ -44,10 +44,10 @@ const LEA: Person = {
   ],
   meetings: [
     { ...PAIE, roles: ['owner'] },
-    { ...ORION, roles: ['speaker', 'owner'] },
+    { ...CYGNE, roles: ['speaker', 'owner'] },
   ],
-  open_actions: [action(1, 'Envoyer le tableau', '2026-11-20', PAIE), action(2, 'Écrire la note Orion', '2999-01-10', ORION)],
-  decisions: [{ id: 5, meeting_id: 'orion', text: 'Livrer le module Orion en janvier', created_at: ORION.started_at, meeting_title: 'Daily Orion' }],
+  open_actions: [action(1, 'Envoyer le tableau', '2026-11-20', PAIE), action(2, 'Écrire la note Cygne', '2999-01-10', CYGNE)],
+  decisions: [{ id: 5, meeting_id: 'cygne', text: 'Livrer le module Cygne en janvier', created_at: CYGNE.started_at, meeting_title: 'Daily Cygne' }],
 };
 
 let components: ReturnType<typeof mount>[] = [];
@@ -74,7 +74,7 @@ async function open(key: string) {
 beforeEach(() => {
   target = document.createElement('div');
   document.body.appendChild(target);
-  projects.list = [{ id: 2, name: 'Orion' } as (typeof projects.list)[number]];
+  projects.list = [{ id: 2, name: 'Cygne' } as (typeof projects.list)[number]];
   projects.loaded = true;
   for (const m of Object.values(mocks)) m.mockReset();
   mocks.getPerson.mockResolvedValue(structuredClone(LEA));
@@ -93,18 +93,18 @@ describe('a person page', () => {
     expect(target.textContent).toContain('2 réunions');
 
     const actions = [...section('Actions en attente').querySelectorAll('li')];
-    expect(actions.map((li) => li.querySelector('.txt')?.textContent)).toEqual(['Envoyer le tableau', 'Écrire la note Orion']);
+    expect(actions.map((li) => li.querySelector('.txt')?.textContent)).toEqual(['Envoyer le tableau', 'Écrire la note Cygne']);
     expect(actions[0].querySelector('.due.late')).not.toBeNull();
     expect(actions[1].querySelector('.due.late')).toBeNull();
 
     const meetings = [...section('Réunions').querySelectorAll('li')];
-    expect(meetings.map((li) => li.querySelector('.mtitle')?.textContent)).toEqual(['Point paie', 'Daily Orion']);
+    expect(meetings.map((li) => li.querySelector('.mtitle')?.textContent)).toEqual(['Point paie', 'Daily Cygne']);
     expect(meetings[0].textContent).toContain('Confidentielle');
     expect(meetings[0].querySelector('a')?.getAttribute('href')).toBe('#/meetings/paie');
-    expect(meetings[1].textContent).toContain('Orion');
+    expect(meetings[1].textContent).toContain('Cygne');
     expect(meetings[1].textContent).toContain('Intervenant, Responsable d’une action');
 
-    expect(section('Décisions de ces réunions').textContent).toContain('Livrer le module Orion en janvier');
+    expect(section('Décisions de ces réunions').textContent).toContain('Livrer le module Cygne en janvier');
     expect(target.textContent).toContain('Rien n’est envoyé, aucune IA n’est appelée.');
   });
 
@@ -118,7 +118,7 @@ describe('a person page', () => {
     await open('lea martin');
     const others: PersonSummary[] = [
       { key: 'lea martin', name: 'Léa Martin', meetings: 2, last_met: PAIE.started_at },
-      { key: 'martin lea', name: 'MARTIN Léa', meetings: 1, last_met: ORION.started_at },
+      { key: 'martin lea', name: 'MARTIN Léa', meetings: 1, last_met: CYGNE.started_at },
     ];
     mocks.findPeople.mockResolvedValue(others);
     mocks.mergePeople.mockResolvedValue({ ...structuredClone(LEA), spellings: [...LEA.spellings, { name: 'MARTIN Léa', key: 'martin lea', merged: true }] });

@@ -34,7 +34,7 @@ let stored: Note[] = [];
 const note = (id: number, text: string): Note => ({ id, meeting_id: ID, ts: '2026-11-24T10:05:00+01:00', text, source: 'user', at_s: null, kind: 'text', private: false });
 const detail = (): MeetingDetail => ({
   meeting: {
-    id: ID, title: 'Revue du sprint Orion', title_source: null, started_at: '2026-11-24T10:00:00+01:00',
+    id: ID, title: 'Revue du sprint Cygne', title_source: null, started_at: '2026-11-24T10:00:00+01:00',
     ended_at: '2026-11-24T10:30:00+01:00', status: 'done', confidential: false, agent_provider: null,
     correlation: 'off', call_app: null, project_id: null,
   },

@@ -14,7 +14,7 @@ vi.mock('../api', () => ({
 }));
 
 const action = (id: number, text: string, owner: string, status: Action['status'] = 'open'): Action => ({
-  id, meeting_id: 'm-recent', owner, text, due: null, status, meeting_title: 'Point Orion', meeting_started_at: '2026-11-30T09:00:00+01:00',
+  id, meeting_id: 'm-recent', owner, text, due: null, status, meeting_title: 'Point Cygne', meeting_started_at: '2026-11-30T09:00:00+01:00',
 });
 const decision: Decision = {
   id: 7, meeting_id: 'm-old', text: 'Garder Postgres pour la facturation', created_at: '2023-03-06T10:00:00+01:00', meeting_title: 'Kickoff Nova',

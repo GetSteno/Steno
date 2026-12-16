@@ -83,7 +83,7 @@ fn a_file_giving_an_id_is_imported_once() {
     let core = core();
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("point.md");
-    std::fs::write(&path, "---\nid: made-up-42\ntitle: Point Orion\n---\nNotes.\n").unwrap();
+    std::fs::write(&path, "---\nid: made-up-42\ntitle: Point Cygne\n---\nNotes.\n").unwrap();
     let path = path.to_str().unwrap();
     let first = core.import_transcript(&request(path)).unwrap();
     assert!(first.created);
@@ -108,7 +108,7 @@ fn confidentiality_project_title_and_context() {
     assert!(m.confidential, "an excluded word in the title");
     assert_eq!(core.db().meeting_context(&id).unwrap().text, "Atelier mensuel.");
 
-    let secret = core.db().insert_project("Fusion Orion").unwrap();
+    let secret = core.db().insert_project("Fusion Cygne").unwrap();
     core.db().with(|c| c.execute("UPDATE projects SET confidential=1 WHERE id=?1", [secret])).unwrap();
     let mut r = request(&fixture("atelier-hublot.vtt"));
     r.project_id = Some(secret);

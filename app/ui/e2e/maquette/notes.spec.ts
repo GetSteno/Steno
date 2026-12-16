@@ -33,12 +33,12 @@ test('write, tag, find and delete a note, by keyboard only', async ({ page }) =>
   await page.keyboard.press('Enter');
   await expect(editor.getByRole('group', { name: 'Étiquettes de la note' })).toContainText('idée');
 
-  // Project ORION: a focused closed <select> changes with the keyboard.
+  // Project CYGNE: a focused closed <select> changes with the keyboard.
   const project = editor.getByRole('combobox', { name: 'Projet de la note' });
   await project.focus();
-  await page.keyboard.type('OR'); // type-ahead on the closed select
-  await expect(project.locator('option:checked')).toHaveText('ORION');
-  await expect(list.getByRole('link', { name: /Plan de la rétro/ })).toContainText('ORION');
+  await page.keyboard.type('CY'); // type-ahead on the closed select
+  await expect(project.locator('option:checked')).toHaveText('CYGNE');
+  await expect(list.getByRole('link', { name: /Plan de la rétro/ })).toContainText('CYGNE');
   await expect(list.getByRole('link', { name: /Plan de la rétro/ })).toContainText('idée');
 
   // Leaving the editor flushes the autosave, so the body is saved before Search looks for it.

@@ -11,8 +11,8 @@ type MockArchive = { format: string; files: { name: string; data: string }[] };
 test('partager deux réunions en une archive, puis l’ouvrir', async ({ page }) => {
   await page.goto('/#/meetings');
   const list = page.getByRole('region', { name: 'Liste des réunions' });
-  await expect(list.getByRole('link', { name: /Daily ORION/ })).toBeVisible();
-  await list.getByRole('checkbox', { name: 'Sélectionner « Daily ORION »', exact: true }).check();
+  await expect(list.getByRole('link', { name: /Daily CYGNE/ })).toBeVisible();
+  await list.getByRole('checkbox', { name: 'Sélectionner « Daily CYGNE »', exact: true }).check();
   await list.getByRole('checkbox', { name: 'Sélectionner « 1:1 Thomas »', exact: true }).check();
   const bar = page.getByRole('toolbar', { name: 'Actions sur la sélection' });
   await expect(bar).toContainText('2 réunions sélectionnées');
@@ -29,7 +29,7 @@ test('partager deux réunions en une archive, puis l’ouvrir', async ({ page })
   expect(download.suggestedFilename()).toMatch(/^steno-reunions-\d{4}-\d{2}-\d{2}\.zip$/);
   await expect(share).toBeHidden();
   const archive = JSON.parse((await content(download)).toString('utf8')) as MockArchive;
-  expect(archive.files.map((f) => f.name)).toEqual(['daily-orion.steno']);
+  expect(archive.files.map((f) => f.name)).toEqual(['daily-cygne.steno']);
 
   // Received from someone else: the daily, as a new meeting, and the user's own copy of it.
   const inner = JSON.parse(Buffer.from(archive.files[0].data, 'base64').toString('utf8')) as Record<string, unknown>;

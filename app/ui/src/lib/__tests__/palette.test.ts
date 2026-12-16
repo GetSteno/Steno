@@ -35,7 +35,7 @@ describe('filterItems', () => {
 });
 
 describe('buildGroups', () => {
-  const recent = [it_('m1', 'Daily ORION'), it_('m2', 'Revue d’architecture — export Brindille')];
+  const recent = [it_('m1', 'Daily CYGNE'), it_('m2', 'Revue d’architecture — export Brindille')];
   const meetings = [it_('m2', 'Revue d’architecture — export Brindille'), it_('m3', 'Atelier Brindille')];
   const actions = [it_('go-search', 'Aller à Recherche'), it_('start', 'Démarrer l’écoute')];
 

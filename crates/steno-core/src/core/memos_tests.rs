@@ -107,8 +107,8 @@ fn project_changes_that_touch_notes_emit_steno_memos() {
     let hublot = project(&core, "Hublot", false);
     let nova = project(&core, "Nova", false);
     let atlas = project(&core, "Atlas", false);
-    let orion = project(&core, "Orion", false);
-    for p in [hublot, nova, atlas, orion] {
+    let cygne = project(&core, "Cygne", false);
+    for p in [hublot, nova, atlas, cygne] {
         core.create_memo(MemoInput { project_id: Some(Some(p)), ..input("Idée", "x") }).unwrap();
     }
     wire(&mut rx);
@@ -120,8 +120,8 @@ fn project_changes_that_touch_notes_emit_steno_memos() {
     assert_eq!(memos(&mut rx), 1, "merged");
     core.delete_project(atlas, false).unwrap();
     assert_eq!(memos(&mut rx), 1, "deleted");
-    let out = core.delete_projects(&[orion], false).unwrap();
-    assert_eq!(out.deleted, [orion]);
+    let out = core.delete_projects(&[cygne], false).unwrap();
+    assert_eq!(out.deleted, [cygne]);
     assert_eq!(memos(&mut rx), 1, "bulk deleted");
     // The notes are still there, without a project.
     let all = core.list_memos(&MemoFilter::default()).unwrap();

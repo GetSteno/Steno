@@ -40,7 +40,7 @@ const project = {
   files: [], doc_chars: 0, doc_limit: 100_000, status: null, status_job: null, check_job: null,
 } as unknown as ProjectDetail;
 const action = (id: number, text: string): Action => ({
-  id, meeting_id: 'm-synthetic', owner: null, text, due: null, status: 'open', meeting_title: 'Point Orion', meeting_started_at: '2026-11-30T09:00:00+01:00',
+  id, meeting_id: 'm-synthetic', owner: null, text, due: null, status: 'open', meeting_title: 'Point Cygne', meeting_started_at: '2026-11-30T09:00:00+01:00',
 });
 
 let component: ReturnType<typeof mount> | null = null;

@@ -86,17 +86,17 @@ function buildSegments(meetingId: string, start: Date, lines: Line[]): Segment[]
   }));
 }
 
-const GITLAB = 'https://gitlab.example.com/orion/ms-booking/-/blob/main/src/main/java/fr/orion/booking';
+const GITLAB = 'https://gitlab.example.com/cygne/ms-booking/-/blob/main/src/main/java/fr/cygne/booking';
 const JIRA = 'https://jira.example.com/browse';
 const DD = 'https://datadog.example.com';
 
-// ---------- Daily ORION ----------
+// ---------- Daily CYGNE ----------
 
 function daily(): MeetingStore {
-  const id = 'daily-orion';
+  const id = 'daily-cygne';
   const start = dayAt(0, 9, 30);
   const meeting: Meeting = {
-    id, title: 'Daily ORION', title_source: 'call_window',
+    id, title: 'Daily CYGNE', title_source: 'call_window',
     started_at: iso(start), ended_at: iso(plus(start, 17 * 60 + 12)),
     status: 'done', confidential: false, agent_provider: 'claude-code', correlation: 'on_demand', call_app: 'teams',
   };
@@ -152,7 +152,7 @@ function daily(): MeetingStore {
     },
   ];
 
-  const base = `# Daily ORION — ${start.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })}
+  const base = `# Daily CYGNE — ${start.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })}
 
 ## En bref
 - Migration de \`ms-booking\` vers le nouveau client HTTP terminée, en revue (APP-1234).
@@ -419,7 +419,7 @@ function incident(): MeetingStore {
 
 **Sources**
 - [APP-1198 — Double exécution du job de recalcul des tarifs](${JIRA}/APP-1198)
-- [Pipeline de déploiement ms-pricing](https://gitlab.example.com/orion/ms-pricing/-/pipelines)`,
+- [Pipeline de déploiement ms-pricing](https://gitlab.example.com/cygne/ms-pricing/-/pipelines)`,
       tools_used: ['jira.get_issue', 'gitlab.list_pipelines'],
     }],
     reports: [
@@ -443,7 +443,7 @@ function incident(): MeetingStore {
 // ---------- Réunion en direct ----------
 
 /** Titre de l'appel Teams simulé au démarrage (proposé, jamais démarré automatiquement). */
-export const TEAMS_TITLE = 'Refinement ORION — sprint 48';
+export const TEAMS_TITLE = 'Refinement CYGNE — sprint 48';
 
 /** Script joué en boucle pendant l'écoute simulée (après « Démarrer l'écoute »). */
 export const LIVE_SCRIPT: [speaker: string, text: string][] = [
@@ -465,7 +465,7 @@ export function seedMeetings(): MeetingStore[] {
   return [daily(), archi(), huddle(), oneOnOne(), incident()];
 }
 
-/** Notes outside meetings (#1081), made up: one filed in the project ORION, one tagged, one confidential. */
+/** Notes outside meetings (#1081), made up: one filed in the project CYGNE, one tagged, one confidential. */
 export function seedMemos(): Memo[] {
   const at = (days: number, h: number, m: number) => iso(dayAt(days, h, m));
   return [
@@ -553,7 +553,7 @@ export function defaultSettings(): Settings {
       silence_ms: 1000,
       final_transcription: 'auto',
       island: true,
-      vocabulary: ['ms-booking', 'ms-stations', 'ms-pricing', 'ORION', 'Brindille'],
+      vocabulary: ['ms-booking', 'ms-stations', 'ms-pricing', 'CYGNE', 'Brindille'],
       shortcuts: { toggle: 'Ctrl+Alt+S', aside: 'Ctrl+Alt+Space', quick_note: 'Ctrl+Alt+N', mark: 'Ctrl+Alt+M' },
     },
     correlation: { mode: 'on_demand', budget: 30, exclude_words: ['1:1', 'RH', 'entretien', 'perso'] },
@@ -569,7 +569,7 @@ export function defaultSettings(): Settings {
       confidential_local_summary: true,
       keep_meeting_audio: false,
     },
-    profile: { name: 'Camille', role: 'Développeuse back-end', team: 'ORION', jira_key_pattern: '[A-Z][A-Z0-9]+-\\d+', theme: 'auto', color_theme: 'steno', app_icon: 'theme', language: 'fr', launch_at_login: true, slash_search: true },
+    profile: { name: 'Camille', role: 'Développeuse back-end', team: 'CYGNE', jira_key_pattern: '[A-Z][A-Z0-9]+-\\d+', theme: 'auto', color_theme: 'steno', app_icon: 'theme', language: 'fr', launch_at_login: true, slash_search: true },
     updates: { check: true, auto_install: false },
     report: { default_template: 'standard', ask_context_on_stop: true, auto_summary: false, context_delay_s: 60, templates: [{ id: 'perso-note-comex', name: 'Note COMEX', instructions: 'Trois puces au plus, ton exécutif, chiffres en gras.' }] },
   };
@@ -652,9 +652,9 @@ export function seedConnectors(): Connector[] {
 
 export function seedRepos(): Repo[] {
   return [
-    { id: 1, label: 'ms-booking', path: '/Users/camille/dev/orion/ms-booking', use_live: true, use_correlation: true, exclude_globs: '**/target/**\n**/*.min.js' },
-    { id: 2, label: 'ms-pricing', path: '/Users/camille/dev/orion/ms-pricing', use_live: true, use_correlation: true, exclude_globs: '' },
-    { id: 3, label: 'infra-cluster', path: '/Users/camille/dev/orion/infra-cluster', use_live: false, use_correlation: true, exclude_globs: 'secrets/**' },
+    { id: 1, label: 'ms-booking', path: '/Users/camille/dev/cygne/ms-booking', use_live: true, use_correlation: true, exclude_globs: '**/target/**\n**/*.min.js' },
+    { id: 2, label: 'ms-pricing', path: '/Users/camille/dev/cygne/ms-pricing', use_live: true, use_correlation: true, exclude_globs: '' },
+    { id: 3, label: 'infra-cluster', path: '/Users/camille/dev/cygne/infra-cluster', use_live: false, use_correlation: true, exclude_globs: 'secrets/**' },
   ];
 }
 

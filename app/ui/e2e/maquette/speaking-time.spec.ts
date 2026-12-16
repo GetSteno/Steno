@@ -13,7 +13,7 @@ async function shares(section: Locator): Promise<Record<string, number>> {
 }
 
 test('speaking time follows a renamed speaker and a deleted sentence', async ({ page }) => {
-  await page.goto('/#/meetings/daily-orion?tab=transcript');
+  await page.goto('/#/meetings/daily-cygne?tab=transcript');
   const main = page.locator('main');
   const section = main.getByRole('region', { name: /Temps de parole/ });
   await expect(section).toBeVisible();

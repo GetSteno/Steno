@@ -131,11 +131,11 @@ fn two_projects_shared_at_once_each_with_its_meetings() {
     for m in [ID, SECRET] {
         sender.set_meeting_project(m, Some(nova)).unwrap();
     }
-    let orion = sender.create_project("Orion").unwrap().project.id;
-    sender.set_meeting_project(LATER, Some(orion)).unwrap();
+    let cygne = sender.create_project("Cygne").unwrap().project.id;
+    sender.set_meeting_project(LATER, Some(cygne)).unwrap();
     let hidden = sender.create_project("Projet secret").unwrap().project.id;
     sender.set_project_settings(hidden, &ProjectSettings { confidential: true, ..Default::default() }).unwrap();
-    let selection = Selection::Projects(vec![nova, hidden, orion, 999]);
+    let selection = Selection::Projects(vec![nova, hidden, cygne, 999]);
     let expected = SelectionShare {
         files: 2,
         left_out: vec![
@@ -157,7 +157,7 @@ fn two_projects_shared_at_once_each_with_its_meetings() {
     assert!(archive.name.starts_with("steno-projets-"), "{}", archive.name);
     let files = entries(&archive.bytes);
     let names: Vec<&str> = files.iter().map(|(n, _, _)| n.as_str()).collect();
-    assert_eq!(names, ["nova.steno", "orion.steno"]);
+    assert_eq!(names, ["nova.steno", "cygne.steno"]);
     let shown: Vec<(String, Vec<String>, bool)> = files
         .iter()
         .map(|(_, _, d)| {
@@ -170,7 +170,7 @@ fn two_projects_shared_at_once_each_with_its_meetings() {
         shown,
         [
             ("Nova".to_string(), vec!["2026-11-24T10:00:00+01:00".to_string()], false),
-            ("Orion".to_string(), vec!["2026-11-26T10:00:00+01:00".to_string()], false),
+            ("Cygne".to_string(), vec!["2026-11-26T10:00:00+01:00".to_string()], false),
         ]
     );
     let all: String = files.iter().flat_map(|(_, _, d)| unzip(d)).map(|(_, text)| text).collect();
@@ -337,9 +337,9 @@ fn projects_of_an_archive_go_to_new_projects_then_to_those_they_made() {
     meetings_sample(&sender);
     let nova = sender.create_project("Nova").unwrap().project.id;
     sender.set_meeting_project(ID, Some(nova)).unwrap();
-    let orion = sender.create_project("Orion").unwrap().project.id;
-    sender.set_meeting_project(LATER, Some(orion)).unwrap();
-    let archive = sender.export_selection_archive(&Selection::Projects(vec![nova, orion]), true, None).unwrap();
+    let cygne = sender.create_project("Cygne").unwrap().project.id;
+    sender.set_meeting_project(LATER, Some(cygne)).unwrap();
+    let archive = sender.export_selection_archive(&Selection::Projects(vec![nova, cygne]), true, None).unwrap();
 
     let recipient = core_of("Hugo Petit");
     let preview = recipient.inspect_archive(&archive.bytes, None).unwrap();
@@ -348,7 +348,7 @@ fn projects_of_an_archive_go_to_new_projects_then_to_those_they_made() {
         .iter()
         .map(|f| f.preview.as_ref().and_then(|p| p.project.as_ref()).map(|p| (p.name.as_str(), p.existing.is_none())).unwrap())
         .collect();
-    assert_eq!(projects, [("Nova", true), ("Orion", true)]);
+    assert_eq!(projects, [("Nova", true), ("Cygne", true)]);
     // `projectId` is for meeting files: projects go to their own.
     let out = recipient.import_archive(&archive.bytes, None, &ImportOptions { confidential: true, ..Default::default() }).unwrap();
     let made: Vec<(bool, Vec<ImportStatus>)> = out

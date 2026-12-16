@@ -32,9 +32,9 @@ test('narrow window: the sidebar collapses on its own, without changing the save
 });
 
 test('narrow window: the meeting report is not cut off', async ({ page }) => {
-  await open(page, '/meetings/daily-orion');
+  await open(page, '/meetings/daily-cygne');
   const detail = page.getByRole('region', { name: 'Détail de la réunion' });
-  await expect(detail.getByRole('heading', { name: 'Daily ORION' })).toBeInViewport();
+  await expect(detail.getByRole('heading', { name: 'Daily CYGNE' })).toBeInViewport();
   // The report scrolls inside its pane: where « En bref » sits depends on the fonts, and on the
   // context line that loads after the report. Scroll to it instead of expecting it above the fold.
   const brief = detail.getByRole('heading', { name: 'En bref' });
@@ -46,8 +46,8 @@ test('narrow window: the meeting report is not cut off', async ({ page }) => {
 test('narrow window: the project page is not cut off', async ({ page }) => {
   await open(page, '/projects/1');
   const detail = page.getByRole('region', { name: 'Détail du projet' });
-  await expect(detail.getByRole('heading', { name: 'ORION', exact: true })).toBeInViewport();
-  await expect(detail.getByRole('link', { name: /Daily ORION/ })).toBeInViewport();
+  await expect(detail.getByRole('heading', { name: 'CYGNE', exact: true })).toBeInViewport();
+  await expect(detail.getByRole('link', { name: /Daily CYGNE/ })).toBeInViewport();
 });
 
 /** Neither the content area nor the given scrolling box scrolls sideways: everything is in the
@@ -74,7 +74,7 @@ test('narrow window: the settings put each label above its control', async ({ pa
 
 // The smallest window (860 px) at 200 %.
 test('smallest window zoomed in: the meeting and project pages do not scroll sideways', async ({ page }) => {
-  await open(page, '/meetings/daily-orion', 430);
+  await open(page, '/meetings/daily-cygne', 430);
   const detail = page.getByRole('region', { name: 'Détail de la réunion' });
   await expect(detail.getByRole('tab', { name: /Notes/ })).toBeInViewport();
   await expect(detail.getByRole('button', { name: 'Régénérer' })).toBeInViewport();

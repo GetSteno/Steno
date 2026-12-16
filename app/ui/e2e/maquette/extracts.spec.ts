@@ -4,7 +4,7 @@
 import { expect, test } from '@playwright/test';
 
 test('save, rename, find and delete an extract, by keyboard only', async ({ page }) => {
-  await page.goto('/#/meetings/daily-orion?tab=transcript');
+  await page.goto('/#/meetings/daily-cygne?tab=transcript');
   const main = page.locator('main');
   // Asides shown, to check that they cannot be chosen.
   await main.getByRole('switch', { name: 'Afficher les phrases privées' }).focus();
@@ -85,7 +85,7 @@ test('save, rename, find and delete an extract, by keyboard only', async ({ page
 // Chapters and suggested extracts (issue #1030): the table of contents leads to a chapter, and a
 // suggestion becomes an extract only when kept.
 test('chapters lead to their passage; a suggested extract is kept or dismissed', async ({ page }) => {
-  await page.goto('/#/meetings/daily-orion?tab=transcript');
+  await page.goto('/#/meetings/daily-cygne?tab=transcript');
   const main = page.locator('main');
   const toc = main.getByRole('navigation', { name: /Chapitres/ });
   await expect(toc.getByRole('button')).toHaveCount(5);

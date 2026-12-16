@@ -90,7 +90,7 @@ FILLER_ME = [
 
 t = 0.0
 slots = sorted(SCRIPTED)
-events.append({"type": "teams_call", "active": True, "title": "Daily ORION"})
+events.append({"type": "teams_call", "active": True, "title": "Daily CYGNE"})
 events.append({"type": "state", "state": "listening"})
 for slot in slots + [DURATION]:
     # Filler up to the next required moment.
@@ -118,7 +118,7 @@ out = Path(__file__).with_name("daily-45min.jsonl")
 out.write_text("\n".join(json.dumps(e, ensure_ascii=False) for e in events) + "\n", encoding="utf-8")
 
 expected = {
-    "title": "Daily ORION",
+    "title": "Daily CYGNE",
     "voice_commands": [
         {"intent": "search", "query_contains": "erreurs Datadog sur ms-booking"},
         {"intent": "note", "query_contains": "Marie relance le support Brindille"},

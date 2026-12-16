@@ -38,7 +38,7 @@
     {#if cannotRetranscribe(settings.audio.final_transcription, isLinux || isWindows)}<p class="faint small">{isWindows ? t('Sous Windows, la retranscription de fin de réunion ne se fait qu’en français, anglais, espagnol ou allemand : dans cette langue, la réunion garde la transcription du direct.') : t('Sous Linux, la retranscription de fin de réunion ne se fait qu’en français, anglais, espagnol ou allemand : dans cette langue, la réunion garde la transcription du direct.')}</p>{/if}
 </SettingsRow>
 <SettingsRow label={t('Vocabulaire')} hint={t('Noms de services, d’équipe, produits : aide la transcription.')}>
-  <TagInput bind:values={settings.audio.vocabulary} label={t('Vocabulaire')} placeholder="ms-booking, ORION…" />
+  <TagInput bind:values={settings.audio.vocabulary} label={t('Vocabulaire')} placeholder="ms-booking, CYGNE…" />
 </SettingsRow>
 {#if isMac}
   <SettingsRow label={t('Île pendant l’écoute')} hint={t('En haut au centre de l’écran, fondue dans l’encoche de la caméra (sinon juste sous la barre de menus) : l’écoute en cours et sa durée. Au survol : les dernières phrases, Arrêter et Demander à Sténo. Masquée quand la fenêtre de Sténo est au premier plan ; aucun texte en aparté ni en réunion confidentielle.')}>

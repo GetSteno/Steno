@@ -85,12 +85,12 @@ fn withdrawals() -> [(&'static str, Change); 5] {
         ("deleted", |core, _| core.delete_meeting("rh").unwrap()),
         ("detached", |core, _| core.set_meeting_project("rh", None).unwrap()),
         ("moved", |core, _| {
-            let other = core.create_project("Orion").unwrap().project.id;
+            let other = core.create_project("Cygne").unwrap().project.id;
             assert_eq!(core.set_meetings_project(&["rh".into()], Some(other)).unwrap(), 1);
         }),
         ("started elsewhere", |core, _| {
             // Planned in the project, then started in another one.
-            let other = core.create_project("Orion").unwrap().project.id;
+            let other = core.create_project("Cygne").unwrap().project.id;
             core.db().set_meeting_status("rh", "planned").unwrap();
             let w = core.db().activate_planned("rh", "2026-11-30T09:30:00+01:00", None, Some(other), false).unwrap();
             core.inner.settle(&w);
@@ -225,9 +225,9 @@ async fn project_work_stops_with_the_project() {
         let mut agent = FakeAgent::install_deaf(&core);
         let db = core.db();
         let p = project_with_two_meetings(&core);
-        let q = core.create_project("Orion").unwrap().project.id;
+        let q = core.create_project("Cygne").unwrap().project.id;
         db.insert_meeting(&meeting("o", 20, Some(q))).unwrap();
-        db.save_report("o", "# Comité Orion\n\nPublier la note d'Orion\n", None, None, false).unwrap();
+        db.save_report("o", "# Comité Cygne\n\nPublier la note d'Cygne\n", None, None, false).unwrap();
 
         // Running: a question. Queued behind it: a check, a status, and another question.
         let running = core.ask_history_in("Publier la note ?", "text", RequestScope::Project(p)).unwrap();
@@ -361,15 +361,15 @@ async fn summary_of_a_withdrawn_meeting() {
     let core = core();
     let mut agent = FakeAgent::install(&core);
     project_with_two_meetings(&core);
-    let other = core.create_project("Orion").unwrap().project.id;
-    core.update_project(other, "Orion", "Contexte d'Orion", None, None).unwrap();
+    let other = core.create_project("Cygne").unwrap().project.id;
+    core.update_project(other, "Cygne", "Contexte d'Cygne", None, None).unwrap();
     core.add_note("pub", "Point sur la note").unwrap();
     core.regenerate_report("pub").unwrap();
     let jobs = run_jobs(&core);
     let _first = agent.run().await;
     core.set_meeting_project("pub", Some(other)).unwrap();
     let again = agent.run().await;
-    assert!(again.req.prompt.contains("Contexte d'Orion"));
+    assert!(again.req.prompt.contains("Contexte d'Cygne"));
     again.answer("# Comité\n\n## En bref\nFait\n");
     ended(jobs).await;
 }
@@ -456,7 +456,7 @@ async fn request_refused_before_its_run_ends() {
     // Without the cancellation that comes with the settings: the check before the run decides.
     let r = core.ask_history_in("Publier la note ?", "text", RequestScope::Project(p)).unwrap();
     db.with(|c| c.execute("UPDATE projects SET confidential=1 WHERE id=?1", [p])).unwrap();
-    let other = core.create_project("Orion").unwrap().project.id;
+    let other = core.create_project("Cygne").unwrap().project.id;
     db.insert_meeting(&Meeting { status: "live".into(), ..meeting("now", 30, Some(other)) }).unwrap();
     let unreadable = core.ask("où en est-on ?", Some("now"), "text").unwrap();
     db.with(|c| c.execute("UPDATE projects SET connectors='{' WHERE id=?1", [other])).unwrap();
@@ -709,7 +709,7 @@ fn snapshot(db: &Db) -> Vec<String> {
 fn refused_merge_changes_nothing() {
     let core = core();
     let db = core.db();
-    let into = core.create_project("Orion").unwrap().project.id;
+    let into = core.create_project("Cygne").unwrap().project.id;
     let from = project_with_two_meetings(&core);
     core.ask_history_in("Publier la note ?", "text", RequestScope::Project(from)).unwrap();
     db.link_series("daily-1", from, "Daily").unwrap();
@@ -722,7 +722,7 @@ fn refused_merge_changes_nothing() {
     };
 
     // Context: the limit counts characters, with the blank line between the two.
-    core.update_project(into, "Orion", "é".repeat(40_000).as_str(), None, None).unwrap();
+    core.update_project(into, "Cygne", "é".repeat(40_000).as_str(), None, None).unwrap();
     core.update_project(from, "Nova", "à".repeat(19_999).as_str(), None, None).unwrap();
     refused("le contexte fusionné dépasserait 60000 caractères");
     core.update_project(from, "Nova", "à".repeat(19_998).as_str(), None, None).unwrap();
@@ -745,7 +745,7 @@ fn refused_merge_changes_nothing() {
 fn merge_is_all_or_nothing() {
     let core = core();
     let db = core.db();
-    let into = core.create_project("Orion").unwrap().project.id;
+    let into = core.create_project("Cygne").unwrap().project.id;
     let from = project_with_two_meetings(&core);
     db.add_project_file(from, "cadrage.md", "texte", 12, "Taux de TVA", false).unwrap();
     db.with(|c| c.execute_batch("CREATE TRIGGER no_delete BEFORE DELETE ON projects BEGIN SELECT RAISE(ABORT, 'disque plein'); END;"))
@@ -787,9 +787,9 @@ async fn merge_invalidates_the_target_status() {
     let mut agent = FakeAgent::install_deaf(&core);
     let db = core.db();
     let into = project_with_two_meetings(&core);
-    let from = core.create_project("Orion").unwrap().project.id;
+    let from = core.create_project("Cygne").unwrap().project.id;
     db.insert_meeting(&meeting("o", 20, Some(from))).unwrap();
-    db.save_report("o", "# Comité Orion\n\nBascule prévue mardi\n", None, None, false).unwrap();
+    db.save_report("o", "# Comité Cygne\n\nBascule prévue mardi\n", None, None, false).unwrap();
     db.save_project_status(into, "## État\n- avant", Some("Contexte")).unwrap();
     core.refresh_project_status(into).unwrap();
     let jobs = run_jobs(&core);
@@ -844,7 +844,7 @@ async fn status_is_written_again_after_a_summary_it_missed() {
 fn project_jobs_are_not_queued_twice() {
     let core = core();
     let p = project_with_two_meetings(&core);
-    let q = core.create_project("Orion").unwrap().project.id;
+    let q = core.create_project("Cygne").unwrap().project.id;
     assert!(crate::project_status::enqueue(&core.inner, p).unwrap());
     assert!(!crate::project_status::enqueue(&core.inner, p).unwrap());
     assert!(crate::action_check::enqueue(&core.inner, p).unwrap() && crate::project_status::enqueue(&core.inner, q).unwrap());
@@ -902,7 +902,7 @@ async fn action_check_never_lands_on_another_action() {
         std::iter::from_fn(|| events.try_recv().ok()).find_map(|e| if let CoreEvent::Notify { body, .. } = e { Some(body) } else { None });
     assert_eq!(body.as_deref(), Some("Nova : 1 action(s) sur 2 semblent faites"));
     // Not for an action that is not the project's, nor in a confidential meeting.
-    let other = core.create_project("Orion").unwrap().project.id;
+    let other = core.create_project("Cygne").unwrap().project.id;
     let done = crate::action_check::Check { id: kept.id, status: CheckStatus::Done, evidence: String::new(), url: None };
     let save = |project| db.save_action_checks(project, &RunScope::default(), &[(&kept, &done)]).unwrap();
     assert_eq!(save(p), 1);
@@ -1257,7 +1257,7 @@ fn departures() -> [(&'static str, Change); 3] {
         ("detached", |core, _| core.set_meeting_project("pub", None).unwrap()),
         ("project deleted", |core, p| core.delete_project(p, false).unwrap()),
         ("merged", |core, p| {
-            let other = core.create_project("Orion").unwrap().project.id;
+            let other = core.create_project("Cygne").unwrap().project.id;
             core.merge_projects(p, other).unwrap();
         }),
     ]
@@ -1328,7 +1328,7 @@ async fn correlation_restarts_with_what_it_already_had() {
             ..Default::default()
         };
         core.set_project_settings(p, &narrowed(vec![front, back], "")).unwrap();
-        let q = core.create_project("Orion").unwrap().project.id;
+        let q = core.create_project("Cygne").unwrap().project.id;
         let ids = if case == "wider" { vec![front, infra] } else { vec![front] };
         let mut settings = narrowed(ids, search_agent);
         if case == "not automatic" {
@@ -1569,7 +1569,7 @@ fn answers_do_not_follow_their_meeting_to_another_project() {
     let core = core();
     let db = core.db();
     let p = project_with_two_meetings(&core);
-    let q = core.create_project("Orion").unwrap().project.id;
+    let q = core.create_project("Cygne").unwrap().project.id;
     let r = core.ask("où en est-on ?", Some("pub"), "text").unwrap();
     db.set_request_context(&r.id, p, db.project_source_rev(p).unwrap().unwrap()).unwrap();
     assert!(db.finish_answered(&r.id, &RunScope::default(), "réponse", "réponse", &[]).unwrap());
@@ -1663,7 +1663,7 @@ fn action_checks_are_forgotten_with_a_withdrawn_meeting() {
         let core = core();
         let db = core.db();
         let p = project_with_two_meetings(&core);
-        let free = core.create_project("Orion").unwrap().project.id;
+        let free = core.create_project("Cygne").unwrap().project.id;
         db.insert_meeting(&meeting("o", 20, Some(free))).unwrap();
         let mut ids = vec![db.add_action("o", None, "Autre", None).unwrap()];
         ids.push(db.actions("pub").unwrap()[0].id);
@@ -1822,7 +1822,7 @@ async fn withdrawn_elsewhere_just_before_saving_is_not_saved() {
     ended(jobs).await;
 
     // A summary, then a correlation.
-    let p = core.create_project("Orion").unwrap().project.id;
+    let p = core.create_project("Cygne").unwrap().project.id;
     for (id, point) in [("summary", "summary"), ("links", "correlation")] {
         db.insert_meeting(&meeting(id, 20, Some(p))).unwrap();
         core.add_note(id, "Point sur la note").unwrap();
@@ -1943,7 +1943,7 @@ async fn api_forwards_the_proposal_the_user_read() {
 fn merged_documents_are_counted_in_characters() {
     let core = core();
     let db = core.db();
-    let into = core.create_project("Orion").unwrap().project.id;
+    let into = core.create_project("Cygne").unwrap().project.id;
     let from = core.create_project("Nova").unwrap().project.id;
     let max = crate::context::MAX_PROJECT_CHARS;
     db.add_project_file(into, "a.md", "texte", 1, &"é".repeat(max - 10), false).unwrap();
@@ -2031,7 +2031,7 @@ async fn queued_correlation_never_reads_more() {
         assert_eq!(agent.pending(), 0, "{how}");
         assert_eq!(failures(&mut events).len(), 1, "{how}: the user is told");
         // Still there: it runs, with the project's own sources, even changed meanwhile.
-        let p = core.create_project("Orion").unwrap().project.id;
+        let p = core.create_project("Cygne").unwrap().project.id;
         core.db().insert_meeting(&meeting("o", 17, Some(p))).unwrap();
         core.db().save_report("o", "# Comité", None, None, false).unwrap();
         core.correlate("o").unwrap();
@@ -2203,7 +2203,7 @@ async fn a_cancelled_summary_does_not_end_its_replacement() {
     let choice = crate::settings::TierChoice { agent: other.id.clone(), ..Default::default() };
     let settings =
         ProjectSettings { agent: Some(crate::settings::TierChoices { summary: choice, ..Default::default() }), ..Default::default() };
-    let q = core.create_project("Orion").unwrap().project.id;
+    let q = core.create_project("Cygne").unwrap().project.id;
     core.set_project_settings(q, &settings).unwrap();
     core.set_meeting_project("pub", Some(q)).unwrap();
     let jobs = run_jobs(&core);
@@ -2392,7 +2392,7 @@ fn merging_projects_moves_their_memos() {
     let _ = db.merge_projects(from, into).unwrap();
     assert_eq!((db.memo(m).unwrap().unwrap().project_id, memo_confidential(db, m)), (Some(into), false));
     // Into a confidential project: confidential.
-    let (from, into) = (core.create_project("Orion").unwrap().project.id, core.create_project("Secret").unwrap().project.id);
+    let (from, into) = (core.create_project("Cygne").unwrap().project.id, core.create_project("Secret").unwrap().project.id);
     let n = memo_in(db, Some(from), false);
     let _ = db.set_project_settings(into, &confidential_project()).unwrap();
     let _ = db.merge_projects(from, into).unwrap();

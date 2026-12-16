@@ -11,9 +11,9 @@ describe('parseHash', () => {
   });
 
   it('découpe chemin et paramètres', () => {
-    expect(parseHash('#/meetings/daily-orion?tab=requests&request=req-1')).toEqual({
-      path: '/meetings/daily-orion',
-      parts: ['meetings', 'daily-orion'],
+    expect(parseHash('#/meetings/daily-cygne?tab=requests&request=req-1')).toEqual({
+      path: '/meetings/daily-cygne',
+      parts: ['meetings', 'daily-cygne'],
       query: { tab: 'requests', request: 'req-1' },
     });
   });

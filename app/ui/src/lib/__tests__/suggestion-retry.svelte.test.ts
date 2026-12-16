@@ -117,11 +117,11 @@ describe('suggested project dialog', () => {
     // Cancelled after the failure, then another suggestion is reviewed.
     props.suggestion = null;
     await settle();
-    props.suggestion = { ...SUGGESTION, key: 'point orion', name: 'Point Orion' };
+    props.suggestion = { ...SUGGESTION, key: 'point cygne', name: 'Point Cygne' };
     await settle();
     await submit();
     expect(mocks.createProject).toHaveBeenCalledTimes(2);
-    expect(mocks.createProject).toHaveBeenLastCalledWith('Point Orion');
+    expect(mocks.createProject).toHaveBeenLastCalledWith('Point Cygne');
     expect(mocks.setMeetingsProject).toHaveBeenLastCalledWith(['synthetic-a', 'synthetic-b'], 51);
   });
 });

@@ -754,7 +754,7 @@ mod tests {
     #[test]
     fn meeting_ids_without_traversal() {
         let base = Path::new("/donnees/runs");
-        for id in ["2026-11-27-1030-daily-orion", "_global", "_test", "m1", "a_b-C9"] {
+        for id in ["2026-11-27-1030-daily-cygne", "_global", "_test", "m1", "a_b-C9"] {
             assert_eq!(meeting_subdir(base, id), Some(base.join(id)), "{id}");
         }
         for id in ["", ".", "..", "../..", "../steno.db", "a/b", "/etc", "a\\b", "réunion", "a b", "x\0y", "x".repeat(129).as_str()] {

@@ -47,7 +47,7 @@ afterEach(async () => {
 
 describe('Projects list empty states', () => {
   it('says every project is archived and offers to show them, instead of the first-project pitch', async () => {
-    projects.list = [project(1, 'Nova', true), project(2, 'Orion', true)];
+    projects.list = [project(1, 'Nova', true), project(2, 'Cygne', true)];
     component = mount(Projects, { target });
     await settle();
 
@@ -58,7 +58,7 @@ describe('Projects list empty states', () => {
 
     button('Afficher les 2 projets archivés')!.click();
     await settle();
-    expect(rows()).toEqual(['Nova', 'Orion']);
+    expect(rows()).toEqual(['Nova', 'Cygne']);
     expect(target.textContent).not.toContain('Tous vos projets sont archivés.');
     expect(target.querySelector<HTMLInputElement>('label.check input[type="checkbox"]')?.checked).toBe(true);
   });

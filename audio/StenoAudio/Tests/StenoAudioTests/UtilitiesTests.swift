@@ -6,9 +6,9 @@ final class TeamsTitleTests: XCTestCase {
     func testPicksMeetingWindowOverMainWindow() {
         let windows = [
             WindowCandidate(title: "Chat | Microsoft Teams", isMain: true),
-            WindowCandidate(title: "Daily ORION | Microsoft Teams", isMain: false),
+            WindowCandidate(title: "Daily CYGNE | Microsoft Teams", isMain: false),
         ]
-        XCTAssertEqual(TeamsTitleHeuristics.pickMeetingTitle(windows), "Daily ORION")
+        XCTAssertEqual(TeamsTitleHeuristics.pickMeetingTitle(windows), "Daily CYGNE")
     }
 
     func testGenericTitlesGiveNil() {

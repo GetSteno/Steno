@@ -81,10 +81,10 @@ mod tests {
 
     #[test]
     fn quoted_fields_hold_separators_line_breaks_and_quotes() {
-        let text = "title,notes\r\n\"Point, Orion\",\"Ligne 1\nLigne \"\"2\"\"\"\n\nSimple,\n";
+        let text = "title,notes\r\n\"Point, Cygne\",\"Ligne 1\nLigne \"\"2\"\"\"\n\nSimple,\n";
         let (r, more) = records(text, 10).unwrap();
         assert!(!more);
-        assert_eq!(r, [vec!["title", "notes"], vec!["Point, Orion", "Ligne 1\nLigne \"2\""], vec!["Simple", ""]]);
+        assert_eq!(r, [vec!["title", "notes"], vec!["Point, Cygne", "Ligne 1\nLigne \"2\""], vec!["Simple", ""]]);
     }
 
     #[test]

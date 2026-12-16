@@ -297,7 +297,7 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
   through `steno mcp` (`list_notes`, `get_note`).
 - **Sténo in your agent**: a skill and the MCP server installed in one click in Claude Code,
   Codex… ("*rewrite yesterday's summary as a client email*", "*what are my open actions?*",
-  "*where does project Orion stand?*", "*stick to project Orion*").
+  "*where does project Cygne stand?*", "*stick to project Cygne*").
 - UI and summaries in **English or French** (follows the system automatically); light, dark or
   automatic appearance, in thirteen themes that colour the whole window, sidebar included
   (Sténo, Ocean, Lagoon, Forest, Olive, Sand, Terracotta, Peony, Dusk, Amethyst,

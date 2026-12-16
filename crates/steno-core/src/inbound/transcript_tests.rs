@@ -172,8 +172,8 @@ fn markdown_is_notes_with_a_title_and_a_transcript_section() {
 
 #[test]
 fn markdown_takes_its_first_heading_as_title_and_ignores_fenced_headings() {
-    let t = parse(Format::Markdown, "\n# Point hebdo Orion\n\n```\n# pas un titre\n## Transcript\n```\nTexte.\n").unwrap();
-    assert_eq!(t.title.as_deref(), Some("Point hebdo Orion"));
+    let t = parse(Format::Markdown, "\n# Point hebdo Cygne\n\n```\n# pas un titre\n## Transcript\n```\nTexte.\n").unwrap();
+    assert_eq!(t.title.as_deref(), Some("Point hebdo Cygne"));
     assert!(t.sentences.is_empty());
     assert_eq!(t.notes, "```\n# pas un titre\n## Transcript\n```\nTexte.");
 }
@@ -236,12 +236,12 @@ fn encodings() {
 #[test]
 fn files_are_checked_and_read_bounded() {
     let dir = tempfile::tempdir().unwrap();
-    let ok = dir.path().join("Point_Orion.VTT");
+    let ok = dir.path().join("Point_Cygne.VTT");
     std::fs::write(&ok, "WEBVTT\n\n00:00.000 --> 00:01.000\nOui\n").unwrap();
     let f = checked(ok.to_str().unwrap()).unwrap();
-    assert_eq!((f.format, f.name.as_str()), (Format::Vtt, "Point_Orion.VTT"));
+    assert_eq!((f.format, f.name.as_str()), (Format::Vtt, "Point_Cygne.VTT"));
     assert_eq!(read(&f).unwrap().sentences.len(), 1);
-    assert_eq!(title_from_name(&f.name), "Point Orion");
+    assert_eq!(title_from_name(&f.name), "Point Cygne");
     assert_eq!(title_from_name("___.txt"), "Transcription importée");
 
     let refused = |p: &str| format!("{:#}", checked(p).unwrap_err());
@@ -271,7 +271,7 @@ fn granola_transcripts_copied_or_exported() {
     let t = parse(Format::Text, "Me: Yeah.  Them: On commence ?   Me: Allons-y, on a dix minutes.\n").unwrap();
     assert_eq!(said(&t), [(Some("Me"), "Yeah."), (Some("Them"), "On commence ?"), (Some("Me"), "Allons-y, on a dix minutes.")]);
     // Written by an exporter to Markdown: wall-clock times, made relative to the first one.
-    let md = "# Point Orion\n\n## Transcript\n**Me** *(09:01:12)*: Shall we start?\n\n**Them** *(09:01:15)*: Sure.\n\n**Inès Moreau** [09:01:20]: Oui.\n";
+    let md = "# Point Cygne\n\n## Transcript\n**Me** *(09:01:12)*: Shall we start?\n\n**Them** *(09:01:15)*: Sure.\n\n**Inès Moreau** [09:01:20]: Oui.\n";
     let t = parse(Format::Markdown, md).unwrap();
     assert_eq!(said(&t), [(Some("Me"), "Shall we start?"), (Some("Them"), "Sure."), (Some("Inès Moreau"), "Oui.")]);
     assert_eq!(t.sentences.iter().map(|s| s.t0.unwrap()).collect::<Vec<_>>(), [0.0, 3.0, 8.0]);
@@ -297,17 +297,17 @@ fn granola_exports_give_their_id_participants_and_header() {
     assert_eq!(t.participants, ["Lou", "Inès"]);
     // Metadata lines under the title, then a rule.
     let md =
-        "# Point Orion\nDate: 2026-01-24 14:30\nMeeting ID: made-up-5\n---\n## AI-Generated Notes\n- Un.\n## Transcript\n**Me:** Oui.\n";
+        "# Point Cygne\nDate: 2026-01-24 14:30\nMeeting ID: made-up-5\n---\n## AI-Generated Notes\n- Un.\n## Transcript\n**Me:** Oui.\n";
     let t = parse(Format::Markdown, md).unwrap();
     assert!(!t.granola);
-    assert_eq!((t.title.as_deref(), t.external_id.as_deref()), (Some("Point Orion"), Some("made-up-5")));
+    assert_eq!((t.title.as_deref(), t.external_id.as_deref()), (Some("Point Cygne"), Some("made-up-5")));
     assert!(t.started_at.is_some());
     assert_eq!(t.notes, "## AI-Generated Notes\n- Un.");
     assert_eq!(said(&t), [(Some("Me"), "Oui.")]);
     // A text file's header between rules.
-    let txt = "========\nPoint Orion\nID: made-up-6\nCreated: 2026-01-24T14:00:00Z\nSegments: 2\n========\n[14:00:04] System: Bonjour.\n[14:00:06] You: Salut.\n";
+    let txt = "========\nPoint Cygne\nID: made-up-6\nCreated: 2026-01-24T14:00:00Z\nSegments: 2\n========\n[14:00:04] System: Bonjour.\n[14:00:06] You: Salut.\n";
     let t = parse(Format::Text, txt).unwrap();
-    assert_eq!((t.title.as_deref(), t.external_id.as_deref()), (Some("Point Orion"), Some("made-up-6")));
+    assert_eq!((t.title.as_deref(), t.external_id.as_deref()), (Some("Point Cygne"), Some("made-up-6")));
     assert_eq!(said(&t), [(Some("System"), "Bonjour."), (Some("You"), "Salut.")]);
     assert_eq!(times(&t)[1].0, 2.0);
 }

@@ -99,7 +99,7 @@ beforeEach(() => {
   mocks.listMemos.mockReset().mockResolvedValue([]);
   mocks.listTags.mockReset().mockResolvedValue([]);
   projects.list = [
-    { id: 1, name: 'ORION', archived: false, confidential: false },
+    { id: 1, name: 'CYGNE', archived: false, confidential: false },
     { id: 2, name: 'Brindille', archived: false, confidential: true },
   ] as never;
   projects.loaded = true;

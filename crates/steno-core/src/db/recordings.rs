@@ -204,7 +204,7 @@ mod tests {
     #[test]
     fn a_confidential_project_makes_the_meeting_confidential_and_an_archived_one_is_refused() {
         let db = Db::open_in_memory().unwrap();
-        let secret = db.insert_project("Fusion Orion").unwrap();
+        let secret = db.insert_project("Fusion Cygne").unwrap();
         db.with(|c| c.execute("UPDATE projects SET confidential=1 WHERE id=?1", [secret])).unwrap();
         let mut r = recording();
         r.project_id = Some(secret);

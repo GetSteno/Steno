@@ -28,8 +28,8 @@ final class CallTitleHeuristicsTests: XCTestCase {
     // MARK: Teams (inchangé)
 
     func testTeams() {
-        let windows = [w("Chat | Microsoft Teams", main: true, focused: true), w("Daily ORION | Microsoft Teams")]
-        XCTAssertEqual(CallTitleHeuristics.pickTitle(for: teams, windows: windows), "Daily ORION")
+        let windows = [w("Chat | Microsoft Teams", main: true, focused: true), w("Daily CYGNE | Microsoft Teams")]
+        XCTAssertEqual(CallTitleHeuristics.pickTitle(for: teams, windows: windows), "Daily CYGNE")
         XCTAssertNil(CallTitleHeuristics.pickTitle(for: teams, windows: [w("Microsoft Teams", main: true)]))
     }
 

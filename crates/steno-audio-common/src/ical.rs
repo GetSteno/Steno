@@ -961,7 +961,7 @@ mod tests {
         assert_eq!(rule.by_day, [(None, Weekday::Monday), (Some(2), Weekday::Tuesday), (Some(-1), Weekday::Friday)]);
     }
 
-    const ICS: &str = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:daily-1\r\nSUMMARY:Daily ORION\r\nDTSTART;TZID=Europe/Paris:20261123T093000\r\nDTEND;TZID=Europe/Paris:20261123T094500\r\nRRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR\r\nEXDATE;TZID=Europe/Paris:20261125T093000\r\nORGANIZER;CN=Inès:mailto:ines@exemple.fr\r\nATTENDEE;CN=\"Martin, Paul\";PARTSTAT=ACCEPTED:mailto:paul@exemple.fr\r\nATTENDEE;PARTSTAT=TENTATIVE:mailto:moi@exemple.fr\r\nDESCRIPTION:Lien : https://meet\r\n .exemple.fr/abc\\, salle 2\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nDESCRIPTION:rappel\r\nEND:VALARM\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:daily-1\r\nRECURRENCE-ID;TZID=Europe/Paris:20261126T093000\r\nDTSTART;TZID=Europe/Paris:20261126T110000\r\nDTEND;TZID=Europe/Paris:20261126T111500\r\nSUMMARY:Daily ORION (décalée)\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:conge\r\nSUMMARY:Congé\r\nDTSTART;VALUE=DATE:20261124\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:revue\r\nSUMMARY:Revue Nova\r\nDTSTART:20261124T130000Z\r\nDURATION:PT1H\r\nSTATUS:CANCELLED\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+    const ICS: &str = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:daily-1\r\nSUMMARY:Daily CYGNE\r\nDTSTART;TZID=Europe/Paris:20261123T093000\r\nDTEND;TZID=Europe/Paris:20261123T094500\r\nRRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR\r\nEXDATE;TZID=Europe/Paris:20261125T093000\r\nORGANIZER;CN=Inès:mailto:ines@exemple.fr\r\nATTENDEE;CN=\"Martin, Paul\";PARTSTAT=ACCEPTED:mailto:paul@exemple.fr\r\nATTENDEE;PARTSTAT=TENTATIVE:mailto:moi@exemple.fr\r\nDESCRIPTION:Lien : https://meet\r\n .exemple.fr/abc\\, salle 2\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nDESCRIPTION:rappel\r\nEND:VALARM\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:daily-1\r\nRECURRENCE-ID;TZID=Europe/Paris:20261126T093000\r\nDTSTART;TZID=Europe/Paris:20261126T110000\r\nDTEND;TZID=Europe/Paris:20261126T111500\r\nSUMMARY:Daily CYGNE (décalée)\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:conge\r\nSUMMARY:Congé\r\nDTSTART;VALUE=DATE:20261124\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:revue\r\nSUMMARY:Revue Nova\r\nDTSTART:20261124T130000Z\r\nDURATION:PT1H\r\nSTATUS:CANCELLED\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
 
     fn local(s: &str) -> ZonedDateTime {
         s.parse::<jiff::Timestamp>().unwrap().to_zoned_datetime(TimeZone::system())
@@ -1022,7 +1022,7 @@ BEGIN:VEVENT\r\nUID:a\r\nDTSTART:20261123T090000Z\r\nSUMMARY:Point budget\r\n\
 BEGIN:VALARM\r\nTRIGGER:-PT15M\r\nEND:VEVENT\r\n\
 BEGIN:VEVENT\r\nUID:b\r\nDTSTART:20261124T090000Z\r\nSUMMARY:Atelier Nova\r\nEND:VEVENT\r\n\
 BEGIN:VEVENT\r\nUID:c\r\nEND:VALARM\r\nEND:VALARM\r\nEND:VEVENT\r\n\
-BEGIN:VEVENT\r\nUID:d\r\nDTSTART:20261125T090000Z\r\nSUMMARY:Revue Orion\r\nEND:VEVENT\r\n\
+BEGIN:VEVENT\r\nUID:d\r\nDTSTART:20261125T090000Z\r\nSUMMARY:Revue Cygne\r\nEND:VEVENT\r\n\
 END:VCALENDAR\r\n";
         let comps = vevents(ics);
         assert_eq!(comps.len(), 4);
@@ -1031,7 +1031,7 @@ END:VCALENDAR\r\n";
         assert!(comps[3].iter().any(|p| p.name == "DTSTART" && p.value == "20261125T090000Z"));
         let occ = expand(&comps, &local("2026-11-23T00:00:00Z"), &local("2026-11-28T00:00:00Z"));
         let titles: Vec<&str> = occ.iter().map(|o| o.summary.as_str()).collect();
-        assert_eq!(titles, ["Point budget", "Atelier Nova", "Revue Orion"]);
+        assert_eq!(titles, ["Point budget", "Atelier Nova", "Revue Cygne"]);
     }
 
     #[test]
@@ -1043,18 +1043,18 @@ END:VCALENDAR\r\n";
         let titles: Vec<(String, String)> =
             occ.iter().map(|o| (o.summary.clone(), o.start.with_time_zone(paris.clone()).strftime("%d %H:%M").to_string())).collect();
         // Lundi, mardi, (mercredi exclu), jeudi décalé, vendredi ; congé (journée entière) ; revue annulée.
-        assert!(titles.contains(&("Daily ORION".into(), "23 09:30".into())));
-        assert!(titles.contains(&("Daily ORION".into(), "24 09:30".into())));
+        assert!(titles.contains(&("Daily CYGNE".into(), "23 09:30".into())));
+        assert!(titles.contains(&("Daily CYGNE".into(), "24 09:30".into())));
         assert!(!titles.iter().any(|t| t.1 == "25 09:30"));
-        assert!(titles.contains(&("Daily ORION (décalée)".into(), "26 11:00".into())));
-        assert!(titles.contains(&("Daily ORION".into(), "27 09:30".into())));
+        assert!(titles.contains(&("Daily CYGNE (décalée)".into(), "26 11:00".into())));
+        assert!(titles.contains(&("Daily CYGNE".into(), "27 09:30".into())));
         assert!(occ.iter().any(|o| o.summary == "Congé" && o.all_day));
         assert!(!occ.iter().any(|o| o.summary == "Revue Nova"));
         // Every occurrence of the daily, the moved one included, belongs to its series.
         assert!(occ.iter().filter(|o| o.uid == "daily-1").all(|o| o.recurring));
-        assert!(occ.iter().any(|o| o.summary == "Daily ORION (décalée)" && o.recurring));
+        assert!(occ.iter().any(|o| o.summary == "Daily CYGNE (décalée)" && o.recurring));
         assert!(!occ.iter().find(|o| o.summary == "Congé").unwrap().recurring);
-        let d = occ.iter().find(|o| o.summary == "Daily ORION").unwrap();
+        let d = occ.iter().find(|o| o.summary == "Daily CYGNE").unwrap();
         assert_eq!(d.description.as_deref(), Some("Lien : https://meet.exemple.fr/abc, salle 2"));
         assert_eq!(d.start.duration_until(&d.end).as_mins(), 15);
         assert_eq!(d.attendees.len(), 3);

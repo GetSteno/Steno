@@ -19,16 +19,16 @@ test('réunion complète : écoute manuelle, demandes, compte rendu, corrélatio
 
   // L'appel Teams est signalé, mais rien ne démarre seul.
   const st = await (await page.request.post('/api/invoke/live_state', { data: {} })).json();
-  expect(st.call).toEqual({ active: true, app: 'teams', app_name: 'Microsoft Teams', title: 'Daily ORION' });
+  expect(st.call).toEqual({ active: true, app: 'teams', app_name: 'Microsoft Teams', title: 'Daily CYGNE' });
   await nav(page).getByRole('link', { name: 'En direct', exact: true }).click();
   const live = main(page);
-  await expect(live.getByText('Appel Teams détecté : Daily ORION')).toBeVisible();
+  await expect(live.getByText('Appel Teams détecté : Daily CYGNE')).toBeVisible();
   await expect(nav(page).getByText('Appel Teams détecté')).toBeVisible();
   await page.waitForTimeout(2000);
   await expect(live.getByRole('region', { name: 'Transcription en direct' })).toHaveCount(0);
 
   await live.getByRole('button', { name: 'Démarrer l’écoute' }).click();
-  await expect(live.getByRole('heading', { name: 'Daily ORION' })).toBeVisible();
+  await expect(live.getByRole('heading', { name: 'Daily CYGNE' })).toBeVisible();
   await expect(live.getByText(/Pour arrêter : bouton, ⌃⌥S, ou dites « Sténo, arrête l’écoute »/)).toBeVisible();
 
   // La transcription défile.
@@ -62,7 +62,7 @@ test('réunion complète : écoute manuelle, demandes, compte rendu, corrélatio
   // Contexte, document (texte extrait par le cœur) et format pendant la réunion, puis arrêt en un clic.
   await live.getByRole('button', { name: 'Contexte' }).click();
   const dlg = page.getByRole('dialog', { name: 'Contexte du compte rendu' });
-  await dlg.getByLabel('Contexte').fill('Daily ORION : suivre le verrou de créneau.');
+  await dlg.getByLabel('Contexte').fill('Daily CYGNE : suivre le verrou de créneau.');
   await dlg.locator('input[type=file]').setInputFiles({ name: 'notes-creneaux.csv', mimeType: 'text/csv', buffer: Buffer.from('sujet;état\nverrou de créneau;en cours\n') });
   await expect(dlg.getByText('notes-creneaux.csv')).toBeVisible();
   await expect(dlg.getByText('CSV', { exact: true })).toBeVisible();
@@ -72,11 +72,11 @@ test('réunion complète : écoute manuelle, demandes, compte rendu, corrélatio
 
   // The meeting ends at once; the window then offers to write the summary (nothing automatic).
   const ended = page.getByRole('dialog', { name: 'Réunion terminée' });
-  await expect(ended.getByLabel('Contexte')).toHaveValue('Daily ORION : suivre le verrou de créneau.', { timeout: 30_000 });
+  await expect(ended.getByLabel('Contexte')).toHaveValue('Daily CYGNE : suivre le verrou de créneau.', { timeout: 30_000 });
   await ended.getByRole('button', { name: 'Rédiger maintenant' }).click();
   await expect(ended).toBeHidden();
   const detail = page.getByRole('region', { name: 'Détail de la réunion' });
-  await openMeeting(page, /Daily ORION/);
+  await openMeeting(page, /Daily CYGNE/);
   await expect(detail.getByTitle('Appel Teams')).toBeVisible();
   const report = detail.locator('article.report');
   await expect(report).toContainText('verrou de créneau', { timeout: 90_000 });
@@ -100,8 +100,8 @@ test('réunion complète : écoute manuelle, demandes, compte rendu, corrélatio
   };
   repoDir = fs.mkdtempSync(path.join(os.tmpdir(), 'steno-e2e-repo-'));
   const repo = await invoke('add_repo', { path: repoDir });
-  const project = await invoke('create_project', { name: 'ORION' });
-  const meetingId = (await invoke('list_meetings', {})).find((m: { title: string | null }) => m.title === 'Daily ORION').id;
+  const project = await invoke('create_project', { name: 'CYGNE' });
+  const meetingId = (await invoke('list_meetings', {})).find((m: { title: string | null }) => m.title === 'Daily CYGNE').id;
   await invoke('set_meeting_project', { meetingId, projectId: project.id });
   await go(page, `/projects/${project.id}?tab=actions`);
   const pd = page.getByRole('region', { name: 'Détail du projet' });
@@ -126,7 +126,7 @@ test('réunion complète : écoute manuelle, demandes, compte rendu, corrélatio
   expect((await invoke('get_project', { id: project.id })).context).toContain('Mise en production prévue mardi.');
   await invoke('delete_project', { id: project.id });
   await invoke('remove_repo', { id: repo.id });
-  await openMeeting(page, /Daily ORION/);
+  await openMeeting(page, /Daily CYGNE/);
 
   // Transcription et demandes de la réunion.
   await detail.getByRole('tab', { name: /Demandes/ }).click();
@@ -139,10 +139,10 @@ test('réunion complète : écoute manuelle, demandes, compte rendu, corrélatio
     page.waitForEvent('download'),
     detail.getByRole('menuitem', { name: /Enregistrer en Markdown/ }).click(),
   ]);
-  expect(download.suggestedFilename()).toMatch(/daily-orion\.md$/);
+  expect(download.suggestedFilename()).toMatch(/daily-cygne\.md$/);
   const md = fs.readFileSync((await download.path())!, 'utf8');
   expect(md).toContain('verrou de créneau');
-  await expect(page.getByText(/Enregistré : .*daily-orion\.md/)).toBeVisible();
+  await expect(page.getByText(/Enregistré : .*daily-cygne\.md/)).toBeVisible();
   // Transcription en sous-titres.
   await detail.getByRole('tab', { name: /Transcription/ }).click();
   await detail.getByRole('button', { name: /Exporter la transcription/ }).click();
@@ -153,7 +153,7 @@ test('réunion complète : écoute manuelle, demandes, compte rendu, corrélatio
   // Recherche plein texte.
   await nav(page).getByRole('link', { name: 'Recherche', exact: true }).click();
   await page.getByLabel('Rechercher dans toutes les réunions').fill('Brindille');
-  await expect(main(page).getByRole('link', { name: /Daily ORION/ }).first()).toBeVisible();
+  await expect(main(page).getByRole('link', { name: /Daily CYGNE/ }).first()).toBeVisible();
   await expect(main(page).locator('mark', { hasText: 'Brindille' }).first()).toBeVisible();
 
   // Décisions & actions : cocher une action.

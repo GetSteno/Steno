@@ -1,4 +1,4 @@
-{"type": "teams_call", "active": true, "title": "Daily ORION"}
+{"type": "teams_call", "active": true, "title": "Daily CYGNE"}
 {"type": "state", "state": "listening"}
 {"type": "segment", "ts": "2026-11-26T10:30:06+01:00", "t0": 1.9, "t1": 6.1, "channel": "them", "text": "Je vais pairer avec Paul sur la reprise des données clients.", "private": false}
 {"type": "segment", "ts": "2026-11-26T10:30:12+01:00", "t0": 7.3, "t1": 13.0, "channel": "them", "text": "La revue de code de la MR 482 est en cours, il reste deux commentaires.", "private": false}

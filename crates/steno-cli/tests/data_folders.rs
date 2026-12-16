@@ -177,7 +177,7 @@ fn check_folder(name: &str, folder: &Path, latest: i64) {
         let find = |title: &str| {
             meetings.as_array().unwrap().iter().find(|m| m["title"] == title).unwrap_or_else(|| panic!("{name}: no {title}")).clone()
         };
-        let daily = find("Daily ORION");
+        let daily = find("Daily CYGNE");
         let secret = find("Point budget Brindille");
         assert_eq!(daily["confidential"], false, "{name}");
         assert_eq!(secret["confidential"], true, "{name}: the confidential meeting stays confidential");
@@ -235,7 +235,7 @@ fn check_folder(name: &str, folder: &Path, latest: i64) {
         let s = api.call("get_settings", serde_json::json!({}));
         assert_eq!(s["report"]["context_delay_s"], 45, "{name}: {}", s["report"]);
         assert_eq!(s["report"]["ask_context_on_stop"], false, "{name}");
-        assert!(texts(&s["report"]["templates"], "id").contains(&"retro-orion".to_string()), "{name}: {}", s["report"]);
+        assert!(texts(&s["report"]["templates"], "id").contains(&"retro-cygne".to_string()), "{name}: {}", s["report"]);
         assert_eq!(s["updates"]["check"], false, "{name}: {}", s["updates"]);
     }
 
@@ -275,7 +275,7 @@ fn check_folder(name: &str, folder: &Path, latest: i64) {
         assert!(out.status.success(), "{name}: {}", String::from_utf8_lossy(&out.stderr));
         let api = Server::start(other.path());
         let meetings = api.call("list_meetings", serde_json::json!({}));
-        assert_eq!(texts(&meetings, "title"), ["Daily ORION"], "{name}");
+        assert_eq!(texts(&meetings, "title"), ["Daily CYGNE"], "{name}");
         let id = meetings[0]["id"].as_str().unwrap();
         let sentences = texts(&api.call("get_transcript", serde_json::json!({ "id": id })), "text");
         assert!(sentences.len() > 400, "{name}: {} sentences", sentences.len());

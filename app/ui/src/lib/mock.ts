@@ -112,16 +112,16 @@ export function createMockBackend(): Backend {
   };
 
   let meetings: MeetingStore[] = seedMeetings();
-  // --- Projets (fictifs) : ORION regroupe le daily, Brindille la revue d'architecture ---
+  // --- Projets (fictifs) : CYGNE regroupe le daily, Brindille la revue d'architecture ---
   const PROJECT_DOC_LIMIT = 100_000;
   let nextProjectId = 3;
   let nextProjectFileId = 1;
   const seedDay = (days: number) => iso(new Date(Date.now() - days * 86_400_000));
   let projects: ProjectDetail[] = [
     {
-      id: 1, name: 'ORION', template: 'daily', archived: false, created_at: seedDay(40), updated_at: seedDay(3),
-      context: 'Plateforme de réservation ORION (service ms-booking). Mise en production prévue fin janvier ; surveiller le verrou de créneau et les erreurs 409.',
-      files: [{ id: nextProjectFileId++, project_id: 1, name: 'cadrage-orion.md', kind: 'texte', size: 4200, chars: 4100, truncated: false, added_at: seedDay(40) }],
+      id: 1, name: 'CYGNE', template: 'daily', archived: false, created_at: seedDay(40), updated_at: seedDay(3),
+      context: 'Plateforme de réservation CYGNE (service ms-booking). Mise en production prévue fin janvier ; surveiller le verrou de créneau et les erreurs 409.',
+      files: [{ id: nextProjectFileId++, project_id: 1, name: 'cadrage-cygne.md', kind: 'texte', size: 4200, chars: 4100, truncated: false, added_at: seedDay(40) }],
       doc_chars: 4100, doc_limit: PROJECT_DOC_LIMIT,
     },
     {
@@ -131,7 +131,7 @@ export function createMockBackend(): Backend {
     },
   ];
   for (const m of meetings) {
-    if (m.meeting.id === 'daily-orion') {
+    if (m.meeting.id === 'daily-cygne') {
       m.meeting.project_id = 1;
       // An earlier decision of the project that this daily replaced (shown struck through).
       m.decisions.unshift({
@@ -141,8 +141,8 @@ export function createMockBackend(): Backend {
     }
     if (m.meeting.id === 'revue-archi-brindille') m.meeting.project_id = 2;
   }
-  // Calendar series: the ORION daily is a recurring event; series linked to projects.
-  const meetingSeries = new Map<string, { series: string; title: string }>([['daily-orion', { series: 'daily-orion-series', title: 'Daily ORION' }]]);
+  // Calendar series: the CYGNE daily is a recurring event; series linked to projects.
+  const meetingSeries = new Map<string, { series: string; title: string }>([['daily-cygne', { series: 'daily-cygne-series', title: 'Daily CYGNE' }]]);
   const seriesLinks = new Map<string, { project: number; title: string }>();
   const findProject = (id: unknown) => {
     const p = projects.find((x) => x.id === Number(id));
@@ -609,11 +609,11 @@ export function createMockBackend(): Backend {
         req.summary = 'Note ajoutée.';
         if (store) liveNote(store, q.replace(/^note\s*:?\s*/i, ''), 'text').source = 'voice';
       } else if (it === 'history') {
-        req.answer_md = `D'après vos réunions des 30 derniers jours :\n\n- **Daily ORION** (aujourd'hui) : pagination par 500 pour le batch de stations (APP-1251).\n- **Revue d'architecture** (hier) : export Brindille par fichier SFTP quotidien.\n\n_Recherche effectuée via le serveur MCP Sténo._`;
+        req.answer_md = `D'après vos réunions des 30 derniers jours :\n\n- **Daily CYGNE** (aujourd'hui) : pagination par 500 pour le batch de stations (APP-1251).\n- **Revue d'architecture** (hier) : export Brindille par fichier SFTP quotidien.\n\n_Recherche effectuée via le serveur MCP Sténo._`;
         req.summary = 'Deux réunions pertinentes trouvées.';
         req.tools_used = ['steno.search_meetings', 'steno.get_report'];
       } else if (/numéro de cadre/i.test(q)) {
-        req.answer_md = `La validation est faite dans \`FrameNumberValidator.java:23\` par l'expression \`^[A-Z]{2}\\d{6}$\` : **aucune règle** pour les cadres importés ni les anciens modèles.\n\n- Les vélos cargo ont un préfixe à trois lettres et sont refusés.\n- Aucune table de référence des modèles dans le dépôt.\n\n**Sources**\n- [FrameNumberValidator.java:23](https://gitlab.example.com/orion/ms-fleet/-/blob/main/src/main/java/fr/orion/fleet/validation/FrameNumberValidator.java#L23)\n- [APP-1260 — Validation des numéros de cadre](https://jira.example.com/browse/APP-1260)`;
+        req.answer_md = `La validation est faite dans \`FrameNumberValidator.java:23\` par l'expression \`^[A-Z]{2}\\d{6}$\` : **aucune règle** pour les cadres importés ni les anciens modèles.\n\n- Les vélos cargo ont un préfixe à trois lettres et sont refusés.\n- Aucune table de référence des modèles dans le dépôt.\n\n**Sources**\n- [FrameNumberValidator.java:23](https://gitlab.example.com/cygne/ms-fleet/-/blob/main/src/main/java/fr/cygne/fleet/validation/FrameNumberValidator.java#L23)\n- [APP-1260 — Validation des numéros de cadre](https://jira.example.com/browse/APP-1260)`;
         req.summary = 'Regex ^[A-Z]{2}\\d{6}$ dans FrameNumberValidator.java:23, sans cadres importés ni vélos cargo.';
         req.tools_used = ['code.grep', 'code.read', 'jira.get_issue'];
       } else {
@@ -943,7 +943,7 @@ export function createMockBackend(): Backend {
     { name: 'Sophie Bernard', email: 'sophie@brindille.example', source: 'calendar' },
     { name: 'Marie', email: null, source: 'calendar' },
   ]);
-  participants.set('daily-orion', [{ name: 'Marie', email: null, source: 'calendar' }]);
+  participants.set('daily-cygne', [{ name: 'Marie', email: null, source: 'calendar' }]);
   const personMerges = new Map<string, string>();
   /** As the core's `text::normalize`: lowercase, no accents, punctuation as spaces. */
   const personKey = (s: string) =>
@@ -1407,7 +1407,7 @@ export function createMockBackend(): Backend {
     });
     const items = csv
       ? [
-          item('row-2', 'Point Orion', day(3, 2), 12, true, 2, true),
+          item('row-2', 'Point Cygne', day(3, 2), 12, true, 2, true),
           item('row-3', 'Revue budget Hublot', day(4, 5), 0, true, 1, true),
           item('row-4', 'Note Granola 3', null, 0, false, 0, true, 'Ni transcription ni notes dans cette note.'),
         ]
@@ -2860,7 +2860,7 @@ export function createMockBackend(): Backend {
     pick_folder: async () => {
       await sleep(300);
       const n = ['ms-stations', 'front-portail', 'lib-commons', 'ms-notify'];
-      return `/Users/camille/dev/orion/${n[repos.length % n.length]}`;
+      return `/Users/camille/dev/cygne/${n[repos.length % n.length]}`;
     },
     check_wake_word: (a) => {
       const word = String(a.word ?? '').trim();

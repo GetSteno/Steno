@@ -509,8 +509,8 @@ mod tests {
         assert_eq!(title(Some(format!("{at}é").as_str())), Some(format!("{at}…")));
         assert_eq!(title(Some(" \n\t\u{2028}")), None);
         assert_eq!(title(None), None);
-        let teams = checked(SidecarEvent::TeamsCall { active: true, title: Some("Daily\r\nORION".into()) });
-        assert_eq!(teams, SidecarEvent::TeamsCall { active: true, title: Some("Daily ORION".into()) });
+        let teams = checked(SidecarEvent::TeamsCall { active: true, title: Some("Daily\r\nCYGNE".into()) });
+        assert_eq!(teams, SidecarEvent::TeamsCall { active: true, title: Some("Daily CYGNE".into()) });
         let message = format!("micro\nabsent\u{1b}[2J {}", "é".repeat(MAX_ERROR_MESSAGE_CHARS));
         let SidecarEvent::Error { code, message, recoverable } =
             checked(SidecarEvent::Error { code: "device_missing\n".into(), message, recoverable: true })

@@ -38,8 +38,8 @@ const summary = (id: string, title: string, tags?: string[]): MeetingSummary => 
 });
 const MEETINGS = [
   summary('synthetic-a', 'Revue Nova', ['Recrutement']),
-  summary('synthetic-b', 'Point Orion', ['recrutement', 'à relire']),
-  summary('synthetic-c', 'Atelier Orion'),
+  summary('synthetic-b', 'Point Cygne', ['recrutement', 'à relire']),
+  summary('synthetic-c', 'Atelier Cygne'),
 ];
 // In the core's order (reading order, case and accents aside).
 const KNOWN = [
@@ -212,7 +212,7 @@ describe('the Meetings list', () => {
     choose(select, 'Recrutement');
     await settle(50);
     expect(mocks.listMeetings).toHaveBeenLastCalledWith(expect.objectContaining({ tag: 'Recrutement' }));
-    expect(target.textContent).not.toContain('Atelier Orion');
+    expect(target.textContent).not.toContain('Atelier Cygne');
     expect(button('Filtres · 1')).toBeTruthy();
   });
 
@@ -221,7 +221,7 @@ describe('the Meetings list', () => {
     components.push(mount(Meetings, { target }));
     await settle();
     input('Sélectionner « Revue Nova »').click();
-    input('Sélectionner « Atelier Orion »').click();
+    input('Sélectionner « Atelier Cygne »').click();
     await settle();
     target.querySelector<HTMLButtonElement>('[role="toolbar"] button[aria-label="Étiquettes…"]')!.click();
     await settle();

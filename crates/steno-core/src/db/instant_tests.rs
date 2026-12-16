@@ -13,7 +13,7 @@ const NEW_YORK: &str = "2026-11-30T08:30:00-05:00";
 fn insert(db: &Db, id: &str, started_at: &str, status: &str, project_id: Option<i64>) {
     db.insert_meeting(&Meeting {
         id: id.into(),
-        title: Some("Comité Orion".into()),
+        title: Some("Comité Cygne".into()),
         title_source: Some("user".into()),
         started_at: started_at.into(),
         ended_at: None,
@@ -45,7 +45,7 @@ fn meetings_are_listed_by_instant_whatever_their_offset() {
     db.set_meeting_context("paris", "", Some("daily")).unwrap();
     db.set_meeting_context("new-york", "", Some("mail")).unwrap();
     insert(&db, "next", "2026-12-01T09:00:00+01:00", "live", None);
-    assert_eq!(db.template_for_title("Comité Orion", "next").unwrap().as_deref(), Some("mail"));
+    assert_eq!(db.template_for_title("Comité Cygne", "next").unwrap().as_deref(), Some("mail"));
 
     // Two meetings left live (the app was killed): the most recent one is the current one.
     db.set_meeting_status("paris", "live").unwrap();
@@ -57,7 +57,7 @@ fn meetings_are_listed_by_instant_whatever_their_offset() {
 #[test]
 fn earlier_project_meetings_are_found_by_instant() {
     let db = Db::open_in_memory().unwrap();
-    let p = db.insert_project("Orion").unwrap();
+    let p = db.insert_project("Cygne").unwrap();
     insert(&db, "paris", PARIS, "done", Some(p));
     insert(&db, "new-york", NEW_YORK, "done", Some(p));
     db.save_report("paris", "Compte rendu de Paris", None, None, false).unwrap();
@@ -84,13 +84,13 @@ fn earlier_project_meetings_are_found_by_instant() {
 #[test]
 fn project_lists_follow_instants() {
     let db = Db::open_in_memory().unwrap();
-    let orion = db.insert_project("Orion").unwrap();
+    let cygne = db.insert_project("Cygne").unwrap();
     let vega = db.insert_project("Vega").unwrap();
-    insert(&db, "paris", PARIS, "done", Some(orion));
-    insert(&db, "new-york", NEW_YORK, "done", Some(orion));
+    insert(&db, "paris", PARIS, "done", Some(cygne));
+    insert(&db, "new-york", NEW_YORK, "done", Some(cygne));
     // Planned for 08:00 and 13:30 UTC on 7 December.
-    insert(&db, "planned-paris", "2026-12-07T09:00:00+01:00", "planned", Some(orion));
-    insert(&db, "planned-new-york", "2026-12-07T08:30:00-05:00", "planned", Some(orion));
+    insert(&db, "planned-paris", "2026-12-07T09:00:00+01:00", "planned", Some(cygne));
+    insert(&db, "planned-new-york", "2026-12-07T08:30:00-05:00", "planned", Some(cygne));
     // 10:00 UTC on 30 November: after Paris, before New York, although its text sorts last. Planned
     // meetings do not count in the order (#206).
     insert(&db, "vega", "2026-11-30T10:00:00+00:00", "done", Some(vega));
@@ -100,24 +100,24 @@ fn project_lists_follow_instants() {
     db.replace_decisions_actions("new-york", &["Passer à SQLite".into()], &[action("Envoyer la maquette")]).unwrap();
 
     let projects = db.list_projects(false).unwrap();
-    assert_eq!(projects.iter().map(|p| p.project.id).collect::<Vec<_>>(), [orion, vega], "most recent meeting first");
+    assert_eq!(projects.iter().map(|p| p.project.id).collect::<Vec<_>>(), [cygne, vega], "most recent meeting first");
     assert_eq!(projects[0].last_meeting_at.as_deref(), Some(NEW_YORK));
     assert_eq!(projects[0].next_meeting_at.as_deref(), Some("2026-12-07T09:00:00+01:00"));
 
-    let reports: Vec<String> = db.project_reports(orion).unwrap().into_iter().map(|r| r.meeting_id).collect();
+    let reports: Vec<String> = db.project_reports(cygne).unwrap().into_iter().map(|r| r.meeting_id).collect();
     assert_eq!(reports, ["new-york", "paris"], "newest first");
-    let exported: Vec<String> = db.project_reports_for_export(orion).unwrap().into_iter().map(|r| r.started_at).collect();
+    let exported: Vec<String> = db.project_reports_for_export(cygne).unwrap().into_iter().map(|r| r.started_at).collect();
     assert_eq!(exported, [PARIS, NEW_YORK], "oldest first");
-    assert_eq!(db.project_meeting_ids(orion).unwrap(), ["paris", "new-york", "planned-paris", "planned-new-york"]);
+    assert_eq!(db.project_meeting_ids(cygne).unwrap(), ["paris", "new-york", "planned-paris", "planned-new-york"]);
     let recent: Vec<String> = db.recent_project_meetings().unwrap().into_iter().map(|m| m.id).collect();
     assert_eq!(recent, ["planned-new-york", "planned-paris", "new-york", "vega", "paris"]);
 
-    let actions: Vec<String> = db.readable_open_actions(orion).unwrap().into_iter().map(|a| a.text).collect();
+    let actions: Vec<String> = db.readable_open_actions(cygne).unwrap().into_iter().map(|a| a.text).collect();
     assert_eq!(actions, ["Envoyer la maquette", "Relire le devis"], "most recent meeting first");
-    let filter = ActionFilter { project_id: Some(orion), ..Default::default() };
+    let filter = ActionFilter { project_id: Some(cygne), ..Default::default() };
     let actions: Vec<String> = db.list_actions(&filter).unwrap().into_iter().map(|a| a.text).collect();
     assert_eq!(actions, ["Envoyer la maquette", "Relire le devis"]);
-    let decisions: Vec<String> = db.list_decisions(None, Some(orion)).unwrap().into_iter().map(|d| d.text).collect();
+    let decisions: Vec<String> = db.list_decisions(None, Some(cygne)).unwrap().into_iter().map(|d| d.text).collect();
     assert_eq!(decisions, ["Passer à SQLite", "Garder Postgres"]);
 }
 
@@ -133,7 +133,7 @@ fn titled_meetings_without_project_newest_first() {
 #[test]
 fn retention_cutoff_compares_instants() {
     let db = Db::open_in_memory().unwrap();
-    let p = db.insert_project("Orion").unwrap();
+    let p = db.insert_project("Cygne").unwrap();
     // 05:30 UTC: before the cutoff, although its text is after it.
     insert(&db, "tokyo", "2026-11-30T10:30:00+05:00", "done", None);
     insert(&db, "new-york", NEW_YORK, "done", None);
@@ -166,7 +166,7 @@ fn retention_cutoff_compares_instants() {
 #[test]
 fn project_status_is_stale_after_a_later_summary_across_a_dst_change() {
     let db = Db::open_in_memory().unwrap();
-    let p = db.insert_project("Orion").unwrap();
+    let p = db.insert_project("Cygne").unwrap();
     insert(&db, "paris", PARIS, "done", Some(p));
     db.save_report("paris", "Compte rendu", None, None, false).unwrap();
     db.save_project_status(p, "## Où en est le projet\n- Export en recette", None).unwrap();

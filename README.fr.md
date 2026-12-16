@@ -328,7 +328,7 @@ propose un message à coller dans le chat de l'appel. Détails dans
   confidentielles par `steno mcp` (`list_notes`, `get_note`).
 - **Sténo dans votre agent** : un skill et le serveur MCP installés en un clic dans Claude
   Code, Codex… (« *refais le compte rendu d'hier au format client* », « *quelles sont mes
-  actions ouvertes ?* », « *où en est le projet Orion ?* », « *reste sur le projet Orion* »).
+  actions ouvertes ?* », « *où en est le projet Cygne ?* », « *reste sur le projet Cygne* »).
 - Interface et comptes rendus en **français ou en anglais** (automatique selon le système) ;
   apparence claire, sombre ou automatique, avec treize thèmes qui colorent toute la fenêtre,
   barre latérale comprise (Sténo, Océan, Lagon, Forêt, Olive, Sable, Terre cuite, Pivoine,

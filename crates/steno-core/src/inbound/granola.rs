@@ -120,7 +120,7 @@ mod tests {
     #[test]
     fn rows_become_notes_with_their_transcript_notes_and_attendees() {
         let csv = "\u{feff}Title,Created At,Note URL,My notes,Summary,Transcript,Attendees\n\
-                   Point Orion,2026-10-05 14:00:00,https://notes.granola.ai/d/made-up-1,Penser au verrou.,\"## Décisions\n- On garde le verrou.\",\"Me: On commence ?  Them: Oui.\",\"Inès Moreau <ines@exemple.test>, Sacha\"\n\
+                   Point Cygne,2026-10-05 14:00:00,https://notes.granola.ai/d/made-up-1,Penser au verrou.,\"## Décisions\n- On garde le verrou.\",\"Me: On commence ?  Them: Oui.\",\"Inès Moreau <ines@exemple.test>, Sacha\"\n\
                    Sans rien,2026-10-06,,,,,\n\
                    Notes seules,2026-10-07,,,Résumé court.,,\n";
         let (rows, more) = rows(csv).unwrap();
@@ -128,7 +128,7 @@ mod tests {
         assert_eq!(rows.len(), 3);
         let t = rows[0].note.as_ref().unwrap();
         assert_eq!(rows[0].line, 2);
-        assert_eq!(t.title.as_deref(), Some("Point Orion"));
+        assert_eq!(t.title.as_deref(), Some("Point Cygne"));
         assert_eq!(t.external_id.as_deref(), Some("made-up-1"));
         assert!(t.granola && t.started_at.is_some());
         assert_eq!(t.notes, "Penser au verrou.\n\n## Décisions\n- On garde le verrou.");

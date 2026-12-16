@@ -8,8 +8,8 @@ import { expect, test, type Page } from '@playwright/test';
 
 const SCREENS: [string, string][] = [
   ['meetings', '/meetings'],
-  ['meeting', '/meetings/daily-orion'],
-  ['transcript', '/meetings/daily-orion?tab=transcript'],
+  ['meeting', '/meetings/daily-cygne'],
+  ['transcript', '/meetings/daily-cygne?tab=transcript'],
   ['projects', '/projects'],
   ['project', '/projects/3'],
   ['live', '/live'],

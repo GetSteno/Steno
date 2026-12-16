@@ -56,7 +56,7 @@ fn format_repris_des_reunions_du_meme_titre() {
 #[test]
 fn confidential_meetings_never_sent_to_the_ai() {
     let db = Db::open_in_memory().unwrap();
-    db.insert_meeting(&meeting("pub", "Daily ORION")).unwrap();
+    db.insert_meeting(&meeting("pub", "Daily CYGNE")).unwrap();
     db.insert_meeting(&meeting("conf", "Point RH")).unwrap();
     db.insert_segment(&seg("pub", "them", "Le verrou de créneau est prêt", false)).unwrap();
     db.insert_segment(&seg("conf", "them", "Le verrou de créneau et le salaire de Marie", false)).unwrap();
@@ -74,7 +74,7 @@ fn confidential_meetings_never_sent_to_the_ai() {
 #[test]
 fn segments_fts_et_apartes() {
     let db = Db::open_in_memory().unwrap();
-    db.insert_meeting(&meeting("m1", "Daily ORION")).unwrap();
+    db.insert_meeting(&meeting("m1", "Daily CYGNE")).unwrap();
     let s1 = db.insert_segment(&seg("m1", "them", "Le verrou de créneau bloque ms-booking", false)).unwrap();
     let s2 = db.insert_segment(&seg("m1", "me", "Phrase privée sur l'évaluation", true)).unwrap();
     assert_eq!(s1.seq, 1);
@@ -94,10 +94,10 @@ fn segments_fts_et_apartes() {
 #[test]
 fn search_hits_name_the_sentence_they_come_from() {
     let db = Db::open_in_memory().unwrap();
-    db.insert_meeting(&meeting("m1", "Daily ORION")).unwrap();
+    db.insert_meeting(&meeting("m1", "Daily CYGNE")).unwrap();
     db.insert_segment(&seg("m1", "them", "Bonjour à tous", false)).unwrap();
     let s = db.insert_segment(&seg("m1", "them", "On garde la date du douze mars", false)).unwrap();
-    db.save_report("m1", "# Daily ORION\n\nLa date du douze mars est gardée", None, None, false).unwrap();
+    db.save_report("m1", "# Daily CYGNE\n\nLa date du douze mars est gardée", None, None, false).unwrap();
     let hits = db.search("douze mars", 10).unwrap();
     let seg_hit = hits.iter().find(|h| h.kind == "segment").unwrap();
     assert_eq!(seg_hit.segment_id, Some(s.id), "the transcript can open at this sentence");
@@ -339,7 +339,7 @@ fn versions_de_compte_rendu() {
 #[test]
 fn meeting_jobs_never_queued_for_a_confidential_meeting() {
     let db = Db::open_in_memory().unwrap();
-    db.insert_meeting(&meeting("pub", "Daily ORION")).unwrap();
+    db.insert_meeting(&meeting("pub", "Daily CYGNE")).unwrap();
     db.insert_meeting(&meeting("conf", "Point RH")).unwrap();
     db.set_confidential("conf", true).unwrap();
     assert!(db.enqueue_meeting_job(JobKind::Export, "pub", &serde_json::json!({})).unwrap());
@@ -575,7 +575,7 @@ fn list_meetings_filters_planned() {
 fn listed_decisions_carry_their_meeting_title() {
     let db = Db::open_in_memory().unwrap();
     for (id, title, started_at) in
-        [("old", "Kickoff Nova", "2024-01-08T09:00:00+01:00"), ("new", "Point Orion", "2026-11-23T09:00:00+01:00")]
+        [("old", "Kickoff Nova", "2024-01-08T09:00:00+01:00"), ("new", "Point Cygne", "2026-11-23T09:00:00+01:00")]
     {
         let mut m = meeting(id, title);
         m.status = "done".into();
@@ -585,7 +585,7 @@ fn listed_decisions_carry_their_meeting_title() {
     }
     let listed = db.list_decisions(None, None).unwrap();
     let titles = listed.iter().map(|d| (d.meeting_id.as_str(), d.meeting_title.as_deref())).collect::<Vec<_>>();
-    assert_eq!(titles, [("new", Some("Point Orion")), ("old", Some("Kickoff Nova"))]);
+    assert_eq!(titles, [("new", Some("Point Cygne")), ("old", Some("Kickoff Nova"))]);
     let json = serde_json::to_value(&listed[1]).unwrap();
     assert_eq!(json["meeting_title"], "Kickoff Nova");
 }
@@ -649,8 +649,8 @@ fn planned_meetings_sorted_by_instant_across_offsets() {
 fn projects_filter_and_detach_meetings() {
     let db = Db::open_in_memory().unwrap();
     let nova = db.insert_project("Nova").unwrap();
-    let orion = db.insert_project("Orion").unwrap();
-    for (id, project) in [("a", Some(nova)), ("b", Some(nova)), ("c", Some(orion)), ("d", None)] {
+    let cygne = db.insert_project("Cygne").unwrap();
+    for (id, project) in [("a", Some(nova)), ("b", Some(nova)), ("c", Some(cygne)), ("d", None)] {
         let mut m = meeting(id, &format!("Point {id}"));
         m.status = "done".into();
         m.project_id = project;
@@ -663,9 +663,9 @@ fn projects_filter_and_detach_meetings() {
     of_nova.sort();
     assert_eq!(of_nova, ["a", "b"]);
     assert_eq!(ids(MeetingFilter { no_project: Some(true), ..Default::default() }), ["d"]);
-    assert_eq!(db.get_meeting("c").unwrap().unwrap().project_id, Some(orion));
+    assert_eq!(db.get_meeting("c").unwrap().unwrap().project_id, Some(cygne));
 
-    let actions = db.list_actions(&ActionFilter { project_id: Some(orion), ..Default::default() }).unwrap();
+    let actions = db.list_actions(&ActionFilter { project_id: Some(cygne), ..Default::default() }).unwrap();
     assert_eq!(actions.iter().map(|a| a.text.as_str()).collect::<Vec<_>>(), ["action c"]);
     let decisions = db.list_decisions(None, Some(nova)).unwrap();
     assert_eq!(decisions.len(), 2);
@@ -675,7 +675,7 @@ fn projects_filter_and_detach_meetings() {
     let n = summary.iter().find(|p| p.project.id == nova).unwrap();
     assert_eq!((n.meeting_count, n.open_actions), (2, 2));
 
-    db.set_project_archived(orion, true).unwrap();
+    db.set_project_archived(cygne, true).unwrap();
     assert_eq!(db.list_projects(false).unwrap().len(), 1);
     assert_eq!(db.list_projects(true).unwrap().len(), 2);
 
@@ -694,10 +694,10 @@ fn projects_filter_and_detach_meetings() {
 fn planned_meeting_does_not_reorder_projects() {
     let db = Db::open_in_memory().unwrap();
     let nova = db.insert_project("Nova").unwrap();
-    let orion = db.insert_project("Orion").unwrap();
+    let cygne = db.insert_project("Cygne").unwrap();
     for (id, project, started_at, status) in [
         ("n1", nova, "2026-11-02T10:00:00+01:00", "done"),
-        ("o1", orion, "2026-11-26T10:00:00+01:00", "done"),
+        ("o1", cygne, "2026-11-26T10:00:00+01:00", "done"),
         ("n2", nova, "2027-03-01T10:00:00+01:00", "planned"),
     ] {
         let mut m = meeting(id, &format!("Point {id}"));
@@ -705,7 +705,7 @@ fn planned_meeting_does_not_reorder_projects() {
         db.insert_meeting(&m).unwrap();
     }
     let order = db.list_projects(false).unwrap().into_iter().map(|p| p.project.name).collect::<Vec<_>>();
-    assert_eq!(order, ["Orion", "Nova"]);
+    assert_eq!(order, ["Cygne", "Nova"]);
 }
 
 /// A database created before projects keeps its meetings, now without a project.
@@ -844,7 +844,7 @@ fn repo_ids_migration() {
            (1,'front','/dev/front',1,1,''), (2,'back','/dev/back',0,1,'*.env'), (3,'gone','/dev/gone',1,1,'');
          DELETE FROM repos WHERE id = 3;
          INSERT INTO projects (id, name, created_at, repo_ids) VALUES
-           (1,'Nova','2026-11-01','[2,3]'), (2,'Vega','2026-11-01','[3]'), (3,'Orion','2026-11-01',NULL),
+           (1,'Nova','2026-11-01','[2,3]'), (2,'Vega','2026-11-01','[3]'), (3,'Cygne','2026-11-01',NULL),
            (4,'Lyra','2026-11-01','[1,2]'), (5,'Draco','2026-11-01','{');",
     )
     .unwrap();
@@ -937,7 +937,7 @@ fn shared_projects_migration() {
     assert_eq!(own, (None, None), "the user's own project");
     db.with(|c| c.execute("DELETE FROM projects WHERE id=7", [])).unwrap();
     assert_eq!(db.project_by_share_id(&share_id).unwrap(), None, "deleted with its project");
-    let p = db.insert_project("Orion").unwrap();
+    let p = db.insert_project("Cygne").unwrap();
     db.project_share_id(p).unwrap();
     db.delete_all().unwrap();
     assert_eq!(db.with(|c| c.query_row("SELECT COUNT(*) FROM project_shares", [], |r| r.get::<_, i64>(0))).unwrap(), 0);

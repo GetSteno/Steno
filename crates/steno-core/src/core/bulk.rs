@@ -418,11 +418,11 @@ mod tests {
     fn projects_have_their_meetings_detached_or_deleted_with_them() {
         let core = core();
         let nova = core.create_project("Nova").unwrap().project.id;
-        let orion = core.create_project("Orion").unwrap().project.id;
+        let cygne = core.create_project("Cygne").unwrap().project.id;
         let lyra = core.create_project("Lyra").unwrap().project.id;
         add(&core, "n1", "done", Some(nova));
         add(&core, "n2", "planned", Some(nova));
-        add(&core, "o1", "done", Some(orion));
+        add(&core, "o1", "done", Some(cygne));
         add(&core, "free", "done", None);
         let run = folder(&crate::paths::runs_dir(), "o1");
         let mut events = core.subscribe();
@@ -440,15 +440,15 @@ mod tests {
         }
 
         // Deleted with their meetings, and what was kept of them.
-        let out = core.delete_projects(&[orion], true).unwrap();
-        assert_eq!(out, BulkOutcome { deleted: vec![orion], skipped: vec![], meetings: Some(1) });
+        let out = core.delete_projects(&[cygne], true).unwrap();
+        assert_eq!(out, BulkOutcome { deleted: vec![cygne], skipped: vec![], meetings: Some(1) });
         assert!(core.db().get_meeting("o1").unwrap().is_none());
         assert!(!run.exists(), "its run folder");
         assert!(core.db().get_meeting("free").unwrap().is_some() && core.db().get_meeting("n1").unwrap().is_some());
         assert_eq!(refreshes(&mut events), 1);
         assert_eq!(
             serde_json::to_value(&out).unwrap(),
-            serde_json::json!({ "deleted": [orion], "skipped": [], "meetings": 1 }),
+            serde_json::json!({ "deleted": [cygne], "skipped": [], "meetings": 1 }),
             "`meetings` for projects"
         );
     }
@@ -457,7 +457,7 @@ mod tests {
     fn a_project_with_a_live_meeting_is_left_out_only_when_its_meetings_would_be_deleted() {
         let core = core();
         let live = core.create_project("Comité").unwrap().project.id;
-        let other = core.create_project("Orion").unwrap().project.id;
+        let other = core.create_project("Cygne").unwrap().project.id;
         add(&core, "listening", "live", Some(live));
         add(&core, "past", "done", Some(live));
         add(&core, "o1", "done", Some(other));

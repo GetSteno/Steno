@@ -3410,7 +3410,7 @@
   "TranscriptBatchOutcome": [
     {
       "created": [
-        "2026-10-05-1400-point-orion"
+        "2026-10-05-1400-point-cygne"
       ],
       "existing": 1,
       "failed": []
@@ -3439,7 +3439,7 @@
           "participants": 2,
           "sentences": 3,
           "started_at": "2026-10-05T14:00:00+02:00",
-          "title": "Point Orion"
+          "title": "Point Cygne"
         },
         {
           "error": "ni transcription ni notes dans cette note",

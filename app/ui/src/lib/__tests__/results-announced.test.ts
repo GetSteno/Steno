@@ -29,7 +29,7 @@ const summary = (id: string, title: string): MeetingSummary => ({
   confidential: false, agent_provider: null, correlation: 'off', call_app: null, project_id: null,
   correlated: false, open_actions: 0, segment_count: 0, snippet: null,
 });
-const MEETINGS = [summary('synthetic-a', 'Revue Nova'), summary('synthetic-b', 'Point Orion'), summary('synthetic-c', 'Atelier Orion')];
+const MEETINGS = [summary('synthetic-a', 'Revue Nova'), summary('synthetic-b', 'Point Cygne'), summary('synthetic-c', 'Atelier Cygne')];
 
 let component: ReturnType<typeof mount> | null = null;
 let target: HTMLElement;
@@ -72,7 +72,7 @@ beforeEach(() => {
   Element.prototype.scrollIntoView = () => {};
   for (const m of Object.values(mocks)) m.mockReset();
   mocks.search.mockImplementation(async (q: string) =>
-    q === 'Orion' ? [hit('synthetic-b', 'Point Orion', 'Orion'), hit('synthetic-b', 'Point Orion', 'Orion'), hit('synthetic-c', 'Atelier Orion', 'Orion')] : [],
+    q === 'Cygne' ? [hit('synthetic-b', 'Point Cygne', 'Cygne'), hit('synthetic-b', 'Point Cygne', 'Cygne'), hit('synthetic-c', 'Atelier Cygne', 'Cygne')] : [],
   );
   mocks.listMeetings.mockImplementation(async (f: MeetingFilter) =>
     MEETINGS.filter((m) => !f.query || m.title?.includes(f.query)).filter((m) => !f.openActions || m.open_actions > 0),
@@ -102,7 +102,7 @@ describe('Search announces its results', () => {
     expect(said()).toBe('');
 
     const box = target.querySelector<HTMLInputElement>('input[data-search]')!;
-    typeIn(box, 'Orion');
+    typeIn(box, 'Cygne');
     await settle();
     // Still typing: nothing said yet.
     expect(said()).toBe('');
@@ -123,7 +123,7 @@ describe('Search announces its results', () => {
     component = mount(Search, { target });
     await settle();
     const box = target.querySelector<HTMLInputElement>('input[data-search]')!;
-    typeIn(box, 'Orion');
+    typeIn(box, 'Cygne');
     await settle(250);
     expect(said()).toBe('3 results in 2 meetings');
     typeIn(box, 'zzz');
@@ -144,7 +144,7 @@ describe('the Meetings list announces search and filter results', () => {
     expect(said()).toBe('');
 
     const box = target.querySelector<HTMLInputElement>('input[data-search]')!;
-    typeIn(box, 'Orion');
+    typeIn(box, 'Cygne');
     await settle();
     expect(said()).toBe('');
     await settle(250);
@@ -171,7 +171,7 @@ describe('the Meetings list announces search and filter results', () => {
     component = mount(Meetings, { target });
     await settle();
     const box = target.querySelector<HTMLInputElement>('input[data-search]')!;
-    typeIn(box, 'Orion');
+    typeIn(box, 'Cygne');
     await settle(250);
     expect(said()).toBe('2 meetings found');
     typeIn(box, 'Nova');

@@ -486,7 +486,7 @@ mod tests {
     fn evenement_en_cours() {
         let now = parse_time("2026-11-27T10:05:00+01:00").unwrap();
         let evs = vec![
-            ev("Daily ORION", "2026-11-27T10:00:00+01:00", "2026-11-27T10:15:00+01:00", &[("Marie", "", "accepted", false)]),
+            ev("Daily CYGNE", "2026-11-27T10:00:00+01:00", "2026-11-27T10:15:00+01:00", &[("Marie", "", "accepted", false)]),
             ev("Revue Nova", "2026-11-27T10:00:00+01:00", "2026-11-27T11:00:00+01:00", &[("Paul", "", "accepted", false)]),
             ev("Plus tard", "2026-11-27T14:00:00+01:00", "2026-11-27T15:00:00+01:00", &[("Inès", "", "accepted", false)]),
         ];

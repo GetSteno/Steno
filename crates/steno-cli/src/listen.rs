@@ -287,10 +287,10 @@ mod tests {
 
     #[test]
     fn resolve_project_by_id_or_name() {
-        let projects = [summary(7, "Orion"), summary(42, "Nova"), summary(9, "42")];
+        let projects = [summary(7, "Cygne"), summary(42, "Nova"), summary(9, "42")];
         assert_eq!(resolve_project(&projects, "7").unwrap(), 7);
         assert_eq!(resolve_project(&projects, "nova").unwrap(), 42);
-        assert_eq!(resolve_project(&projects, " Orion ").unwrap(), 7);
+        assert_eq!(resolve_project(&projects, " Cygne ").unwrap(), 7);
         assert_eq!(resolve_project(&projects, "42").unwrap(), 42);
         assert!(resolve_project(&projects, "Atlas").unwrap_err().to_string().contains("projet introuvable ou archivé"));
         // A number that is not an id falls back to a name.
@@ -299,12 +299,12 @@ mod tests {
 
     #[test]
     fn an_ambiguous_project_name_is_refused() {
-        let projects = [summary(3, "Nova"), summary(5, " nova "), summary(8, "Orion")];
+        let projects = [summary(3, "Nova"), summary(5, " nova "), summary(8, "Cygne")];
         let err = resolve_project(&projects, "NOVA").unwrap_err().to_string();
         assert!(err.contains("plusieurs projets s'appellent « NOVA »"), "{err}");
         // The id still wins, and a name used once is still found.
         assert_eq!(resolve_project(&projects, "5").unwrap(), 5);
-        assert_eq!(resolve_project(&projects, "orion").unwrap(), 8);
+        assert_eq!(resolve_project(&projects, "cygne").unwrap(), 8);
         assert_eq!(project_by_name(projects.iter().map(|p| &p.project), "Atlas").unwrap(), None);
     }
 

@@ -1045,7 +1045,7 @@ mod tests {
     fn local_rules_and_vocabulary() {
         assert!(local_rules("fr").contains("Aucune action, décision"));
         assert!(local_rules("en").ends_with("Write in English."));
-        assert!(glossary(&["ms-booking".into(), "ORION".into()]).contains("ms-booking, ORION"));
+        assert!(glossary(&["ms-booking".into(), "CYGNE".into()]).contains("ms-booking, CYGNE"));
         assert_eq!(glossary(&[]), "");
     }
 }

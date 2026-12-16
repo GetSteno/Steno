@@ -378,7 +378,7 @@ it. How the core reads the sidecar's lines and log
 {"type":"ready","version":"0.1.0","asr":"parakeet-tdt-v3"}
 {"type":"permissions","microphone":"granted","system_audio":"unknown","accessibility":"denied","calendar":"unknown"}
 {"type":"call","active":true,"app":"slack","title":"Huddle dans #equipe-flotte"}
-{"type":"teams_call","active":true,"title":"Daily ORION"}
+{"type":"teams_call","active":true,"title":"Daily CYGNE"}
 {"type":"segment","ts":"2026-11-26T10:41:12+01:00","t0":668.2,"t1":672.9,"channel":"me","text":"Sténo, cherche…","private":false}
 {"type":"level","me":-32.5,"them":-24.1}
 {"type":"devices","inputs":[{"id":"BuiltInMicrophoneDevice","name":"Micro du MacBook Pro","default":true,"transport":"builtin"}],"outputs":[{"id":"AirPodsUID","name":"AirPods Pro","default":true,"transport":"bluetooth"}]}

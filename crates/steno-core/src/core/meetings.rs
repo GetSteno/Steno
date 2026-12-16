@@ -554,7 +554,7 @@ mod tests {
         core.set_project_settings(p, &ProjectSettings { confidential: true, ..Default::default() }).unwrap();
         assert_eq!(files(dir.path()), ["notes.md", "out-copie.md", "out.md"]);
 
-        let q = core.create_project("Orion").unwrap().project.id;
+        let q = core.create_project("Cygne").unwrap().project.id;
         exported_meetings(&core, dir.path(), &["in3", "in4"], Some(q));
         core.delete_project(q, false).unwrap();
         assert_eq!(files(dir.path()), ["in3.md", "in4.md", "notes.md", "out-copie.md", "out.md"], "detached, not deleted");
