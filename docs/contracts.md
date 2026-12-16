@@ -1498,6 +1498,7 @@ type RecordingImport = { id: string; file_name: string; title: string;
 | `list_tags` | — | `TagCount[]`: every tag used on a meeting or a note (confidential ones included: the user's own list), in reading order (case, accents and punctuation aside), with its number of meetings and of notes: suggestions while typing, the tag filter of the meetings list, of the notes list and of the search |
 | `list_memos` | `filter?: MemoFilter` | `Memo[]`: the notes outside meetings (#1081), most recently changed first, confidential ones included (the user's own list). `query` is searched in the title and the body (words, any characters accepted: a query with no word matches nothing); `projectId` and `noProject` keep one project's notes or those with none; `tag` is compared without case; `limit` and `offset` page the list (unlimited by default) |
 | `get_memo` | `id: number` | `Memo`; unknown id: « note introuvable » ("note not found") |
+| `export_memo` | `id: number` | `string`: the note as Markdown, in the interface language: `# <title>` (the title, else the first non-empty line of the body, else « Note du 15/12/2026 10:42 » / "Note of 2026-12-15 10:42"), then a line `Projet : <name> · #tag #tag` / `Project: <name> · #tag` with what the note has (none: no line), a blank line, and the body as typed. A confidential note is exported like any other (the user's own action); unknown id: « note introuvable » |
 | `create_memo` | `title?: string, body?: string, projectId?: number, confidential?: boolean` | `Memo` (source `typed`). The title is cleaned to one line and refused over 500 characters; the body is refused over 1,048,576 bytes; both empty once trimmed is refused (« la note est vide »: a new note left without typing leaves nothing behind). An unknown or archived project is refused as for a meeting; a note in a confidential project is confidential. Emits `steno://memos` |
 | `update_memo` | `id: number, title?: string, body?: string, projectId?: number \| null, confidential?: boolean` | `Memo`. A field left out stays as it is; `projectId: null` takes the note out of its project. All or nothing, same checks as `create_memo` (a note may be emptied); making a note public while its project is confidential is refused (« le projet de cette note est confidentiel »), and moving a confidential note to another project or to none keeps it confidential. `updated_at` moves when something changed. Emits `steno://memos` |
 | `delete_memo` | `id: number` | `null`; its tags go with it; unknown id: « note introuvable ». Emits `steno://memos` |
@@ -2796,6 +2797,16 @@ has_report}` (`tags`: `[]` when none; `has_report`: a report has been written). 
 confidential meeting, even a live one, never shows up nor takes a place in a page. At most the 5,000
 most recent non-planned meetings (in the `project`, `from` and `to` asked) are considered: older
 ones are not listed, and the page that reaches that end has `next_offset` `null`.
+
+`list_notes` and `get_note` give the user's notes outside meetings (#1081). `list_notes` answers one
+page, most recently changed first, as `list_actions`: `{"notes": […], "next_offset"}`, each `{id,
+title, first_line, tags, project, created_at, updated_at}` (`first_line`: the first non-empty line of
+the body, trimmed, 200 characters at most; `project`: its name, or `null`). Optional `query` (words
+searched in the title and the body), `project` (as the other tools), `tag` (without case), `offset`
+and `limit` as `list_actions`. `get_note { id }` answers `{id, title, body, tags, project, source,
+created_at, updated_at}`. A confidential note, even when its project was since deleted, moved or made
+public, is left out of the list before the page is cut, and `get_note` answers it exactly as an
+unknown id: « note introuvable ». `search_meetings` never finds a note.
 
 ### Policy file
 

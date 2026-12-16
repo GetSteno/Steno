@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use std::collections::HashSet;
 use std::io::{BufRead, Write};
 use steno_core::db::{Db, ExtractFilter, has_search_terms};
-use steno_core::model::{ActionFilter, Decision, MeetingFilter};
+use steno_core::model::{ActionFilter, Decision, MeetingFilter, MemoFilter};
 
 const PROTOCOL: &str = "2025-06-18";
 /// The protocol versions the server implements, answered to `initialize` when the client asks for
@@ -74,7 +74,13 @@ fn tools() -> Value {
         {"name": "list_meetings", "description": "Réunions récentes, la plus récente d'abord (sans les réunions prévues) : identifiant, titre, dates, état, projet, étiquettes et présence d'un compte rendu. Par pages : tant que next_offset n'est pas null, rappeler avec offset = next_offset pour la suite.",
          "inputSchema": s(json!({"project": PROJECT, "from": {"type": "string", "description": "date ISO de la réunion (incluse)"}, "to": {"type": "string", "description": "date ISO de la réunion (incluse)"},
              "offset": OFFSET, "limit": LIMIT}), &[]),
-         "annotations": {"readOnlyHint": true}}
+         "annotations": {"readOnlyHint": true}},
+        {"name": "list_notes", "description": "Notes de l'utilisateur hors réunion (écrites à la main, sans les notes confidentielles), la plus récemment modifiée d'abord : identifiant, titre, première ligne, étiquettes, projet, dates. Par pages : tant que next_offset n'est pas null, rappeler avec offset = next_offset pour la suite.",
+         "inputSchema": s(json!({"query": {"type": "string", "description": "mots cherchés dans le titre et le texte"}, "project": PROJECT,
+             "tag": {"type": "string", "description": "seulement les notes portant cette étiquette (sans tenir compte de la casse)"}, "offset": OFFSET, "limit": LIMIT}), &[]),
+         "annotations": {"readOnlyHint": true}},
+        {"name": "get_note", "description": "Une note hors réunion : titre, texte, étiquettes, projet, source, dates.",
+         "inputSchema": s(json!({"id": {"type": "integer", "description": "identifiant de la note (voir list_notes)"}}), &["id"]), "annotations": {"readOnlyHint": true}}
     ])
 }
 
@@ -152,6 +158,31 @@ fn project_arg(db: &Db, a: &Value) -> Result<Option<i64>> {
         Some(id) if db.is_public_project(id)? => Ok(Some(id)),
         _ => anyhow::bail!("projet introuvable"),
     }
+}
+
+/// Longest `first_line` of a `list_notes` item, in characters.
+const FIRST_LINE_CHARS: usize = 200;
+
+/// The note `id` names, if it exists and may be read: not confidential, and not filed in a
+/// confidential project (a note's flag already follows its project, this is a second lock). Same
+/// answer for an unknown id, a confidential note and one that is not a number, so the existence of a
+/// confidential note is never revealed.
+fn public_note(db: &Db, a: &Value) -> Result<steno_core::model::Memo> {
+    let v = a.get("id").filter(|v| !v.is_null()).ok_or_else(|| anyhow::anyhow!("id manquant"))?;
+    let id = v.as_i64().or_else(|| v.as_str().and_then(|s| s.trim().parse().ok()));
+    let memo = match id {
+        Some(id) => db.memo(id)?,
+        None => None,
+    };
+    match memo {
+        Some(m) if !m.confidential && m.project_id.map(|p| db.is_public_project(p)).transpose()?.unwrap_or(true) => Ok(m),
+        _ => anyhow::bail!("note introuvable"),
+    }
+}
+
+/// The name of the project a note is filed in (a public one: see [`public_note`]).
+fn note_project(db: &Db, id: Option<i64>) -> Result<Option<String>> {
+    Ok(id.map(|p| db.get_project(p)).transpose()?.flatten().map(|p| p.name))
 }
 
 /// Decisions as if the `hidden` meetings did not exist: none of theirs, and one that a hidden
@@ -332,6 +363,44 @@ pub(crate) fn call_tool(db: &Db, name: &str, a: &Value) -> Result<Value> {
             })?;
             v.retain(|x| !hidden.contains(&x.meeting_id));
             list_page(v, a, "actions")?
+        }
+        "list_notes" => {
+            let filter = MemoFilter {
+                query: arg(a, "query").map(String::from),
+                project_id: project,
+                tag: arg(a, "tag").map(String::from),
+                // Confidential notes are left out before the page is cut: they never take a place in it.
+                public_only: true,
+                ..Default::default()
+            };
+            let mut notes = Vec::new();
+            for m in db.list_memos(&filter)? {
+                // Second lock: a note filed in a confidential project is never listed.
+                if m.project_id.map(|p| db.is_public_project(p)).transpose()?.is_some_and(|public| !public) {
+                    continue;
+                }
+                let first_line = m
+                    .body
+                    .lines()
+                    .map(str::trim)
+                    .find(|l| !l.is_empty())
+                    .unwrap_or_default()
+                    .chars()
+                    .take(FIRST_LINE_CHARS)
+                    .collect::<String>();
+                notes.push(json!({
+                    "id": m.id, "title": m.title, "first_line": first_line, "tags": m.tags, "project": note_project(db, m.project_id)?,
+                    "created_at": m.created_at, "updated_at": m.updated_at
+                }));
+            }
+            list_page(notes, a, "notes")?
+        }
+        "get_note" => {
+            let m = public_note(db, a)?;
+            json!({
+                "id": m.id, "title": m.title, "body": m.body, "tags": m.tags, "project": note_project(db, m.project_id)?,
+                "source": m.source, "created_at": m.created_at, "updated_at": m.updated_at
+            })
         }
         "list_meetings" => {
             // Confidential meetings are left out before the page is cut: they never take a place in it.
@@ -542,7 +611,7 @@ mod tests {
         assert_eq!(r["result"]["protocolVersion"], "2025-06-18");
         assert!(handle(&db, &json!({"jsonrpc":"2.0","method":"notifications/initialized"})).is_none());
         let r = handle(&db, &json!({"jsonrpc":"2.0","id":2,"method":"tools/list"})).unwrap();
-        assert_eq!(r["result"]["tools"].as_array().unwrap().len(), 11);
+        assert_eq!(r["result"]["tools"].as_array().unwrap().len(), 13);
         let r =
             handle(&db, &json!({"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"list_report_templates","arguments":{}}}))
                 .unwrap();
@@ -561,6 +630,170 @@ mod tests {
         assert_eq!(r["error"]["code"], -32601);
     }
 
+    fn memo(core: &steno_core::core::Core, title: &str, body: &str) -> steno_core::model::Memo {
+        core.create_memo(steno_core::core::MemoInput { title: Some(title.into()), body: Some(body.into()), ..Default::default() }).unwrap()
+    }
+
+    #[test]
+    fn notes_are_listed_and_read() {
+        let db = Db::open_in_memory().unwrap();
+        let core = steno_core::core::Core::new(db.clone(), Default::default()).unwrap();
+        let nova = core.create_project("Nova").unwrap().project.id;
+        let a = core
+            .create_memo(steno_core::core::MemoInput {
+                title: Some("Idées d'atelier".into()),
+                body: Some("\n  Trois écrans  \nle reste".into()),
+                project_id: Some(Some(nova)),
+                ..Default::default()
+            })
+            .unwrap();
+        core.set_memo_tags(a.id, &["atelier".to_string()]).unwrap();
+        let b = memo(&core, "", "Appeler Inès");
+        let list = call_tool(&db, "list_notes", &json!({})).unwrap();
+        assert_eq!(list["next_offset"], Value::Null);
+        let notes = list["notes"].as_array().unwrap();
+        assert_eq!(notes.len(), 2);
+        let first = notes.iter().find(|n| n["id"] == a.id).unwrap();
+        assert_eq!(first["title"], "Idées d'atelier");
+        assert_eq!(first["first_line"], "Trois écrans");
+        assert_eq!(first["tags"], json!(["atelier"]));
+        assert_eq!(first["project"], "Nova");
+        assert!(first["created_at"].is_string() && first["updated_at"].is_string());
+        assert_eq!(notes.iter().find(|n| n["id"] == b.id).unwrap()["project"], Value::Null);
+        let found = call_tool(&db, "list_notes", &json!({"query": "Inès"})).unwrap();
+        assert_eq!(found["notes"].as_array().unwrap().len(), 1);
+        assert_eq!(call_tool(&db, "list_notes", &json!({"tag": "ATELIER"})).unwrap()["notes"][0]["id"], a.id);
+        let note = call_tool(&db, "get_note", &json!({"id": a.id})).unwrap();
+        assert_eq!(note["body"], "\n  Trois écrans  \nle reste");
+        assert_eq!(note["project"], "Nova");
+        assert_eq!(note["source"], "typed");
+        assert_eq!(note["tags"], json!(["atelier"]));
+        // The id may come as a string of digits; anything else reads as unknown.
+        assert_eq!(call_tool(&db, "get_note", &json!({"id": a.id.to_string()})).unwrap()["id"], a.id);
+        for bad in [json!({"id": "abc"}), json!({"id": 9999}), json!({"id": 1.5})] {
+            assert_eq!(call_tool(&db, "get_note", &bad).unwrap_err().to_string(), "note introuvable", "{bad}");
+        }
+        // A long first line is cut.
+        let long = memo(&core, "", &"x".repeat(500));
+        let all = call_tool(&db, "list_notes", &json!({})).unwrap();
+        assert_eq!(
+            all["notes"].as_array().unwrap().iter().find(|n| n["id"] == long.id).unwrap()["first_line"].as_str().unwrap().chars().count(),
+            FIRST_LINE_CHARS
+        );
+        // The meetings' search never finds a note.
+        let search = call_tool(&db, "search_meetings", &json!({"query": "Inès"})).unwrap().to_string();
+        assert!(!search.contains("Appeler"), "{search}");
+    }
+
+    #[test]
+    fn a_confidential_note_looks_unknown() {
+        let db = Db::open_in_memory().unwrap();
+        let core = steno_core::core::Core::new(db.clone(), Default::default()).unwrap();
+        let hublot = core.create_project("Hublot").unwrap().project.id;
+        let hidden = core
+            .create_memo(steno_core::core::MemoInput {
+                title: Some("Plan secret".into()),
+                body: Some("Brindille".into()),
+                confidential: Some(true),
+                ..Default::default()
+            })
+            .unwrap();
+        core.set_memo_tags(hidden.id, &["rh".to_string()]).unwrap();
+        core.set_project_settings(hublot, &steno_core::model::ProjectSettings { confidential: true, ..Default::default() }).unwrap();
+        let in_project = core
+            .create_memo(steno_core::core::MemoInput {
+                title: Some("Budget Hublot".into()),
+                body: Some("Brindille".into()),
+                project_id: Some(Some(hublot)),
+                ..Default::default()
+            })
+            .unwrap();
+        assert!(in_project.confidential);
+        let open = memo(&core, "Idée ouverte", "Brindille");
+        let check = |when: &str| {
+            let unknown = call_tool(&db, "get_note", &json!({"id": 9999})).unwrap_err().to_string();
+            assert_eq!(unknown, "note introuvable");
+            for id in [hidden.id, in_project.id] {
+                let err = call_tool(&db, "get_note", &json!({"id": id})).unwrap_err().to_string();
+                assert_eq!(err, unknown, "{when}: {id}");
+            }
+            for args in [json!({}), json!({"query": "Brindille"}), json!({"tag": "rh"}), json!({"query": "secret"}), json!({"limit": 1})] {
+                let list = call_tool(&db, "list_notes", &args).unwrap().to_string();
+                for word in ["Plan secret", "Budget Hublot", "\"rh\""] {
+                    assert!(!list.contains(word), "{when}: {args}: {list}");
+                }
+            }
+            let list = call_tool(&db, "list_notes", &json!({})).unwrap();
+            assert_eq!(list["notes"].as_array().unwrap().len(), 1, "{when}");
+            assert_eq!(list["notes"][0]["id"], open.id);
+            // Neither the meetings' search nor the projects' tools say anything of a note.
+            for tool in ["search_meetings", "list_projects", "list_meetings"] {
+                let answer = call_tool(&db, tool, &json!({"query": "Brindille"})).unwrap().to_string();
+                assert!(!answer.contains("Plan secret") && !answer.contains("Budget Hublot"), "{when}: {tool}: {answer}");
+            }
+        };
+        check("project confidential");
+        // The project made public, moved away, then deleted: its notes stay hidden.
+        core.set_project_settings(hublot, &steno_core::model::ProjectSettings { confidential: false, ..Default::default() }).unwrap();
+        check("project made public");
+        core.update_memo(in_project.id, steno_core::core::MemoInput { project_id: Some(None), ..Default::default() }).unwrap();
+        check("note moved out of its project");
+        core.update_memo(in_project.id, steno_core::core::MemoInput { project_id: Some(Some(hublot)), ..Default::default() }).unwrap();
+        core.delete_project(hublot, false).unwrap();
+        check("project deleted");
+        // Only the user makes it public again.
+        core.update_memo(hidden.id, steno_core::core::MemoInput { confidential: Some(false), ..Default::default() }).unwrap();
+        assert_eq!(call_tool(&db, "get_note", &json!({"id": hidden.id})).unwrap()["title"], "Plan secret");
+    }
+
+    #[test]
+    fn notes_with_project_filter() {
+        let db = Db::open_in_memory().unwrap();
+        let core = steno_core::core::Core::new(db.clone(), Default::default()).unwrap();
+        let nova = core.create_project("Nova").unwrap().project.id;
+        let secret = core.create_project("Hublot").unwrap().project.id;
+        core.set_project_settings(secret, &steno_core::model::ProjectSettings { confidential: true, ..Default::default() }).unwrap();
+        let in_nova = core
+            .create_memo(steno_core::core::MemoInput {
+                title: Some("Dans Nova".into()),
+                project_id: Some(Some(nova)),
+                ..Default::default()
+            })
+            .unwrap();
+        memo(&core, "Hors projet", "x");
+        let by_name = call_tool(&db, "list_notes", &json!({"project": "nova"})).unwrap();
+        assert_eq!(by_name["notes"].as_array().unwrap().len(), 1);
+        assert_eq!(by_name["notes"][0]["id"], in_nova.id);
+        assert_eq!(call_tool(&db, "list_notes", &json!({"project": nova})).unwrap(), by_name);
+        // A confidential or unknown project reads the same.
+        for missing in [json!(secret), json!("Hublot"), json!("inconnu"), json!(9999)] {
+            assert_eq!(call_tool(&db, "list_notes", &json!({"project": missing})).unwrap_err().to_string(), "projet introuvable");
+        }
+    }
+
+    #[test]
+    fn notes_are_paged() {
+        let db = Db::open_in_memory().unwrap();
+        let core = steno_core::core::Core::new(db.clone(), Default::default()).unwrap();
+        for n in 0..5 {
+            memo(&core, &format!("Note {n}"), "x");
+        }
+        let first = call_tool(&db, "list_notes", &json!({"limit": 2})).unwrap();
+        assert_eq!(first["notes"].as_array().unwrap().len(), 2);
+        assert_eq!(first["next_offset"], 2);
+        let second = call_tool(&db, "list_notes", &json!({"limit": 2, "offset": 2})).unwrap();
+        assert_eq!(second["next_offset"], 4);
+        let last = call_tool(&db, "list_notes", &json!({"limit": 2, "offset": 4})).unwrap();
+        assert_eq!(last["notes"].as_array().unwrap().len(), 1);
+        assert_eq!(last["next_offset"], Value::Null);
+        let ids: HashSet<i64> = [&first, &second, &last]
+            .iter()
+            .flat_map(|p| p["notes"].as_array().unwrap().iter().map(|n| n["id"].as_i64().unwrap()))
+            .collect();
+        assert_eq!(ids.len(), 5, "pages never overlap");
+        assert!(call_tool(&db, "list_notes", &json!({"limit": 0})).is_err());
+    }
+
     /// MCP 2025-06-18: a tool result's `structuredContent` is an object, never an array, whatever
     /// the tool and even when it found nothing.
     #[test]
@@ -570,8 +803,8 @@ mod tests {
         let args = json!({"id": "pub", "query": "Brindille", "project": null});
         for tool in tools().as_array().unwrap() {
             let name = tool["name"].as_str().unwrap();
-            if name == "get_project" {
-                continue; // needs a project, checked below
+            if name == "get_project" || name == "get_note" {
+                continue; // need a project / a note, checked below and in the notes tests
             }
             let msg = json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name": name, "arguments": args}});
             let r = &handle(&db, &msg).unwrap()["result"];

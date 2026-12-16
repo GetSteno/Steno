@@ -68,7 +68,8 @@ impl Core {
     pub fn update_memo(&self, id: i64, input: MemoInput) -> Result<Memo> {
         let title = input.title.as_deref().map(checked_title).transpose()?;
         let body = input.body.as_deref().map(checked_body).transpose()?;
-        let change = MemoChange { title: title.as_deref(), body: body.as_deref(), project_id: input.project_id, confidential: input.confidential };
+        let change =
+            MemoChange { title: title.as_deref(), body: body.as_deref(), project_id: input.project_id, confidential: input.confidential };
         let memo = self.inner.db.update_memo(id, &change)?;
         self.inner.emit(CoreEvent::Memos);
         Ok(memo)
@@ -113,5 +114,15 @@ impl Core {
     /// « note introuvable » for an unknown id.
     pub fn memo(&self, id: i64) -> Result<Memo> {
         self.inner.db.memo(id)?.ok_or_else(|| anyhow!("note introuvable"))
+    }
+
+    /// The Markdown of a note, headings in the interface language (`# <title>`, its project and
+    /// tags, then the body as typed).
+    ///
+    /// # Errors
+    ///
+    /// « note introuvable » for an unknown id.
+    pub fn export_memo(&self, id: i64) -> Result<String> {
+        crate::export::memo_markdown(&self.inner.db, id, self.inner.lang())
     }
 }

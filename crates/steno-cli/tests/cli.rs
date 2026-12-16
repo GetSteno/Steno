@@ -106,7 +106,9 @@ fn serveur_mcp_lecture_seule() {
             "list_projects",
             "get_project",
             "list_extracts",
-            "list_meetings"
+            "list_meetings",
+            "list_notes",
+            "get_note"
         ]
     );
     let r = call(

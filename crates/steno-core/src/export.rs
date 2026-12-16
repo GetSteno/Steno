@@ -151,6 +151,41 @@ pub(crate) fn meeting_markdown(db: &Db, id: &str, lang: &str) -> Result<String> 
     markdown_with(db, &d, &segs, lang, None)
 }
 
+/// The Markdown export of a note outside meetings: `# <title, else its first line, else its
+/// date>`, a line with its project and its tags (`#tag`) when it has any, a blank line, then the
+/// body as typed. A confidential note is exported like any other: the user asked for it.
+pub(crate) fn memo_markdown(db: &Db, id: i64, lang: &str) -> Result<String> {
+    let m = db.memo(id)?.context("note introuvable")?;
+    let first_line = m.body.lines().map(str::trim).find(|l| !l.is_empty());
+    let title = if !m.title.trim().is_empty() {
+        m.title.trim().to_string()
+    } else if let Some(line) = first_line {
+        line.to_string()
+    } else {
+        let format = if lang == "fr" || lang.is_empty() { "%d/%m/%Y %H:%M" } else { "%Y-%m-%d %H:%M" };
+        let date =
+            steno_protocol::parse_rfc3339(&m.created_at).map(|d| d.strftime(format).to_string()).unwrap_or_else(|| m.created_at.clone());
+        format!("{} {date}", crate::i18n::tr(lang, "Note du", "Note of"))
+    };
+    let mut out = format!("# {title}\n\n");
+    let mut info: Vec<String> = Vec::new();
+    if let Some(p) = m.project_id.map(|p| db.get_project(p)).transpose()?.flatten() {
+        info.push(format!("{}{}{}", crate::i18n::tr(lang, "Projet", "Project"), separator(lang), p.name));
+    }
+    if !m.tags.is_empty() {
+        info.push(m.tags.iter().map(|t| format!("#{t}")).collect::<Vec<_>>().join(" "));
+    }
+    if !info.is_empty() {
+        out.push_str(&info.join(" · "));
+        out.push_str("\n\n");
+    }
+    out.push_str(&m.body);
+    if !out.ends_with('\n') {
+        out.push('\n');
+    }
+    Ok(out)
+}
+
 /// The markdown export of a meeting (`segments`: its transcript without asides or echoes). With
 /// a note-vault `style`, the actions are tasks and the decisions say what they replace (see
 /// [`vault`]); the YAML header is added by the caller.
@@ -512,6 +547,40 @@ pub(crate) fn extract_file_name(e: &crate::model::Extract, ext: &str, lang: &str
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn memo_markdown_has_title_project_tags_and_body() {
+        let core = crate::core::Core::new(Db::open_in_memory().unwrap(), Default::default()).unwrap();
+        let nova = core.create_project("Nova").unwrap().project.id;
+        let m = core
+            .create_memo(crate::core::MemoInput {
+                title: Some("Idées d'atelier".into()),
+                body: Some("Premier point\n\n- un\n- deux".into()),
+                project_id: Some(Some(nova)),
+                ..Default::default()
+            })
+            .unwrap();
+        core.set_memo_tags(m.id, &["atelier".to_string(), "Idée".to_string()]).unwrap();
+        let db = core.db();
+        assert_eq!(
+            memo_markdown(db, m.id, "fr").unwrap(),
+            "# Idées d'atelier\n\nProjet : Nova · #atelier #Idée\n\nPremier point\n\n- un\n- deux\n"
+        );
+        assert_eq!(
+            memo_markdown(db, m.id, "en").unwrap(),
+            "# Idées d'atelier\n\nProject: Nova · #atelier #Idée\n\nPremier point\n\n- un\n- deux\n"
+        );
+        // No title: the first non-empty line; no project, no tag: no line about them.
+        let bare =
+            core.create_memo(crate::core::MemoInput { body: Some("\n  Appeler Inès  \nvendredi".into()), ..Default::default() }).unwrap();
+        assert_eq!(memo_markdown(db, bare.id, "fr").unwrap(), "# Appeler Inès\n\n\n  Appeler Inès  \nvendredi\n");
+        // Neither title nor text: the date.
+        let empty = core.create_memo(crate::core::MemoInput { title: Some("x".into()), ..Default::default() }).unwrap();
+        core.update_memo(empty.id, crate::core::MemoInput { title: Some(String::new()), ..Default::default() }).unwrap();
+        assert!(memo_markdown(db, empty.id, "fr").unwrap().starts_with("# Note du "));
+        assert!(memo_markdown(db, empty.id, "en").unwrap().starts_with("# Note of "));
+        assert_eq!(memo_markdown(db, 9999, "fr").unwrap_err().to_string(), "note introuvable");
+    }
 
     fn seg(t0: f64, t1: f64, speaker: &str, text: &str) -> Segment {
         Segment {
