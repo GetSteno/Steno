@@ -833,5 +833,6 @@ const en: Record<string, string> = {
   '{n} personne trouvée': '{n} person found',
   '{n} personnes trouvées': '{n} people found',
   'Personnes': 'People',
+  'Colonne': 'Column',
 };
 export default en;
