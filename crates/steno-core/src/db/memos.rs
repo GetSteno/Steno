@@ -108,6 +108,7 @@ impl Db {
 
 #[cfg(test)]
 mod tests {
+    use super::super::segments::NewSegment;
     use super::*;
 
     fn new<'a>(title: &'a str, body: &'a str) -> NewMemo<'a> {
@@ -142,9 +143,37 @@ mod tests {
         let db = Db::open_in_memory().unwrap();
         let pid = db.insert_project("Nova").unwrap();
         let m = db.insert_memo(&new("Vieille idée", "Rien ne l'efface")).unwrap();
+        db.insert_meeting(&Meeting {
+            id: "old".into(),
+            title: Some("Daily".into()),
+            title_source: None,
+            started_at: "2020-01-01T09:00:00+01:00".into(),
+            ended_at: None,
+            status: "done".into(),
+            confidential: false,
+            agent_provider: None,
+            agent_session_id: None,
+            correlation: None,
+            call_app: None,
+            project_id: Some(pid),
+        })
+        .unwrap();
+        db.insert_segment(&NewSegment {
+            meeting_id: "old".into(),
+            ts: now_iso(),
+            t0: Some(1.0),
+            t1: Some(2.0),
+            channel: "me".into(),
+            speaker: "Moi".into(),
+            text: "Bonjour".into(),
+            private: false,
+            is_echo: false,
+        })
+        .unwrap();
         db.with(|c| c.execute("UPDATE memos SET created_at='2020-01-01T10:00:00Z', updated_at='2020-01-01T10:00:00Z'", [])).unwrap();
-        db.purge_transcripts_before("2026-12-01T00:00:00Z").unwrap();
+        assert_eq!(db.purge_transcripts_before("2026-12-01T00:00:00Z").unwrap(), 1);
         db.purge_project_transcripts_before(pid, "2026-12-01T00:00:00Z").unwrap();
+        assert!(db.segments("old", true, true).unwrap().is_empty());
         assert!(db.memo(m.id).unwrap().is_some());
     }
 

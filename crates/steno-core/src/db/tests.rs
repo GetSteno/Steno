@@ -1442,7 +1442,7 @@ fn memos_migration_keeps_existing_data() {
     let mut conn = Connection::open_in_memory().unwrap();
     conn.pragma_update(None, "foreign_keys", "ON").unwrap();
     // Every migration before `032_memos.sql`.
-    Migrations::new(MIGRATIONS[..29].iter().map(|sql| M::up(sql)).collect()).to_latest(&mut conn).unwrap();
+    Migrations::new(MIGRATIONS[..30].iter().map(|sql| M::up(sql)).collect()).to_latest(&mut conn).unwrap();
     conn.execute_batch(
         "INSERT INTO meetings (id, title, started_at, status, confidential) VALUES ('old', 'Daily', '2026-11-02T09:30:00+01:00', 'done', 0);
          INSERT INTO notes (meeting_id, ts, text, source) VALUES ('old', '2026-11-02T09:31:00+01:00', 'Penser au budget', 'user');",
