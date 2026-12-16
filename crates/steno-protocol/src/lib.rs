@@ -21,8 +21,8 @@ mod types;
 pub use command::SidecarCommand;
 pub use event::SidecarEvent;
 pub use types::{
-    AudioDevice, AudioDevices, CalendarAttendee, CalendarEvent, CaptureState, Channel, ErrorCode, PermissionValue, RetranscribeItem,
-    RetranscribedItem, Turn, WatchApp, bundle_match_length,
+    AudioDevice, AudioDevices, CalendarAttendee, CalendarEvent, CaptureState, Channel, ErrorCode, HotkeyBinding, PermissionValue,
+    RetranscribeItem, RetranscribedItem, Turn, WatchApp, bundle_match_length,
 };
 
 /// Sounds a `play` command accepts.

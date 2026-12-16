@@ -1,6 +1,6 @@
 //! Core → sidecar messages.
 
-use crate::types::{RetranscribeItem, WatchApp};
+use crate::types::{HotkeyBinding, RetranscribeItem, WatchApp};
 use serde::{Deserialize, Serialize};
 
 /// Command sent by the core (`"cmd"` field). Device fields are `null` for the system default.
@@ -10,6 +10,11 @@ pub enum SidecarCommand {
     /// Call apps to watch.
     Watch {
         apps: Vec<WatchApp>,
+    },
+    /// Global shortcuts the sidecar watches: only double presses (`"Alt+Alt"`), the others stay
+    /// with the app. Replaces the previous list; empty means none.
+    Hotkeys {
+        keys: Vec<HotkeyBinding>,
     },
     Start {
         vocabulary: Vec<String>,
@@ -125,6 +130,13 @@ mod tests {
         .unwrap();
         assert_eq!(w, r#"{"cmd":"watch","apps":[{"id":"slack","name":"Slack","bundles":["com.tinyspeck.slackmacgap"]}]}"#);
         assert_eq!(serde_json::to_string(&SidecarCommand::Stop).unwrap(), r#"{"cmd":"stop"}"#);
+        let h = r#"{"cmd":"hotkeys","keys":[{"id":"aside","keys":"Alt+Alt","hold":true}]}"#;
+        let hotkeys = SidecarCommand::Hotkeys { keys: vec![HotkeyBinding { id: "aside".into(), keys: "Alt+Alt".into(), hold: true }] };
+        assert_eq!(serde_json::to_string(&hotkeys).unwrap(), h);
+        assert_eq!(serde_json::from_str::<SidecarCommand>(h).unwrap(), hotkeys);
+        let none = r#"{"cmd":"hotkeys","keys":[]}"#;
+        assert_eq!(serde_json::to_string(&SidecarCommand::Hotkeys { keys: vec![] }).unwrap(), none);
+        assert_eq!(serde_json::from_str::<SidecarCommand>(none).unwrap(), SidecarCommand::Hotkeys { keys: vec![] });
         let d = SidecarCommand::Diarize { meeting_id: "m".into(), audio_dir: "/a".into(), file: None };
         assert_eq!(serde_json::to_string(&d).unwrap(), r#"{"cmd":"diarize","meeting_id":"m","audio_dir":"/a"}"#);
         let c = SidecarCommand::CalendarEvents { from: None, to: None };

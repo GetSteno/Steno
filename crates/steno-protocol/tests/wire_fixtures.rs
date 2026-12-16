@@ -15,8 +15,8 @@ use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use steno_protocol::{
-    AudioDevice, CalendarAttendee, CalendarEvent, ErrorCode, RetranscribeItem, RetranscribedItem, SidecarCommand, SidecarEvent, Turn,
-    WatchApp,
+    AudioDevice, CalendarAttendee, CalendarEvent, ErrorCode, HotkeyBinding, RetranscribeItem, RetranscribedItem, SidecarCommand,
+    SidecarEvent, Turn, WatchApp,
 };
 
 fn fixture(name: &str) -> PathBuf {
@@ -28,6 +28,7 @@ fn fixture(name: &str) -> PathBuf {
 fn command_name(c: &SidecarCommand) -> &'static str {
     match c {
         SidecarCommand::Watch { .. } => "watch",
+        SidecarCommand::Hotkeys { .. } => "hotkeys",
         SidecarCommand::Start { .. } => "start",
         SidecarCommand::SetInput { .. } => "set_input",
         SidecarCommand::Devices => "devices",
@@ -49,8 +50,9 @@ fn command_name(c: &SidecarCommand) -> &'static str {
     }
 }
 
-const ALL_COMMANDS: [&str; 19] = [
+const ALL_COMMANDS: [&str; 20] = [
     "watch",
+    "hotkeys",
     "start",
     "set_input",
     "devices",
@@ -82,6 +84,8 @@ fn commands() -> Vec<SidecarCommand> {
                 WatchApp { id: s("meet"), name: s("Google Meet"), bundles: vec![s("com.google.Chrome")] },
             ],
         },
+        SidecarCommand::Hotkeys { keys: vec![HotkeyBinding { id: s("aside"), keys: s("Alt+Alt"), hold: true }] },
+        SidecarCommand::Hotkeys { keys: vec![] },
         SidecarCommand::Start {
             vocabulary: vec![s("Hublot"), s("Kubernetes")],
             silence_ms: 1000,
@@ -198,6 +202,7 @@ fn event_name(e: &SidecarEvent) -> Option<&'static str> {
         SidecarEvent::Ready { .. } => "ready",
         SidecarEvent::Permissions { .. } => "permissions",
         SidecarEvent::Call { .. } => "call",
+        SidecarEvent::Hotkey { .. } => "hotkey",
         SidecarEvent::Segment { .. } => "segment",
         SidecarEvent::Level { .. } => "level",
         SidecarEvent::Devices { .. } => "devices",
@@ -252,6 +257,8 @@ fn expected_events() -> Vec<SidecarEvent> {
             private: true,
             speaker: Some(s("S2")),
         },
+        SidecarEvent::Hotkey { id: s("aside"), state: s("pressed") },
+        SidecarEvent::Hotkey { id: s("aside"), state: s("released") },
         SidecarEvent::Level { me: -32.5, them: -24.1 },
         SidecarEvent::Devices {
             inputs: vec![
@@ -365,6 +372,7 @@ fn the_core_reads_every_event_of_the_swift_sidecar() {
         "permissions",
         "call",
         "segment",
+        "hotkey",
         "level",
         "devices",
         "state",

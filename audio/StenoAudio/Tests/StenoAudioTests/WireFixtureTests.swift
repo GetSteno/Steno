@@ -26,6 +26,7 @@ final class WireFixtureTests: XCTestCase {
     private func commandName(_ command: Command) -> String {
         switch command {
         case .watch: return "watch"
+        case .hotkeys: return "hotkeys"
         case .start: return "start"
         case .setInput: return "set_input"
         case .devices: return "devices"
@@ -77,6 +78,8 @@ final class WireFixtureTests: XCTestCase {
                 WatchedApp(id: "teams", name: "Microsoft Teams", bundlePrefixes: ["com.microsoft.teams2", "com.microsoft.teams"]),
                 WatchedApp(id: "meet", name: "Google Meet", bundlePrefixes: ["com.google.Chrome"]),
             ]),
+            .hotkeys([HotkeyBinding(id: "aside", modifier: .alt, hold: true)]),
+            .hotkeys([]),
             .start(daily),
             .start(workshop),
             .start(noLanguage),
@@ -119,7 +122,7 @@ final class WireFixtureTests: XCTestCase {
             XCTAssertEqual(CommandParser.parse(line), .success(want), line)
         }
         let all: Set<String> = [
-            "watch", "start", "set_input", "devices", "play", "stop", "aside", "mute", "pause", "resume",
+            "watch", "hotkeys", "start", "set_input", "devices", "play", "stop", "aside", "mute", "pause", "resume",
             "wake_test", "diarize", "retranscribe", "transcribe_file", "cancel_file", "permissions", "calendar_events", "request_permission", "shutdown",
         ]
         XCTAssertEqual(Set(expected.map(commandName)), all, "every command is in commands.jsonl")
@@ -134,6 +137,7 @@ final class WireFixtureTests: XCTestCase {
         case .permissions: return "permissions"
         case .call: return "call"
         case .segment: return "segment"
+        case .hotkey: return "hotkey"
         case .level: return "level"
         case .devices: return "devices"
         case .state: return "state"
@@ -183,6 +187,8 @@ final class WireFixtureTests: XCTestCase {
                                     text: "Sténo, cherche les erreurs du service de réservation", isPrivate: false)),
             .segment(SegmentPayload(ts: "2026-11-26T10:41:20+01:00", t0: 673.5, t1: 675.25, channel: .them,
                                     text: "On regarde ça demain.", isPrivate: true, speaker: "S2")),
+            .hotkey(id: "aside", pressed: true),
+            .hotkey(id: "aside", pressed: false),
             .level(me: -32.5, them: -24.1),
             .devices(AudioDeviceList(
                 inputs: [
@@ -262,7 +268,7 @@ final class WireFixtureTests: XCTestCase {
         }
 
         let types: Set<String> = [
-            "ready", "permissions", "call", "segment", "level", "devices", "state", "wake_test",
+            "ready", "permissions", "call", "segment", "hotkey", "level", "devices", "state", "wake_test",
             "diarization", "calendar", "retranscription", "file_progress", "file_segment", "file_done", "error",
         ]
         XCTAssertEqual(Set(sent.map(messageType)), types, "every message type is in events.jsonl")

@@ -162,6 +162,8 @@ impl Session {
                     });
                 }
             }
+            // Not handled yet: the core turns it into a shortcut event in a later change.
+            SidecarEvent::Hotkey { .. } => {}
             // A recording import runs in a sidecar of its own (`recording_import`): never this one.
             SidecarEvent::FileProgress { .. }
             | SidecarEvent::FileSegment { .. }

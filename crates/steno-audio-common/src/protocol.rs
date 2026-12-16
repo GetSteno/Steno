@@ -9,6 +9,7 @@
 //! The wire types shared with the core come from `steno-protocol`; the round-trip tests below
 //! check that what the core sends and reads matches this strict side.
 
+use crate::hotkeys::HotkeyBinding;
 use serde_json::{Map, Value, json};
 use steno_protocol::{
     AUDIO_FILES, AudioDevices, CalendarEvent, CaptureState, Channel, ErrorCode, PERMISSION_KINDS, PermissionValue, RetranscribeItem,
@@ -183,6 +184,11 @@ pub enum Outgoing {
         title: Option<String>,
     },
     Segment(SegmentPayload),
+    /// A watched shortcut went down or up. Only its id: never a key.
+    Hotkey {
+        id: String,
+        pressed: bool,
+    },
     Level {
         me: f64,
         them: f64,
@@ -251,6 +257,9 @@ impl Outgoing {
                 "text": s.text,
                 "private": s.private,
             }),
+            Outgoing::Hotkey { id, pressed } => {
+                json!({"type": "hotkey", "id": id, "state": if *pressed { "pressed" } else { "released" }})
+            }
             Outgoing::Level { me, them } => json!({"type": "level", "me": round(*me, 1), "them": round(*them, 1)}),
             Outgoing::Devices(list) => json!({"type": "devices", "inputs": list.inputs, "outputs": list.outputs}),
             Outgoing::State(s) => json!({"type": "state", "state": s}),
@@ -324,22 +333,44 @@ impl Default for StartOptions {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Command {
     Watch(Vec<WatchedApp>),
+    /// Double-press shortcuts to watch; the bindings of another form are already dropped.
+    Hotkeys(Vec<HotkeyBinding>),
     Start(StartOptions),
     SetInput(DeviceSelection),
     Devices,
-    Play { sound: String, device: DeviceSelection },
+    Play {
+        sound: String,
+        device: DeviceSelection,
+    },
     Stop,
     Aside(bool),
     Mute(bool),
     Pause,
     Resume,
-    WakeTest { seconds: f64 },
-    Diarize { meeting_id: String, audio_dir: String, file: String },
-    Retranscribe { meeting_id: String, audio_dir: String, language: String, vocabulary: Vec<String>, items: Vec<RetranscribeItem> },
+    WakeTest {
+        seconds: f64,
+    },
+    Diarize {
+        meeting_id: String,
+        audio_dir: String,
+        file: String,
+    },
+    Retranscribe {
+        meeting_id: String,
+        audio_dir: String,
+        language: String,
+        vocabulary: Vec<String>,
+        items: Vec<RetranscribeItem>,
+    },
     TranscribeFile(FileRequest),
-    CancelFile { request_id: String },
+    CancelFile {
+        request_id: String,
+    },
     Permissions,
-    CalendarEvents { from: Option<jiff::Timestamp>, to: Option<jiff::Timestamp> },
+    CalendarEvents {
+        from: Option<jiff::Timestamp>,
+        to: Option<jiff::Timestamp>,
+    },
     RequestPermission(String),
     Shutdown,
 }
@@ -522,6 +553,33 @@ pub fn parse(line: &str) -> Result<Command, ParseError> {
             }
             Ok(Command::Watch(apps))
         }
+        "hotkeys" => {
+            let entries = match obj.get("keys") {
+                Some(Value::Array(a)) => a,
+                _ => return Err(f.bad("keys")),
+            };
+            let mut bindings: Vec<HotkeyBinding> = vec![];
+            for e in entries {
+                let Some(e) = e.as_object() else { return Err(f.bad("keys")) };
+                let text = |k: &str| match e.get(k) {
+                    None | Some(Value::Null) => Ok(""),
+                    Some(Value::String(s)) => Ok(s.as_str()),
+                    Some(_) => Err(f.bad("keys")),
+                };
+                let hold = match e.get("hold") {
+                    None | Some(Value::Null) => false,
+                    Some(Value::Bool(b)) => *b,
+                    Some(_) => return Err(f.bad("keys")),
+                };
+                // Another form of shortcut is not ours to watch: skipped, the others are kept.
+                if let Some(b) = HotkeyBinding::parse(text("id")?, text("keys")?, hold)
+                    && !bindings.iter().any(|x| x.id == b.id)
+                {
+                    bindings.push(b);
+                }
+            }
+            Ok(Command::Hotkeys(bindings))
+        }
         "stop" => Ok(Command::Stop),
         "aside" | "mute" => {
             let on = f.boolean("on")?.ok_or_else(|| f.bad("on"))?;
@@ -603,6 +661,7 @@ mod round_trip;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::hotkeys::Mod;
     use steno_protocol::AudioDevice;
 
     #[test]
@@ -704,6 +763,24 @@ mod tests {
         assert_eq!(apps[1].name, "slack");
         assert_eq!(apps[1].prefixes, vec!["slack"]);
         assert!(parse(r#"{"cmd":"watch"}"#).is_err());
+    }
+
+    #[test]
+    fn hotkeys_keep_only_double_presses() {
+        let Command::Hotkeys(b) = parse(r#"{"cmd":"hotkeys","keys":[{"id":"aside","keys":"Alt+Alt","hold":true},{"id":"toggle","keys":"Ctrl+Alt+S","hold":false},{"id":"mark","keys":"Ctrl+Alt"},{"id":"quick_note","keys":"shift+shift"},{"id":" ","keys":"Alt+Alt"},{"id":"fn","keys":"Fn+Fn"}]}"#).unwrap() else { panic!() };
+        let got: Vec<(&str, Mod, bool)> = b.iter().map(|x| (x.id.as_str(), x.modifier, x.hold)).collect();
+        assert_eq!(got, vec![("aside", Mod::Alt, true), ("quick_note", Mod::Shift, false), ("fn", Mod::Fn, false)]);
+        assert_eq!(parse(r#"{"cmd":"hotkeys","keys":[]}"#), Ok(Command::Hotkeys(vec![])));
+        assert_eq!(parse(r#"{"cmd":"hotkeys"}"#), Err(ParseError::InvalidField { command: "hotkeys".into(), field: "keys".into() }));
+        assert!(parse(r#"{"cmd":"hotkeys","keys":"Alt+Alt"}"#).is_err());
+    }
+
+    #[test]
+    fn a_hotkey_event_carries_only_the_id_and_the_state() {
+        assert_eq!(
+            Outgoing::Hotkey { id: "aside".into(), pressed: false }.to_json().to_string(),
+            r#"{"id":"aside","state":"released","type":"hotkey"}"#
+        );
     }
 
     #[test]

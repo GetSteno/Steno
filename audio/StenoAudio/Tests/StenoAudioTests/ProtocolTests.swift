@@ -251,6 +251,32 @@ final class ProtocolTests: XCTestCase {
         ])))
     }
 
+    func testParseHotkeysKeepsOnlyDoublePresses() {
+        let line = #"{"cmd":"hotkeys","keys":[{"id":"aside","keys":"Alt+Alt","hold":true},{"id":"toggle","keys":"Ctrl+Alt+S","hold":false},{"id":"mark","keys":"Ctrl+Alt"},{"id":"quick_note","keys":"shift+shift"},{"id":" ","keys":"Alt+Alt"},{"id":"aside","keys":"Ctrl+Ctrl"},{"id":"fn","keys":"Fn+Fn"},{"id":"cmd","keys":"Command+Super"}]}"#
+        XCTAssertEqual(CommandParser.parse(line), .success(.hotkeys([
+            HotkeyBinding(id: "aside", modifier: .alt, hold: true),
+            HotkeyBinding(id: "quick_note", modifier: .shift, hold: false),
+            HotkeyBinding(id: "fn", modifier: .fn, hold: false),
+            HotkeyBinding(id: "cmd", modifier: .cmd, hold: false),
+        ])))
+        for keys in ["S", "", "Alt", "Alt+Alt+Alt", "A+A", "Alt+", "Ctrl+Alt+Space"] {
+            let line = #"{"cmd":"hotkeys","keys":[{"id":"x","keys":""# + keys + #""}]}"#
+            XCTAssertEqual(CommandParser.parse(line), .success(.hotkeys([])), keys)
+        }
+        XCTAssertEqual(CommandParser.parse(#"{"cmd":"hotkeys","keys":[]}"#), .success(.hotkeys([])))
+        XCTAssertEqual(CommandParser.parse(#"{"cmd":"hotkeys"}"#), .failure(.invalidField(command: "hotkeys", field: "keys")))
+        XCTAssertEqual(CommandParser.parse(#"{"cmd":"hotkeys","keys":"Alt+Alt"}"#),
+                       .failure(.invalidField(command: "hotkeys", field: "keys")))
+    }
+
+    func testEncodeHotkey() throws {
+        let data = try Output.encodeLine(.hotkey(id: "aside", pressed: false))
+        let json = try XCTUnwrap(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        XCTAssertEqual(NSDictionary(dictionary: json), ["type": "hotkey", "id": "aside", "state": "released"])
+        let pressed = try Output.encodeLine(.hotkey(id: "aside", pressed: true))
+        XCTAssertTrue(String(decoding: pressed, as: UTF8.self).contains(#""state":"pressed""#))
+    }
+
     func testParseWatchEmptyAndInvalid() {
         // Liste vide : plus aucune app surveillée.
         XCTAssertEqual(CommandParser.parse(#"{"cmd":"watch","apps":[]}"#), .success(.watch([])))

@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, Sender, select, unbounded};
 use steno_audio_common::calls::resolve_capture;
+use steno_audio_common::hotkeys::{HotkeyBinding, Mod};
 use steno_audio_common::jobs::{self, FileJobs, StopSignal};
 use steno_audio_common::log;
 use steno_audio_common::models::{self, SpeechModels};
@@ -57,6 +58,8 @@ pub(crate) struct Controller {
     input_selection: Option<String>,
     /// `start.apps`, resolved against `watched` at each scan.
     capture_request: Vec<String>,
+    /// Double-press shortcuts of the last `hotkeys` command (nothing watches them yet).
+    _hotkeys: Vec<HotkeyBinding>,
     watched: Vec<WatchedApp>,
     devices: DeviceSnapshot,
     last_devices: Option<AudioDevices>,
@@ -93,6 +96,7 @@ impl Controller {
             mic_muted: false,
             input_selection: None,
             capture_request: vec![],
+            _hotkeys: vec![],
             watched: WatchedApp::defaults(),
             devices: DeviceSnapshot::default(),
             last_devices: None,
@@ -288,6 +292,15 @@ impl Controller {
                 }
                 self.watched = apps;
                 self.next_call_scan = Instant::now();
+            }
+            Command::Hotkeys(bindings) => {
+                // Nothing watches the keyboard yet; Fn exists on the Mac keyboard only (R4).
+                let (fn_bindings, bindings): (Vec<_>, Vec<_>) = bindings.into_iter().partition(|b| b.modifier == Mod::Fn);
+                for b in &fn_bindings {
+                    log::info(&format!("hotkey {} skipped: Fn", b.id));
+                }
+                log::info(&format!("hotkeys: {} binding(s)", bindings.len()));
+                self._hotkeys = bindings;
             }
             Command::Start(o) => self.start(o),
             Command::SetInput(sel) => {

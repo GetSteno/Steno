@@ -171,6 +171,8 @@ enum OutgoingMessage: Equatable {
     /// Un appel commence ou se termine dans une app surveillée (remplace `teams_call`).
     case call(active: Bool, app: String, title: String?)
     case segment(SegmentPayload)
+    /// Un raccourci surveillé s'enfonce ou se relâche. Seulement son identifiant : jamais une touche.
+    case hotkey(id: String, pressed: Bool)
     case level(me: Double, them: Double)
     /// Micros et sorties disponibles.
     case devices(AudioDeviceList)
@@ -194,6 +196,7 @@ enum OutgoingMessage: Equatable {
 extension OutgoingMessage: Encodable {
     private enum Keys: String, CodingKey {
         case type
+        case id
         case version, asr
         case microphone
         case systemAudio = "system_audio"
@@ -247,6 +250,11 @@ extension OutgoingMessage: Encodable {
             try c.encode(s.text, forKey: .text)
             try c.encode(s.isPrivate, forKey: .isPrivate)
             try c.encodeIfPresent(s.speaker, forKey: .speaker)
+
+        case let .hotkey(id, pressed):
+            try c.encode("hotkey", forKey: .type)
+            try c.encode(id, forKey: .id)
+            try c.encode(pressed ? "pressed" : "released", forKey: .state)
 
         case let .level(me, them):
             try c.encode("level", forKey: .type)
@@ -340,9 +348,57 @@ struct StartOptions: Equatable {
     static let silenceRange = 300...3000
 }
 
+/// Touche de modification d'un raccourci à double appui. Gauche et droite comptent pour une.
+enum HotkeyModifier: Equatable {
+    case ctrl, alt, shift, cmd, fn
+
+    /// Le nom d'une touche (casse ignorée) : ctrl/control, alt/option/opt, shift,
+    /// cmd/command/meta/super, fn.
+    init?(name: String) {
+        switch name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "ctrl", "control": self = .ctrl
+        case "alt", "option", "opt": self = .alt
+        case "shift": self = .shift
+        case "cmd", "command", "meta", "super": self = .cmd
+        case "fn": self = .fn
+        default: return nil
+        }
+    }
+}
+
+/// Raccourci à double appui (commande `hotkeys`) : forme analysée de `"Alt+Alt"`. Toute autre
+/// forme reste à l'app et est ignorée ici.
+struct HotkeyBinding: Equatable {
+    let id: String
+    let modifier: HotkeyModifier
+    /// Le raccourci est actif tant que le second appui est tenu.
+    let hold: Bool
+
+    /// nil quand `id` est vide ou que `keys` n'est pas exactement deux fois la même touche.
+    init?(id: String, keys: String, hold: Bool) {
+        let id = id.trimmingCharacters(in: .whitespacesAndNewlines)
+        let parts = keys.split(separator: "+", omittingEmptySubsequences: false)
+        guard !id.isEmpty, parts.count == 2,
+              let first = HotkeyModifier(name: String(parts[0])),
+              let second = HotkeyModifier(name: String(parts[1])),
+              first == second
+        else { return nil }
+        self.init(id: id, modifier: first, hold: hold)
+    }
+
+    init(id: String, modifier: HotkeyModifier, hold: Bool) {
+        self.id = id
+        self.modifier = modifier
+        self.hold = hold
+    }
+}
+
 enum Command: Equatable {
     /// Liste des apps de visio à surveiller (remplace la précédente).
     case watch([WatchedApp])
+    /// Raccourcis à double appui à surveiller (remplace les précédents) ; les autres formes
+    /// sont déjà écartées.
+    case hotkeys([HotkeyBinding])
     case start(StartOptions)
     /// Change de micro pendant la capture (mémorisé pour le prochain `start` hors capture).
     case setInput(DeviceSelection)
@@ -478,6 +534,22 @@ enum CommandParser {
                     apps.append(WatchedApp(id: id, name: name.isEmpty ? id : name, bundlePrefixes: prefixes))
                 }
                 return .success(.watch(apps))
+
+            case "hotkeys":
+                let p = try decoder.decode(HotkeysPayload.self, from: data)
+                guard let entries = p.keys else { return .failure(.invalidField(command: cmd, field: "keys")) }
+                var seen = Set<String>()
+                var bindings: [HotkeyBinding] = []
+                // Une autre forme de raccourci n'est pas à surveiller ici : ignorée, les autres
+                // sont gardées. Doublons : le premier gagne.
+                for entry in entries {
+                    guard let b = HotkeyBinding(id: entry.id ?? "", keys: entry.keys ?? "", hold: entry.hold ?? false),
+                          !seen.contains(b.id)
+                    else { continue }
+                    seen.insert(b.id)
+                    bindings.append(b)
+                }
+                return .success(.hotkeys(bindings))
 
             case "stop":
                 return .success(.stop)
@@ -712,6 +784,16 @@ enum CommandParser {
         let id: String?
         let name: String?
         let bundles: [String]?
+    }
+
+    private struct HotkeysPayload: Decodable {
+        let keys: [HotkeyEntryPayload]?
+    }
+
+    private struct HotkeyEntryPayload: Decodable {
+        let id: String?
+        let keys: String?
+        let hold: Bool?
     }
 
     private struct AsidePayload: Decodable {

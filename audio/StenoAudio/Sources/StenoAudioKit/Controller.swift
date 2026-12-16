@@ -16,6 +16,8 @@ actor Controller {
     private let feedback = FeedbackPlayer()
     private var session: CaptureSession?
     /// Micro coupé dans Sténo : appliqué aussi à la capture suivante.
+    /// Double-press shortcuts of the last `hotkeys` command (nothing watches them yet).
+    private var hotkeys: [HotkeyBinding] = []
     private var micMuted = false
     /// Capture drain owns the WAV files until their final headers are written and
     /// the files close. Post-processing and the stopped acknowledgement wait for it.
@@ -124,6 +126,11 @@ actor Controller {
             // Le relevé fait aussitôt par le moniteur met à jour le tap si une capture tourne.
             monitor.setApps(apps)
             Log.info("apps surveillées : \(apps.isEmpty ? "aucune" : apps.map(\.id).joined(separator: ", "))")
+
+        case let .hotkeys(bindings):
+            // Rien n'écoute encore le clavier : les raccourcis sont seulement mémorisés.
+            hotkeys = bindings
+            Log.info("hotkeys: \(bindings.count) binding(s)")
 
         case let .start(options):
             await start(options)

@@ -20,6 +20,7 @@ use crate::calls::{CallMonitor, CallSnapshot, MonitorEvent};
 use crate::capture::{Session, SessionConfig, TapTargets};
 use crate::pulse::{DeviceSnapshot, Pulse, PulseEvent, RecordSource};
 use steno_audio_common::calls::resolve_capture;
+use steno_audio_common::hotkeys::{HotkeyBinding, Mod};
 use steno_audio_common::jobs::{self, FileJobs, StopSignal};
 use steno_audio_common::log;
 use steno_audio_common::models::{self, SpeechModels};
@@ -66,6 +67,8 @@ pub(crate) struct Controller {
     mic_muted: bool,
     input_selection: Option<String>,
     capture_request: Vec<String>,
+    /// Double-press shortcuts of the last `hotkeys` command (nothing watches them yet).
+    _hotkeys: Vec<HotkeyBinding>,
     devices: DeviceSnapshot,
     last_devices: Option<AudioDevices>,
     devices_due: Option<Instant>,
@@ -96,6 +99,7 @@ impl Controller {
             mic_muted: false,
             input_selection: None,
             capture_request: vec![],
+            _hotkeys: vec![],
             devices: DeviceSnapshot::default(),
             last_devices: None,
             devices_due: None,
@@ -295,6 +299,15 @@ impl Controller {
                     if apps.is_empty() { "aucune".into() } else { apps.iter().map(|a| a.id.as_str()).collect::<Vec<_>>().join(", ") }
                 ));
                 self.monitor.set_apps(apps);
+            }
+            Command::Hotkeys(bindings) => {
+                // Nothing watches the keyboard yet; Fn exists on the Mac keyboard only (R4).
+                let (fn_bindings, bindings): (Vec<_>, Vec<_>) = bindings.into_iter().partition(|b| b.modifier == Mod::Fn);
+                for b in &fn_bindings {
+                    log::info(&format!("hotkey {} skipped: Fn", b.id));
+                }
+                log::info(&format!("hotkeys: {} binding(s)", bindings.len()));
+                self._hotkeys = bindings;
             }
             Command::Start(o) => self.start(o),
             Command::SetInput(sel) => {

@@ -380,6 +380,7 @@ it. How the core reads the sidecar's lines and log
 {"type":"call","active":true,"app":"slack","title":"Huddle dans #equipe-flotte"}
 {"type":"teams_call","active":true,"title":"Daily CYGNE"}
 {"type":"segment","ts":"2026-11-26T10:41:12+01:00","t0":668.2,"t1":672.9,"channel":"me","text":"Sténo, cherche…","private":false}
+{"type":"hotkey","id":"aside","state":"pressed"}
 {"type":"level","me":-32.5,"them":-24.1}
 {"type":"devices","inputs":[{"id":"BuiltInMicrophoneDevice","name":"Micro du MacBook Pro","default":true,"transport":"builtin"}],"outputs":[{"id":"AirPodsUID","name":"AirPods Pro","default":true,"transport":"bluetooth"}]}
 {"type":"state","state":"listening"}
@@ -408,6 +409,12 @@ it. How the core reads the sidecar's lines and log
 - `call`: a call starts or ends in a watched app (see `watch`). `app` is the app's id
   (`teams`, `slack`, `zoom`…); `title` may be `null` (accessibility denied or title not found).
   One event per app: several calls may be active at the same time.
+- `hotkey`: a global shortcut the sidecar watches (see `hotkeys`) went down (`state`
+  `"pressed"`) or up (`"released"`). `id` is the shortcut's id (`aside`, `toggle`…). The
+  sidecar always sends the pair, `pressed` then `released`, even for a shortcut that is not a
+  hold one (its two events go together; the app acts on `pressed`). It only observes: it never
+  swallows a key, and it sends nothing but this id, never a key code or typed text; its log
+  holds nothing more than `hotkey <id> pressed`.
 - `teams_call`: **former format**, still accepted by the core; same as
   `{"type":"call","app":"teams",…}`.
 - `devices`: available microphones (`inputs`) and outputs (`outputs`). `id` = Core Audio UID
@@ -451,6 +458,7 @@ it. How the core reads the sidecar's lines and log
 
 ```json
 {"cmd":"watch","apps":[{"id":"teams","name":"Microsoft Teams","bundles":["com.microsoft.teams2","com.microsoft.teams"]},{"id":"slack","name":"Slack","bundles":["com.tinyspeck.slackmacgap"]}]}
+{"cmd":"hotkeys","keys":[{"id":"aside","keys":"Alt+Alt","hold":true}]}
 {"cmd":"start","vocabulary":["Sténo","Atlas"],"silence_ms":1000,"keep_audio":false,"audio_dir":"/…/Caches/Steno/<meeting_id>","apps":["slack"],"input_device":null}
 {"cmd":"start",…,"apps":[],"room":true}   // in person: microphone only, no tap and no voice processing
 {"cmd":"start",…,"language":"en"}          // spoken language hint for live transcription (see below)
@@ -480,6 +488,15 @@ it. How the core reads the sidecar's lines and log
   bundle **starts with** a prefix belongs to the app, helper processes included). Sent by the
   core right after `ready`, then on every settings change. Before the first `watch`, the
   sidecar watches Teams only.
+- `hotkeys`: the global shortcuts the sidecar watches, as a list of `{id, keys, hold}`; each
+  command replaces the previous list, and an empty list means none. Sent by the core when the
+  sidecar is ready, then on every settings change. Only double presses are sent: `keys` is the
+  same modifier twice (`"Alt+Alt"`; modifier names `Ctrl`, `Alt`, `Shift`, `Cmd`, `Fn`, case
+  ignored, with the usual aliases such as `Option`, `Command`, `Super`). A binding of any other
+  form is skipped (the app keeps it), the others are kept, and an empty `id` is skipped. A
+  missing `keys` array is a `bad_command`. `hold` keeps the shortcut active while the second
+  press is held. The Linux and Windows sidecars skip an `Fn` binding (`Fn` exists on the Mac
+  keyboard only) and log `hotkey <id> skipped: Fn`. The sidecar answers with `hotkey` events.
 - `start.silence_ms`: silence, in milliseconds, that ends an utterance. Both sidecars clamp it
   to 300–3000 (`SILENCE_RANGE` in `steno-protocol`); the core sends `audio.silence_ms`, itself
   kept within 500–3000.

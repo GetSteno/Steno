@@ -3,10 +3,11 @@
 //! and every message this sidecar sends deserializes on the core's side into the expected event.
 
 use super::*;
-use steno_protocol::{AudioDevice, CalendarAttendee, SidecarCommand, SidecarEvent, WatchApp};
+use crate::hotkeys::Mod;
+use steno_protocol::{AudioDevice, CalendarAttendee, HotkeyBinding as WireBinding, SidecarCommand, SidecarEvent, WatchApp};
 
 /// Number of `SidecarCommand` variants: `command_index` stops compiling when one is added.
-const COMMAND_VARIANTS: usize = 19;
+const COMMAND_VARIANTS: usize = 20;
 
 fn command_index(c: &SidecarCommand) -> usize {
     match c {
@@ -29,11 +30,12 @@ fn command_index(c: &SidecarCommand) -> usize {
         SidecarCommand::Shutdown => 16,
         SidecarCommand::TranscribeFile { .. } => 17,
         SidecarCommand::CancelFile { .. } => 18,
+        SidecarCommand::Hotkeys { .. } => 19,
     }
 }
 
 /// Number of `Outgoing` variants: `outgoing_index` stops compiling when one is added.
-const OUTGOING_VARIANTS: usize = 15;
+const OUTGOING_VARIANTS: usize = 16;
 
 fn outgoing_index(o: &Outgoing) -> usize {
     match o {
@@ -52,6 +54,7 @@ fn outgoing_index(o: &Outgoing) -> usize {
         Outgoing::FileProgress { .. } => 12,
         Outgoing::FileSegment { .. } => 13,
         Outgoing::FileDone { .. } => 14,
+        Outgoing::Hotkey { .. } => 15,
     }
 }
 
@@ -185,6 +188,20 @@ fn commands() -> Vec<(SidecarCommand, Command)> {
                 diarize: true,
             }),
         ),
+        (
+            SidecarCommand::Hotkeys {
+                keys: vec![
+                    WireBinding { id: "aside".into(), keys: "Alt+Alt".into(), hold: true },
+                    WireBinding { id: "toggle".into(), keys: "Ctrl+Alt+Space".into(), hold: false },
+                    WireBinding { id: "mark".into(), keys: "Shift+Shift".into(), hold: false },
+                ],
+            },
+            Command::Hotkeys(vec![
+                HotkeyBinding { id: "aside".into(), modifier: Mod::Alt, hold: true },
+                HotkeyBinding { id: "mark".into(), modifier: Mod::Shift, hold: false },
+            ]),
+        ),
+        (SidecarCommand::Hotkeys { keys: vec![] }, Command::Hotkeys(vec![])),
         (SidecarCommand::CancelFile { request_id: "import-1".into() }, Command::CancelFile { request_id: "import-1".into() }),
     ];
     // Every duration the core may ask for is recorded as is: the core clamps to the same bounds.
@@ -298,6 +315,9 @@ fn events() -> Vec<(Outgoing, SidecarEvent)> {
             SidecarEvent::Retranscription { meeting_id: "m1".into(), items },
         ),
     ];
+    for (pressed, state) in [(true, "pressed"), (false, "released")] {
+        v.push((Outgoing::Hotkey { id: "aside".into(), pressed }, SidecarEvent::Hotkey { id: "aside".into(), state: state.into() }));
+    }
     for (stage, done) in steno_protocol::FILE_STAGES.iter().zip([0.0, 301.256, 612.5]) {
         v.push((
             Outgoing::FileProgress { request_id: "import-1".into(), stage, done, total: 612.5 },
