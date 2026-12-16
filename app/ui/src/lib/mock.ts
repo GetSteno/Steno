@@ -1481,9 +1481,12 @@ export function createMockBackend(): Backend {
       const title = a.title !== undefined ? memoTitle(a.title) : m.title;
       const body = a.body !== undefined ? memoBody(a.body) : m.body;
       const project_id = memoProject(a, m.project_id);
-      const confidential = a.confidential === undefined || a.confidential === null ? m.confidential : Boolean(a.confidential);
-      if (!confidential && project_id !== null && projects.find((p) => p.id === project_id)?.confidential)
-        throw 'Le projet de cette note est confidentiel.';
+      let confidential = a.confidential === undefined || a.confidential === null ? m.confidential : Boolean(a.confidential);
+      // As the core: a confidential project makes the note confidential, and it cannot be made public there.
+      if (project_id !== null && projects.find((p) => p.id === project_id)?.confidential) {
+        if (a.confidential === false) throw 'Le projet de cette note est confidentiel.';
+        confidential = true;
+      }
       if (title !== m.title || body !== m.body || project_id !== m.project_id || confidential !== m.confidential) {
         Object.assign(m, { title, body, project_id, confidential, updated_at: iso(new Date()) });
         emit('steno://memos', null);

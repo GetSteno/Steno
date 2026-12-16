@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
   import { api, onEvent } from '../lib/api';
-  import { router, href } from '../lib/router.svelte';
+  import { router, href, navigate } from '../lib/router.svelte';
   import type { Memo, MemoFilter, TagCount } from '../lib/types';
   import { debounce, isoDate, shortDate, time } from '../lib/format';
   import { memoFirstLine, memoLabel } from '../lib/memos';
@@ -10,6 +10,7 @@
   import { i18n, t, tn } from '../lib/i18n.svelte';
   import { pickable, projectName, projects } from '../lib/projects.svelte';
   import { memoTags, tagKey } from '../lib/tags';
+  import MemoEditor from './notes/MemoEditor.svelte';
 
   let query = $state('');
   /** `all`, `none` (sans projet) ou l'identifiant d'un projet. */
@@ -33,6 +34,30 @@
   const filtered = $derived(!!query.trim() || project !== 'all' || !!tag);
   const selected = $derived(router.route.parts[1]);
   const selectedId = $derived(selected && /^\d+$/.test(selected) ? Number(selected) : null);
+
+  // One editor per note: another note gets a new one (the old one saves, or deletes an emptied
+  // note, as it goes). A new note keeps its editor when its route becomes `/notes/<id>`, so the
+  // focus, the caret and what is typed meanwhile stay.
+  let adoptedId: number | null = null;
+  let newVisits = 0;
+  let editorKey = '';
+  const editor = $derived.by(() => {
+    if (selected === 'new') {
+      adoptedId = null;
+      editorKey = `new-${++newVisits}`;
+      return { key: editorKey, id: null };
+    }
+    if (selectedId === null) return null;
+    if (selectedId !== adoptedId) {
+      adoptedId = null;
+      editorKey = `memo-${selectedId}`;
+    }
+    return { key: editorKey, id: selectedId };
+  });
+  function created(id: number) {
+    adoptedId = id;
+    navigate(`/notes/${id}`, { replace: true });
+  }
 
   function filter(): MemoFilter {
     const f: MemoFilter = {};
@@ -175,13 +200,16 @@
     </div>
   </section>
 
-  <!-- The editor (task 9) takes this pane over for a note and for a new one. -->
-  <section class="detailpane" aria-label={t('Détail de la note')}>
-    <div class="empty full">
-      <Icon name="notes" size={26} stroke={1.5} />
-      <h2>{selected === 'new' ? t('Nouvelle note') : t('Choisissez une note')}</h2>
-    </div>
-  </section>
+  {#if editor}
+    {#key editor.key}<MemoEditor id={editor.id} oncreated={created} />{/key}
+  {:else}
+    <section class="detailpane" aria-label={t('Détail de la note')}>
+      <div class="empty full">
+        <Icon name="notes" size={26} stroke={1.5} />
+        <h2>{t('Choisissez une note')}</h2>
+      </div>
+    </section>
+  {/if}
 </div>
 
 <style>

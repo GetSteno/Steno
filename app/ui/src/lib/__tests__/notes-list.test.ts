@@ -12,6 +12,7 @@ import Notes from '../../routes/Notes.svelte';
 const mocks = vi.hoisted(() => ({
   listMemos: vi.fn(),
   listTags: vi.fn(),
+  getMemo: vi.fn(),
   handlers: new Map<string, Set<(p: unknown) => void>>(),
 }));
 vi.mock('../api', () => ({
@@ -60,6 +61,8 @@ beforeEach(() => {
       .filter((m) => !f.tag || m.tags.includes(f.tag))
       .sort((a, b) => b.updated_at.localeCompare(a.updated_at)),
   );
+  mocks.getMemo.mockReset();
+  mocks.getMemo.mockImplementation(async (id: number) => seedMemos().find((m) => m.id === id));
   mocks.listTags.mockResolvedValue([
     { tag: 'budget', meetings: 3, memos: 0 },
     { tag: 'idée', meetings: 0, memos: 1 },
@@ -118,13 +121,18 @@ describe('Notes list', () => {
     const link = [...target.querySelectorAll('a')].find((e) => e.textContent?.includes('Nouvelle note'));
     expect(link?.getAttribute('href')).toBe('#/notes/new');
     await open('/notes/new');
-    expect(target.querySelector('.detailpane h2')?.textContent).toBe('Nouvelle note');
+    expect(target.querySelector<HTMLTextAreaElement>('textarea[data-memo-body]')?.value).toBe('');
   });
 
-  it('shows an empty state on /notes, /notes/<id> and /notes/new, marking the open note', async () => {
+  it('shows an empty state on /notes and the editor on /notes/<id>, marking the open note', async () => {
+    await open('/notes');
+    expect(target.querySelector('.detailpane .empty')).not.toBeNull();
+    for (const c of components) await unmount(c);
+    components = [];
     await open('/notes/2');
     expect(target.querySelector('a.mitem.sel')?.getAttribute('href')).toBe('#/notes/2');
-    expect(target.querySelector('.detailpane .empty')).not.toBeNull();
+    expect(target.querySelector('.detailpane .empty')).toBeNull();
+    expect(target.querySelector<HTMLInputElement>('input[data-memo-title]')?.value).toBe('Atelier du jeudi');
   });
 
   it('reloads once for a burst of steno://memos events', async () => {

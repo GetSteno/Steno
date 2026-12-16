@@ -508,6 +508,7 @@ const en: Record<string, string> = {
   'Titre ou commentaire': 'Title or comment',
   'Un titre ou un commentaire d’une ligne (facultatif).': 'A one-line title or comment (optional).',
   'Étiquettes de la réunion': 'Meeting tags',
+  'Étiquettes de la note': 'Note tags',
   'Ajouter une étiquette…': 'Add a tag…',
   'Suggestions': 'Suggestions',
   'Étiquette « {tag} » ajoutée à {n} réunion.': 'Tag “{tag}” added to {n} meeting.',

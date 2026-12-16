@@ -1,0 +1,101 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Memo } from '../types';
+import { MemoAutosave, type MemoText } from '../memos';
+
+// The save logic of the note editor, without the component: when it writes, what a reload may
+// change, and what leaving does.
+
+const memo = (text: MemoText, id = 4): Memo => ({
+  id, ...text, project_id: null, confidential: false, source: 'typed', tags: [],
+  created_at: '2026-12-10T11:00:00+01:00', updated_at: '2026-12-10T11:00:00+01:00',
+});
+
+let text: MemoText;
+let io: {
+  read: () => MemoText;
+  create: ReturnType<typeof vi.fn>;
+  update: ReturnType<typeof vi.fn>;
+  remove: ReturnType<typeof vi.fn>;
+  stored: ReturnType<typeof vi.fn>;
+  failed: ReturnType<typeof vi.fn>;
+};
+function saver(m: Memo | null) {
+  const s = new MemoAutosave(io as never);
+  if (m) s.loaded(m);
+  return s;
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  text = { title: '', body: '' };
+  io = {
+    read: () => ({ ...text }),
+    create: vi.fn(async (x: MemoText) => memo(x, 9)),
+    update: vi.fn(async (id: number, patch: Partial<MemoText>) => memo({ ...text, ...patch }, id)),
+    remove: vi.fn(async () => null),
+    stored: vi.fn(),
+    failed: vi.fn(),
+  };
+});
+afterEach(() => vi.useRealTimers());
+
+describe('MemoAutosave', () => {
+  it('writes 400 ms after the last change, only what changed', async () => {
+    const s = saver(memo({ title: 'Atelier', body: 'Texte' }));
+    text = { title: 'Atelier', body: 'Texte plus long' };
+    s.typed();
+    await vi.advanceTimersByTimeAsync(399);
+    expect(io.update).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(io.update).toHaveBeenCalledWith(4, { body: 'Texte plus long' });
+  });
+
+  it('creates a new note once, at the first character', async () => {
+    let done!: (m: Memo) => void;
+    io.create.mockImplementationOnce(() => new Promise<Memo>((r) => (done = r)));
+    const s = saver(null);
+    text = { title: '', body: ' ' };
+    s.typed();
+    expect(io.create).not.toHaveBeenCalled();
+    text = { title: '', body: 'a' };
+    s.typed();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(io.create).toHaveBeenCalledWith({ title: '', body: 'a' });
+    text = { title: '', body: 'ab' };
+    s.typed();
+    void s.save();
+    done(memo({ title: '', body: 'a' }, 9));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(io.create).toHaveBeenCalledTimes(1);
+    expect(s.id).toBe(9);
+    expect(io.update).toHaveBeenCalledWith(9, { body: 'ab' });
+  });
+
+  it('a reload changes only clean fields without focus, and a focused one when it is left', () => {
+    const s = saver(memo({ title: 'Atelier', body: 'Texte' }));
+    text = { title: 'Atelier', body: 'Texte modifié' };
+    const set = s.merge({ title: 'Atelier v2', body: 'Autre texte' }, { title: true, body: false });
+    expect(set).toEqual({});
+    expect(s.blurred('title')).toBe('Atelier v2');
+    text.title = 'Atelier v2';
+    expect(s.blurred('body')).toBeUndefined();
+    expect(s.merge({ title: 'Atelier v3', body: 'Autre texte' }, { title: false, body: false })).toEqual({ title: 'Atelier v3' });
+  });
+
+  it('never writes an empty note, deletes it when left if the user emptied it', async () => {
+    const s = saver(memo({ title: 'Atelier', body: 'Texte' }));
+    text = { title: ' ', body: '' };
+    s.typed();
+    await vi.advanceTimersByTimeAsync(1000);
+    await s.leave();
+    expect(io.update).not.toHaveBeenCalled();
+    expect(io.remove).toHaveBeenCalledWith(4);
+  });
+
+  it('leaving a note never loaded does nothing', async () => {
+    const s = new MemoAutosave(io as never, { creates: false });
+    await s.leave();
+    expect(io.create).not.toHaveBeenCalled();
+    expect(io.remove).not.toHaveBeenCalled();
+  });
+});

@@ -51,6 +51,15 @@ describe('mock memos', () => {
     expect((await b.invoke<Memo>('update_memo', { id: m.id, projectId: null })).project_id).toBeNull();
   });
 
+  it('a confidential project makes the note confidential and keeps it so', async () => {
+    const b = fresh();
+    await b.invoke('set_project_settings', { id: 2, settings: { repoIds: null, connectors: null, correlation: null, confidential: true, retentionDays: null } });
+    const m = await b.invoke<Memo>('create_memo', { title: 'Plan', projectId: 1 });
+    expect(m.confidential).toBe(false);
+    expect((await b.invoke<Memo>('update_memo', { id: m.id, projectId: 2 })).confidential).toBe(true);
+    expect(await refuses(b.invoke('update_memo', { id: m.id, confidential: false }))).toMatch(/projet de cette note est confidentiel/i);
+  });
+
   it('finds notes in the search and counts their tags', async () => {
     const b = fresh();
     const hits = await b.invoke<SearchHit[]>('search', { query: 'atelier' });
