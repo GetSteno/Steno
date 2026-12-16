@@ -9,6 +9,7 @@ mod jobs;
 mod maintenance;
 mod meeting_audio;
 mod meetings;
+mod memos;
 mod merges;
 mod people;
 mod privacy;
@@ -82,6 +83,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("migrations/029_meeting_tags.sql"),
     include_str!("migrations/030_person_merges.sql"),
     include_str!("migrations/031_meeting_origins.sql"),
+    include_str!("migrations/032_memos.sql"),
 ];
 
 fn migrations() -> Migrations<'static> {

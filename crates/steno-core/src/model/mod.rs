@@ -930,3 +930,44 @@ pub struct SuggestedMeeting {
     pub title: Option<String>,
     pub started_at: String,
 }
+
+/// A note outside meetings (`memos`, issue #1081).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Memo {
+    pub id: i64,
+    /// One line, 500 characters at most; may be empty.
+    pub title: String,
+    /// Markdown kept as typed, 1 MiB at most.
+    pub body: String,
+    pub project_id: Option<i64>,
+    pub confidential: bool,
+    /// `typed` for a note written by the user.
+    pub source: String,
+    pub tags: Vec<String>,
+    /// RFC 3339, UTC.
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+/// Which memos to list ([`Db::list_memos`]); everything unset keeps every memo.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct MemoFilter {
+    /// Words to look for in the title and the body.
+    #[serde(default)]
+    pub query: Option<String>,
+    #[serde(default)]
+    pub project_id: Option<i64>,
+    /// Only the memos filed in no project.
+    #[serde(default)]
+    pub no_project: bool,
+    /// Only the memos carrying this tag (compared without case).
+    #[serde(default)]
+    pub tag: Option<String>,
+    /// Leave out the confidential memos.
+    #[serde(default)]
+    pub public_only: bool,
+    #[serde(default)]
+    pub limit: Option<i64>,
+    #[serde(default)]
+    pub offset: Option<i64>,
+}

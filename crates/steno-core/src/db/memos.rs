@@ -1,0 +1,177 @@
+//! Notes outside meetings ("memos", issue #1081).
+
+use super::Db;
+use super::search::fts_query;
+use crate::model::*;
+use crate::now_iso;
+use anyhow::{Result, anyhow};
+use rusqlite::{OptionalExtension, Row, params_from_iter, types::Value};
+
+const MEMO_COLS: &str = "m.id, m.title, m.body, m.project_id, m.confidential, m.source, m.created_at, m.updated_at";
+
+fn memo_row(r: &Row<'_>) -> rusqlite::Result<Memo> {
+    Ok(Memo {
+        id: r.get(0)?,
+        title: r.get(1)?,
+        body: r.get(2)?,
+        project_id: r.get(3)?,
+        confidential: r.get(4)?,
+        source: r.get(5)?,
+        tags: Vec::new(),
+        created_at: r.get(6)?,
+        updated_at: r.get(7)?,
+    })
+}
+
+/// A memo to insert ([`Db::insert_memo`]).
+#[derive(Debug, Clone)]
+#[cfg_attr(not(test), expect(dead_code, reason = "used by the core's memo methods, added after the storage"))]
+pub(crate) struct NewMemo<'a> {
+    pub title: &'a str,
+    pub body: &'a str,
+    pub project_id: Option<i64>,
+    pub confidential: bool,
+    pub source: &'a str,
+}
+
+impl Db {
+    #[cfg_attr(not(test), expect(dead_code, reason = "used by the core's memo methods, added after the storage"))]
+    pub(crate) fn insert_memo(&self, m: &NewMemo<'_>) -> Result<Memo> {
+        let now = now_iso();
+        let id = self.try_tx(|t| {
+            t.execute(
+                "INSERT INTO memos (title, body, project_id, confidential, source, created_at, updated_at) VALUES (?1,?2,?3,?4,?5,?6,?6)",
+                rusqlite::params![m.title, m.body, m.project_id, m.confidential, m.source, now],
+            )?;
+            Ok(t.last_insert_rowid())
+        })?;
+        self.memo(id)?.ok_or_else(|| anyhow!("note introuvable"))
+    }
+
+    pub fn memo(&self, id: i64) -> Result<Option<Memo>> {
+        self.with(|c| c.query_row(&format!("SELECT {MEMO_COLS} FROM memos m WHERE m.id=?1"), [id], memo_row).optional())
+    }
+
+    /// Replaces the title and/or the body (`None` keeps it) and moves `updated_at`. Fails with
+    /// « note introuvable » for an unknown id.
+    #[cfg_attr(not(test), expect(dead_code, reason = "used by the core's memo methods, added after the storage"))]
+    pub(crate) fn update_memo_text(&self, id: i64, title: Option<&str>, body: Option<&str>) -> Result<Memo> {
+        let changed = self.with(|c| {
+            c.execute(
+                "UPDATE memos SET title=coalesce(?2, title), body=coalesce(?3, body), updated_at=?4 WHERE id=?1",
+                rusqlite::params![id, title, body, now_iso()],
+            )
+        })?;
+        if changed == 0 {
+            anyhow::bail!("note introuvable");
+        }
+        self.memo(id)?.ok_or_else(|| anyhow!("note introuvable"))
+    }
+
+    /// Deletes a memo (its tags go with it). `false` when it did not exist.
+    #[cfg_attr(not(test), expect(dead_code, reason = "used by the core's memo methods, added after the storage"))]
+    pub(crate) fn delete_memo(&self, id: i64) -> Result<bool> {
+        Ok(self.with(|c| c.execute("DELETE FROM memos WHERE id=?1", [id]))? > 0)
+    }
+
+    /// Memos, most recently updated first.
+    pub fn list_memos(&self, f: &MemoFilter) -> Result<Vec<Memo>> {
+        let mut sql = format!("SELECT {MEMO_COLS} FROM memos m WHERE 1=1");
+        let mut args: Vec<Value> = Vec::new();
+        if let Some(q) = f.query.as_deref() {
+            // A query with no word to look for matches nothing, not everything.
+            let Some(fts) = fts_query(q) else { return Ok(Vec::new()) };
+            args.push(Value::Text(fts));
+            sql.push_str(&format!(" AND m.id IN (SELECT rowid FROM memos_fts WHERE memos_fts MATCH ?{})", args.len()));
+        }
+        if let Some(p) = f.project_id {
+            args.push(Value::Integer(p));
+            sql.push_str(&format!(" AND m.project_id=?{}", args.len()));
+        }
+        if f.no_project {
+            sql.push_str(" AND m.project_id IS NULL");
+        }
+        if f.public_only {
+            sql.push_str(" AND m.confidential=0");
+        }
+        args.push(Value::Integer(f.limit.unwrap_or(-1)));
+        sql.push_str(&format!(" ORDER BY m.updated_at DESC, m.id DESC LIMIT ?{}", args.len()));
+        args.push(Value::Integer(f.offset.unwrap_or(0)));
+        sql.push_str(&format!(" OFFSET ?{}", args.len()));
+        self.with(|c| {
+            let mut st = c.prepare(&sql)?;
+            let rows = st.query_map(params_from_iter(args.iter()), memo_row)?;
+            rows.collect()
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn new<'a>(title: &'a str, body: &'a str) -> NewMemo<'a> {
+        NewMemo { title, body, project_id: None, confidential: false, source: "typed" }
+    }
+
+    fn set_updated(db: &Db, id: i64, at: &str) {
+        db.with(|c| c.execute("UPDATE memos SET updated_at=?2 WHERE id=?1", rusqlite::params![id, at])).unwrap();
+    }
+
+    #[test]
+    fn insert_read_update_delete() {
+        let db = Db::open_in_memory().unwrap();
+        let m = db.insert_memo(&new("Idée Hublot", "Trois écrans")).unwrap();
+        let read = db.memo(m.id).unwrap().unwrap();
+        assert_eq!((read.title.as_str(), read.body.as_str(), read.source.as_str()), ("Idée Hublot", "Trois écrans", "typed"));
+        assert_eq!(read.created_at, read.updated_at);
+        assert!(read.tags.is_empty() && !read.confidential && read.project_id.is_none());
+
+        let up = db.update_memo_text(m.id, None, Some("Quatre écrans")).unwrap();
+        assert_eq!((up.title.as_str(), up.body.as_str()), ("Idée Hublot", "Quatre écrans"));
+        assert!(up.updated_at >= m.updated_at && up.created_at == m.created_at);
+        assert!(db.update_memo_text(m.id + 100, Some("x"), None).is_err());
+
+        assert!(db.delete_memo(m.id).unwrap());
+        assert!(!db.delete_memo(m.id).unwrap());
+        assert!(db.memo(m.id).unwrap().is_none());
+    }
+
+    #[test]
+    fn retention_never_deletes_memos() {
+        let db = Db::open_in_memory().unwrap();
+        let pid = db.insert_project("Nova").unwrap();
+        let m = db.insert_memo(&new("Vieille idée", "Rien ne l'efface")).unwrap();
+        db.with(|c| c.execute("UPDATE memos SET created_at='2020-01-01T10:00:00Z', updated_at='2020-01-01T10:00:00Z'", [])).unwrap();
+        db.purge_transcripts_before("2026-12-01T00:00:00Z").unwrap();
+        db.purge_project_transcripts_before(pid, "2026-12-01T00:00:00Z").unwrap();
+        assert!(db.memo(m.id).unwrap().is_some());
+    }
+
+    #[test]
+    fn list_orders_by_update_and_filters() {
+        let db = Db::open_in_memory().unwrap();
+        let pid = db.insert_project("Nova").unwrap();
+        let a = db.insert_memo(&new("Premier", "Trois écrans")).unwrap();
+        let b = db.insert_memo(&NewMemo { project_id: Some(pid), ..new("Deuxième", "Budget") }).unwrap();
+        let c = db.insert_memo(&NewMemo { confidential: true, ..new("Troisième", "Salaires") }).unwrap();
+        set_updated(&db, a.id, "2026-12-01T10:00:00Z");
+        set_updated(&db, b.id, "2026-12-02T10:00:00Z");
+        set_updated(&db, c.id, "2026-12-03T10:00:00Z");
+        let ids = |f: &MemoFilter| db.list_memos(f).unwrap().into_iter().map(|m| m.id).collect::<Vec<_>>();
+
+        assert_eq!(ids(&MemoFilter::default()), [c.id, b.id, a.id]);
+        assert_eq!(ids(&MemoFilter { project_id: Some(pid), ..Default::default() }), [b.id]);
+        assert_eq!(ids(&MemoFilter { no_project: true, ..Default::default() }), [c.id, a.id]);
+        assert_eq!(ids(&MemoFilter { limit: Some(1), offset: Some(1), ..Default::default() }), [b.id]);
+        assert_eq!(ids(&MemoFilter { query: Some("ecrans".into()), ..Default::default() }), [a.id]);
+        assert_eq!(ids(&MemoFilter { query: Some("troisieme".into()), ..Default::default() }), [c.id]);
+        assert!(ids(&MemoFilter { query: Some("\"-*:(".into()), ..Default::default() }).is_empty());
+        assert_eq!(ids(&MemoFilter { public_only: true, ..Default::default() }), [b.id, a.id]);
+
+        // The index follows an update.
+        db.update_memo_text(a.id, None, Some("Deux fenêtres")).unwrap();
+        assert!(ids(&MemoFilter { query: Some("ecrans".into()), ..Default::default() }).is_empty());
+        assert_eq!(ids(&MemoFilter { query: Some("fenetres".into()), ..Default::default() }), [a.id]);
+    }
+}
