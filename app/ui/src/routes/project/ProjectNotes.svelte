@@ -30,6 +30,7 @@
   .bar { display: flex; justify-content: flex-end; margin-bottom: 8px; }
   .nrow { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 10px; text-decoration: none; color: inherit; }
   .nrow:hover { background: var(--hover); }
+  .nrow:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
   .title { flex: 1; min-width: 0; }
   .lock { color: var(--text-3); display: inline-flex; }
   .when { color: var(--text-3); font-size: var(--fs-meta); }

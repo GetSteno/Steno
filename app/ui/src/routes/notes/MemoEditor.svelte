@@ -28,7 +28,11 @@
   let memo = $state<Memo | null>(null);
   let missing = $state(false);
   // A new note's project and confidentiality, chosen before it exists: sent with its creation.
-  let draftProject = $state<number | null>(untrack(() => project));
+  // `project` (from `/notes/new?project=<id>`) counts only for an active project we know: a stale
+  // or pasted id would make the core refuse the note. It applies once the projects are loaded.
+  let chosenProject = $state<number | null | undefined>(undefined);
+  const wantedProject = $derived(project !== null && projects.list.some((p) => p.id === project && !p.archived) ? project : null);
+  const draftProject = $derived(chosenProject !== undefined ? chosenProject : wantedProject);
   let draftConfidential = $state(false);
   let titleField: HTMLInputElement | undefined = $state();
   let bodyField: HTMLTextAreaElement | undefined = $state();
@@ -133,7 +137,7 @@
     const before = projectId;
     void saver.run(async () => {
       if (saver.id === null) {
-        draftProject = pid;
+        chosenProject = pid;
         return;
       }
       try {

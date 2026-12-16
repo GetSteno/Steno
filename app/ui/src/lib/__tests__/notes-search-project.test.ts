@@ -131,18 +131,31 @@ describe('Project Notes tab', () => {
 });
 
 describe('« Nouvelle note » from a project', () => {
-  it('opens the editor with the project preselected and creates the note in it', async () => {
+  async function newNote(project: string) {
     mocks.listMemos.mockResolvedValue([]);
-    mocks.createMemo.mockImplementation(async (i: { project_id?: number; projectId?: number | null }) => memo(9, 'Idée', { project_id: i.projectId ?? null }));
-    router.route = { path: '/notes/new', parts: ['notes', 'new'], query: { project: '7' } };
+    mocks.createMemo.mockImplementation(async (i: { projectId?: number | null }) => memo(9, 'Idée', { project_id: i.projectId ?? null }));
+    projects.list = [
+      { id: 7, name: 'Synthetic Nova', archived: false },
+      { id: 8, name: 'Old Nova', archived: true },
+    ] as never;
+    router.route = { path: '/notes/new', parts: ['notes', 'new'], query: { project } };
     components.push(mount(Notes, { target }));
     await settle();
     const select = target.querySelector<HTMLSelectElement>('select[data-memo-project]')!;
-    expect(select.value).toBe('7');
+    const value = select.value;
     const title = target.querySelector<HTMLInputElement>('input[data-memo-title]')!;
     title.value = 'Idée';
     title.dispatchEvent(new Event('input', { bubbles: true }));
     await settle();
+    return value;
+  }
+
+  it('opens the editor with the project preselected and creates the note in it', async () => {
+    expect(await newNote('7')).toBe('7');
     expect(mocks.createMemo).toHaveBeenCalledWith(expect.objectContaining({ title: 'Idée', projectId: 7 }));
+  });
+  it.each([['999'], ['8']])('ignores project %s (unknown or archived): no project, the note is still created', async (p) => {
+    expect(await newNote(p)).toBe('');
+    expect(mocks.createMemo).toHaveBeenCalledWith(expect.objectContaining({ title: 'Idée', projectId: null }));
   });
 });
