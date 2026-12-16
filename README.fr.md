@@ -316,8 +316,16 @@ propose un message à coller dans le chat de l'appel. Détails dans
   donne pas cette page.
 - **Historique** : recherche plein texte, décisions et actions, questions en langage naturel,
   et serveur MCP `steno mcp` (lecture seule) pour vos agents, qui expose aussi les projets (état,
-  actions en attente avec leur vérification, décisions valables) et vos extraits, et filtre chaque
-  outil par projet.
+  actions en attente avec leur vérification, décisions valables), vos extraits et vos notes hors réunion
+  (`list_notes`, `get_note`), et filtre chaque outil par projet.
+- **Notes hors réunion** : la section « Notes » (deuxième dans la barre latérale) garde ce qui
+  n'est pas une réunion : un titre, un texte Markdown enregistré au fil de la frappe, vos
+  étiquettes (la même liste que pour les réunions), un projet facultatif et un interrupteur
+  « Confidentielle ». Une note d'un projet confidentiel est confidentielle, et le reste si le
+  projet est supprimé, déplacé ou rendu public. La recherche, le filtre par étiquette et les
+  pages de projet les trouvent, et « Exporter en Markdown » en enregistre une dans un fichier. La
+  conservation ne supprime jamais les notes ; « Tout supprimer » si. Votre agent lit les notes non
+  confidentielles par `steno mcp` (`list_notes`, `get_note`).
 - **Sténo dans votre agent** : un skill et le serveur MCP installés en un clic dans Claude
   Code, Codex… (« *refais le compte rendu d'hier au format client* », « *quelles sont mes
   actions ouvertes ?* », « *où en est le projet Orion ?* », « *reste sur le projet Orion* »).
@@ -665,11 +673,15 @@ consentement sont partagés quand le fichier les contient. Toutes les règles :
   confidentielle (la marquer confidentielle le supprime), supprimé avec la réunion, par la durée
   de conservation des transcriptions ou avec « Supprimer l'audio ». Il n'est dans aucun export,
   fichier `.steno`, outil MCP ni prompt ([`docs/decisions.md`](docs/decisions.md), D-004).
+- **Les notes hors réunion** (section « Notes ») sont stockées sur votre ordinateur comme les
+  réunions. Une note confidentielle n'en sort jamais : aucun appel à une IA, et `steno mcp`
+  répond « note introuvable » comme pour une note inconnue. Seules les notes non confidentielles
+  peuvent être lues par votre agent, par `steno mcp`, en lecture seule.
 - **Tout est stocké localement** : base `~/Library/Application Support/Steno/steno.db` sur
   macOS, `~/.local/share/Steno/steno.db` sous Linux (droits 600). Pas de serveur Sténo, pas de télémétrie,
   pas de compte. Tous les fichiers et dossiers que Sténo garde, et ceux que vous pouvez ajouter pour
   le personnaliser : [`docs/files.md`](docs/files.md) (en anglais).
-- **Tout supprimer** (Réglages → Confidentialité) efface les réunions, les projets, les dépôts
+- **Tout supprimer** (Réglages → Confidentialité) efface les réunions, les notes hors réunion, les projets, les dépôts
   et connecteurs enregistrés, les sauvegardes et les journaux, et réécrit la base pour qu'aucun
   texte supprimé n'y reste. Les réglages sont conservés ; les sessions de Claude Code et Codex sont nettoyées,
   pas l'historique des autres CLI d'agent (périmètre exact dans [`SECURITY.md`](SECURITY.md)).
