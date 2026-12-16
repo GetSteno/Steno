@@ -22,8 +22,9 @@ test('write, tag, find and delete a note, by keyboard only', async ({ page }) =>
   // The note is created on the first input: the route becomes /notes/<id>.
   await expect(page).toHaveURL(/#\/notes\/\d+/);
   const body = editor.getByRole('textbox', { name: 'Texte de la note' });
-  await body.focus();
+  await body.click(); // the body is a CodeMirror editor, not a textarea
   await page.keyboard.type('Revoir les indicateurs de la rétrospective de février.');
+  await expect(body).toHaveText('Revoir les indicateurs de la rétrospective de février.');
   await expect(list.getByRole('link', { name: /Plan de la rétro/ })).toBeVisible();
 
   // Tag « idée ».

@@ -1,0 +1,104 @@
+// The note body's live-preview editor (CodeMirror), by keyboard where possible, against the fake
+// backend (mock.ts): rendering off the cursor line, lists and tasks, the `/` menu, ⌘K, a 1 MiB note.
+import AxeBuilder from '@axe-core/playwright';
+import { expect, test, type Page } from '@playwright/test';
+
+type Mock = { createMemo(title: string, body: string): number; memoBody(id: number): string };
+
+async function newNote(page: Page) {
+  await page.goto('/#/notes/new');
+  const body = page.locator('main').getByRole('textbox', { name: 'Texte de la note' });
+  // A new note focuses its body once mounted.
+  await expect(body).toBeFocused();
+  return body;
+}
+
+test('markdown renders off the cursor line', async ({ page }) => {
+  const body = await newNote(page);
+  await page.keyboard.type('# Plan');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('du **jeudi**');
+  const first = body.locator('.cm-line').first();
+  // The cursor is on line 2: line 1 is rendered as a heading, its `#` hidden.
+  await expect(first).toHaveClass(/cm-h1/);
+  await expect(first).not.toContainText('#');
+  await expect(body.locator('.cm-line').nth(1)).toContainText('**jeudi**');
+  // Moving up puts the cursor on the heading (raw again) and takes it off line 2: its `**` are hidden.
+  await page.keyboard.press('ArrowUp');
+  await expect(first).toContainText('# Plan');
+  await expect(body.locator('.cm-line').nth(1)).not.toContainText('**');
+  await expect(body.locator('.cm-line').nth(1)).toContainText('du jeudi');
+});
+
+test('lists continue and tasks toggle', async ({ page }) => {
+  const body = await newNote(page);
+  await page.keyboard.type('- [ ] relire');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('chiffrer');
+  await expect(body).toContainText('- [ ] chiffrer');
+  const box = body.getByRole('checkbox').first();
+  await expect(box).not.toBeChecked();
+  await box.click();
+  await expect(box).toBeChecked();
+  // The cursor is still on line 2; going up shows line 1 raw, as saved.
+  await page.keyboard.press('ArrowUp');
+  await expect(body).toContainText('- [x] relire');
+});
+
+test('the / menu inserts a table by keyboard', async ({ page }) => {
+  const body = await newNote(page);
+  await page.keyboard.type('/tab');
+  await expect(page.getByRole('option', { name: 'Tableau' })).toBeVisible();
+  await page.keyboard.press('Enter');
+  await expect(body.locator('.cm-table').first()).toBeVisible();
+  // Escape closes the menu and the focus stays in the editor.
+  await page.keyboard.press('Control+End');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('/');
+  await expect(page.getByRole('option', { name: 'Titre 1' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('option', { name: 'Titre 1' })).toHaveCount(0);
+  await expect(body).toBeFocused();
+});
+
+test('⌘K inserts a link and the palette stays closed', async ({ page }) => {
+  const body = await newNote(page);
+  await page.keyboard.type('voir');
+  await page.keyboard.press('ControlOrMeta+k');
+  await expect(page.getByRole('dialog', { name: 'Palette de commandes' })).toHaveCount(0);
+  await expect(body).toBeFocused();
+  await expect(body).toContainText('voir[](https://)');
+});
+
+test('a 1 MiB note opens and takes a keystroke', async ({ page }) => {
+  await page.goto('/#/notes');
+  await expect(page.locator('main').getByRole('heading', { name: 'Notes', exact: true })).toBeVisible();
+  // Created through the fake backend's test helper: typing 1 MiB would test Playwright, not the editor.
+  const line = 'Ligne de la note numéro 0000, un peu de texte pour la remplir bien comme il faut.\n';
+  const text = line.repeat(Math.floor(1_000_000 / line.length));
+  const id = await page.evaluate(
+    ([t]) => (window as unknown as { __stenoMock: Mock }).__stenoMock.createMemo('Gros carnet', t),
+    [text],
+  );
+  await page.goto(`/#/notes/${id}`);
+  const body = page.locator('main').getByRole('textbox', { name: 'Texte de la note' });
+  await expect(body).toBeVisible();
+  await body.click();
+  await page.keyboard.press('ControlOrMeta+End');
+  await page.keyboard.type('x');
+  await expect
+    .poll(() => page.evaluate((i) => (window as unknown as { __stenoMock: Mock }).__stenoMock.memoBody(i), id))
+    .toMatch(/x$/);
+});
+
+test('note page passes axe', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const body = await newNote(page);
+  await page.keyboard.type('# Titre\n\n- [ ] une case\n- un point\n\n[lien](https://exemple.org)');
+  await expect(body).toContainText('une case');
+  await page.addStyleTag({ content: '.shell::before { display: none !important; }' });
+  await page.waitForLoadState('networkidle');
+  await page.waitForTimeout(400);
+  const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
+  expect(violations.map((v) => `${v.id}: ${v.help} ${v.nodes.map((n) => n.html).join(' | ')}`)).toEqual([]);
+});

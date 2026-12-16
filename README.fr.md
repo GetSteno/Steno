@@ -319,7 +319,9 @@ propose un message à coller dans le chat de l'appel. Détails dans
   actions en attente avec leur vérification, décisions valables), vos extraits et vos notes hors réunion
   (`list_notes`, `get_note`), et filtre chaque outil par projet.
 - **Notes hors réunion** : la section « Notes » (deuxième dans la barre latérale) garde ce qui
-  n'est pas une réunion : un titre, un texte Markdown enregistré au fil de la frappe, vos
+  n'est pas une réunion : un titre, un texte Markdown enregistré au fil de la frappe et affiché mis en forme pendant la frappe
+  (aperçu en direct), avec une barre de mise en forme, ⌘B / ⌘I / ⌘K / ⌘E (Ctrl sous Linux), des
+  listes qui continuent avec Entrée et un menu `/`, vos
   étiquettes (la même liste que pour les réunions), un projet facultatif et un interrupteur
   « Confidentielle ». Une note d'un projet confidentiel est confidentielle, et le reste si le
   projet est supprimé, déplacé ou rendu public. La recherche, le filtre par étiquette et les

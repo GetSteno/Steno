@@ -19,7 +19,7 @@
     { label: t('Code'), key: 'E', glyph: '<>', command: toggleMark('code') },
     { label: t('Lien'), key: 'K', icon: 'link', command: insertLink },
     { label: t('Liste à puces'), glyph: '•', command: setBlock('bullet') },
-    { label: t('Liste numérotée'), glyph: '1.', command: setBlock('ordered') },
+    { label: t('Liste numérotée'), glyph: '⒈', command: setBlock('ordered') },
     { label: t('Liste de cases'), glyph: '☐', command: setBlock('task') },
     { label: t('Citation'), glyph: '❝', command: setBlock('quote') },
     { label: t('Tableau'), glyph: '⊞', command: insertTable },
