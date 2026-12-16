@@ -286,7 +286,7 @@
     } else if (e.key === 'Enter' && !e.isComposing) {
       e.preventDefault();
       run(activeItem);
-    } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+    } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k' && !e.defaultPrevented) {
       e.preventDefault();
       close();
     }

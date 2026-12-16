@@ -844,5 +844,10 @@ const en: Record<string, string> = {
   'Bloc de code': 'Code block',
   'Tableau': 'Table',
   'Séparateur': 'Divider',
+  'Mise en forme': 'Formatting',
+  'Gras': 'Bold',
+  'Italique': 'Italic',
+  'Barré': 'Strikethrough',
+  'Lien': 'Link',
 };
 export default en;

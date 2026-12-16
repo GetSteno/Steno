@@ -1,5 +1,6 @@
 import { flushSync, mount, tick, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { EditorView } from '@codemirror/view';
 import type { MemoFilter } from '../types';
 import { router } from '../router.svelte';
 import { projects } from '../projects.svelte';
@@ -121,7 +122,8 @@ describe('Notes list', () => {
     const link = [...target.querySelectorAll('a')].find((e) => e.textContent?.includes('Nouvelle note'));
     expect(link?.getAttribute('href')).toBe('#/notes/new');
     await open('/notes/new');
-    expect(target.querySelector<HTMLTextAreaElement>('textarea[data-memo-body]')?.value).toBe('');
+    const body = target.querySelector<HTMLElement>('[data-memo-body]')!;
+    expect(EditorView.findFromDOM(body)?.state.doc.toString()).toBe('');
   });
 
   it('shows an empty state on /notes and the editor on /notes/<id>, marking the open note', async () => {

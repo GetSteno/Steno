@@ -184,6 +184,8 @@
       e.preventDefault();
       toggle();
     } else if (mod && e.key.toLowerCase() === 'k') {
+      // Already handled where it was pressed: ⌘K inserts a link in a note's body.
+      if (e.defaultPrevented) return;
       e.preventDefault();
       openPalette();
     } else if (e.key === 'Escape' && peeking) {
