@@ -1,10 +1,11 @@
 // CodeMirror 6 editor for the body of a note. The document is the markdown text itself:
-// nothing is converted, rendering is done by decorations that other modules pass through
-// `extensions`.
+// nothing is converted, rendering is done by the live preview's decorations (`livePreview.ts`);
+// other modules add theirs through `extensions`.
 import { EditorState, Transaction, type Extension } from '@codemirror/state';
 import { EditorView, keymap, placeholder } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap, indentLess, indentMore } from '@codemirror/commands';
 import { markdown, markdownKeymap, markdownLanguage } from '@codemirror/lang-markdown';
+import { livePreview } from './livePreview';
 
 export type NoteEditorOptions = {
   doc: string;
@@ -52,6 +53,7 @@ export function createNoteEditor(parent: HTMLElement, o: NoteEditorOptions): Edi
         placeholder(o.placeholder),
         EditorView.contentAttributes.of({ 'aria-label': o.label, 'data-memo-body': '' }),
         theme,
+        livePreview(o.openLink),
         EditorView.updateListener.of((u) => {
           if (u.docChanged && !silent.has(u.view)) o.onChange(u.state.doc.toString());
         }),

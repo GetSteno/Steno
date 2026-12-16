@@ -1,0 +1,129 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { undo } from '@codemirror/commands';
+import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
+import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
+import { EditorState } from '@codemirror/state';
+import type { EditorView } from '@codemirror/view';
+import { createNoteEditor } from '../editor/noteEditor';
+import { previewDecorations, SAFE_LINK } from '../editor/livePreview';
+
+let view: EditorView | undefined;
+
+function make(doc: string, cursor: number, openLink: (url: string) => void = () => {}): EditorView {
+  const parent = document.createElement('div');
+  document.body.appendChild(parent);
+  view = createNoteEditor(parent, {
+    doc,
+    label: 'Texte de la note',
+    placeholder: 'Écrire…',
+    onChange: () => {},
+    onBlur: () => {},
+    openLink,
+  });
+  view.dispatch({ selection: { anchor: cursor } });
+  return view;
+}
+
+const lines = (v: EditorView) => [...v.contentDOM.querySelectorAll<HTMLElement>('.cm-line')];
+
+function mousedown(el: Element) {
+  el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 }));
+}
+
+afterEach(() => {
+  view?.destroy();
+  view = undefined;
+  document.body.innerHTML = '';
+});
+
+describe('live preview', () => {
+  it('hides heading marks off the cursor line and shows them on it', () => {
+    const doc = '# Titre\n\nTexte';
+    const v = make(doc, doc.length);
+    expect(lines(v)[0].textContent).toBe('Titre');
+    expect(lines(v)[0].classList.contains('cm-h1')).toBe(true);
+
+    v.dispatch({ selection: { anchor: 3 } });
+    expect(lines(v)[0].textContent).toBe('# Titre');
+    expect(lines(v)[0].classList.contains('cm-h1')).toBe(false);
+  });
+
+  it('renders a link label only, and raw text when the cursor is in it', () => {
+    const doc = 'Voir [site](https://exemple.org)\n\nfin';
+    const v = make(doc, doc.length);
+    expect(lines(v)[0].textContent).toBe('Voir site');
+    expect(v.contentDOM.querySelector('.cm-link')?.textContent).toBe('site');
+
+    v.dispatch({ selection: { anchor: 7 } });
+    expect(lines(v)[0].textContent).toBe('Voir [site](https://exemple.org)');
+    expect(v.contentDOM.querySelector('.cm-link')).toBeNull();
+  });
+
+  it('builds decorations only inside the given ranges', () => {
+    let state = EditorState.create({
+      doc: Array.from({ length: 2000 }, () => '**x**').join('\n'),
+      extensions: [markdown({ base: markdownLanguage })],
+    });
+    ensureSyntaxTree(state, state.doc.length, 10_000);
+    state = state.update({}).state;
+    expect(syntaxTree(state).length).toBe(state.doc.length);
+
+    const end10 = state.doc.line(10).to;
+    const late = { from: state.doc.line(1500).from, to: state.doc.line(1505).to };
+    const starts: number[] = [];
+    previewDecorations(state, [{ from: 0, to: end10 }, late]).between(0, state.doc.length, (from) => {
+      starts.push(from);
+    });
+    expect(starts.length).toBeGreaterThan(0);
+    expect(starts.every((s) => s <= end10 || (s >= late.from && s <= late.to))).toBe(true);
+    expect(starts.some((s) => s >= late.from)).toBe(true);
+  });
+
+  it('toggles a task when its checkbox is clicked', () => {
+    const doc = '- [ ] a\n\nfin';
+    const v = make(doc, doc.length);
+    const box = v.contentDOM.querySelector<HTMLInputElement>('input[type="checkbox"]');
+    expect(box).not.toBeNull();
+    expect(box?.getAttribute('aria-label')).toBe('a');
+    expect(box?.checked).toBe(false);
+
+    mousedown(box as HTMLInputElement);
+    box?.click();
+    expect(v.state.doc.toString()).toBe('- [x] a\n\nfin');
+    expect(v.state.selection.main.head).toBe(doc.length);
+    expect(v.contentDOM.querySelector<HTMLInputElement>('input[type="checkbox"]')?.checked).toBe(true);
+
+    undo(v);
+    expect(v.state.doc.toString()).toBe('- [ ] a\n\nfin');
+  });
+
+  it('opens https and mailto links only', () => {
+    expect(SAFE_LINK.test('https://exemple.org')).toBe(true);
+    expect(SAFE_LINK.test('mailto:alice@exemple.org')).toBe(true);
+    expect(SAFE_LINK.test('javascript:alert(1)')).toBe(false);
+
+    const openLink = vi.fn();
+    const safe = '[x](https://exemple.org)\n\nfin';
+    let v = make(safe, safe.length, openLink);
+    mousedown(v.contentDOM.querySelector('.cm-link') as Element);
+    expect(openLink).toHaveBeenCalledWith('https://exemple.org');
+    v.destroy();
+
+    openLink.mockClear();
+    const unsafe = '[x](javascript:alert(1))\n\nfin';
+    v = make(unsafe, unsafe.length, openLink);
+    mousedown(v.contentDOM.querySelector('.cm-link') as Element);
+    expect(openLink).not.toHaveBeenCalled();
+  });
+
+  it('renders --- as a divider widget', () => {
+    const doc = 'a\n\n---\n\nb';
+    const v = make(doc, 0);
+    expect(lines(v)[2].querySelector('hr')).not.toBeNull();
+    expect(lines(v)[2].textContent).toBe('');
+
+    v.dispatch({ selection: { anchor: 4 } });
+    expect(lines(v)[2].querySelector('hr')).toBeNull();
+    expect(lines(v)[2].textContent).toBe('---');
+  });
+});
