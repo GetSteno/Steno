@@ -1456,14 +1456,29 @@ fn save_refuses_a_changed_invalid_shortcut() {
 #[test]
 fn save_refuses_a_shortcut_used_twice() {
     let core = core_with(Db::open_in_memory().unwrap());
+    // Both changed: the one earlier in the list is named.
     let mut s = core.settings();
     s.audio.shortcuts.toggle = "Ctrl+Alt+K".into();
     s.audio.shortcuts.mark = "Ctrl+Alt+K".into();
     let err = core.save_settings(s).unwrap_err().to_string();
-    assert_eq!(err, "Ce raccourci est déjà utilisé par « Marquer ce moment »");
+    assert_eq!(err, "Ce raccourci est déjà utilisé par « Démarrer / arrêter l’écoute »");
     let mut s = core.settings();
     s.audio.shortcuts.toggle = "Ctrl+Alt+K".into();
     s.audio.shortcuts.mark = "alt+ctrl+k".into();
+    assert_eq!(core.save_settings(s).unwrap_err().to_string(), "Ce raccourci est déjà utilisé par « Démarrer / arrêter l’écoute »");
+}
+
+#[test]
+fn duplicate_names_the_shortcut_that_was_not_edited() {
+    let core = core_with(Db::open_in_memory().unwrap());
+    let saved = core.settings().audio.shortcuts;
+    // The later one is edited to the earlier one's value: the earlier one is named.
+    let mut s = core.settings();
+    s.audio.shortcuts.mark = saved.toggle.clone();
+    assert_eq!(core.save_settings(s).unwrap_err().to_string(), "Ce raccourci est déjà utilisé par « Démarrer / arrêter l’écoute »");
+    // The earlier one is edited to the later one's value: the later one is named.
+    let mut s = core.settings();
+    s.audio.shortcuts.toggle = saved.mark.clone();
     assert_eq!(core.save_settings(s).unwrap_err().to_string(), "Ce raccourci est déjà utilisé par « Marquer ce moment »");
 }
 

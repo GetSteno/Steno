@@ -1,6 +1,7 @@
 import { flushSync, mount, tick, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Permissions } from '../types';
+import { setLang } from '../i18n.svelte';
 import { ShortcutRecording, SHORTCUT_REFUSAL } from '../shortcuts';
 import ShortcutRecorder from '../components/ShortcutRecorder.svelte';
 
@@ -77,6 +78,14 @@ describe('ShortcutRecording', () => {
     expect(r.keydown(k('Escape', 'Escape'))).toEqual({ cancelled: true });
   });
 
+  it('Escape right after a lone modifier tap cancels', () => {
+    const r = new ShortcutRecording(true);
+    r.keydown(k('Alt', 'AltLeft', 0));
+    r.keyup(k('Alt', 'AltLeft', 50));
+    expect(r.keydown(k('Escape', 'Escape', 100))).toEqual({ cancelled: true });
+    expect(r.expire(1000)).toBeNull();
+  });
+
   it('names Meta after the system and the keys as the plugin does', () => {
     const mac = new ShortcutRecording(true);
     mac.keydown(k('Meta', 'MetaLeft'));
@@ -117,6 +126,7 @@ beforeEach(() => {
   document.body.appendChild(target);
 });
 afterEach(async () => {
+  setLang('fr');
   if (component) await unmount(component);
   component = null;
   target.remove();
@@ -139,5 +149,69 @@ describe('ShortcutRecorder', () => {
   it('shows Désactivé for an empty value', async () => {
     await render('');
     expect(target.textContent).toContain('Désactivé');
+  });
+
+  const press = (key: string, code: string) => {
+    window.dispatchEvent(new KeyboardEvent('keydown', { key, code, bubbles: true, cancelable: true }));
+    window.dispatchEvent(new KeyboardEvent('keyup', { key, code, bubbles: true, cancelable: true }));
+  };
+  const settle = async () => {
+    for (let i = 0; i < 3; i++) {
+      await new Promise((r) => setTimeout(r, 0));
+      flushSync();
+    }
+    await tick();
+  };
+  const edit = (name: string) => [...target.querySelectorAll('button')].find((b) => b.getAttribute('aria-label')?.startsWith(`Modifier : ${name}`)) as HTMLButtonElement;
+
+  it('shows the refusal in English', async () => {
+    setLang('en');
+    await render('');
+    (target.querySelector('button') as HTMLButtonElement).click();
+    await tick();
+    press('s', 'KeyS');
+    await tick();
+    expect(target.querySelector('[role="alert"]')?.textContent).toBe(
+      'A shortcut must combine one or two keys such as ⌃ ⌥ ⇧ ⌘ with another key, or press a key such as ⌥ or ⇧ twice',
+    );
+  });
+
+  it('gives the focus back to the Modifier button when recording ends', async () => {
+    await render('');
+    (target.querySelector('button') as HTMLButtonElement).click();
+    await tick();
+    press('Escape', 'Escape');
+    await settle();
+    expect(document.activeElement?.tagName).toBe('BUTTON');
+    expect(document.activeElement?.getAttribute('aria-label')).toMatch(/^Modifier/);
+  });
+
+  it('only one recorder listens at a time', async () => {
+    const a = vi.fn();
+    const b = vi.fn();
+    const first = mount(ShortcutRecorder, { target, props: { label: 'Aparté (maintenir)', value: '', onchange: a } });
+    const second = mount(ShortcutRecorder, { target, props: { label: 'Note rapide', value: '', onchange: b } });
+    await settle();
+    edit('Aparté').click();
+    await tick();
+    edit('Note rapide').click();
+    await tick();
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Control', code: 'ControlLeft' }));
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'd', code: 'KeyD' }));
+    await tick();
+    expect(a).not.toHaveBeenCalled();
+    expect(b).toHaveBeenCalledWith('Ctrl+D');
+    expect(target.textContent).not.toContain('Appuyez');
+    await unmount(first);
+    await unmount(second);
+  });
+
+  it('forgets a granted permission when the window gets the focus back', async () => {
+    await render('Alt+Alt');
+    expect(target.textContent).toContain('Autorisation Accessibilité nécessaire');
+    mocks.getPermissions.mockResolvedValue({ accessibility: 'granted', available: true, platform: 'macos' } as Permissions);
+    window.dispatchEvent(new Event('focus'));
+    await settle();
+    expect(target.textContent).not.toContain('Autorisation Accessibilité nécessaire');
   });
 });

@@ -47,7 +47,15 @@ describe('the fake backend refuses shortcuts like the core', () => {
   });
 
   it('refuses a value another shortcut holds', async () => {
-    await expect(save((s) => (s.audio.shortcuts.mark = 'alt+ctrl+s'))).rejects.toBe('Ce raccourci est déjà utilisé par « Marquer ce moment »');
+    await expect(save((s) => (s.audio.shortcuts.mark = 'alt+ctrl+s'))).rejects.toBe('Ce raccourci est déjà utilisé par « Démarrer / arrêter l’écoute »');
+    await expect(save((s) => (s.audio.shortcuts.toggle = 'Ctrl+Alt+M'))).rejects.toBe('Ce raccourci est déjà utilisé par « Marquer ce moment »');
+    // Both changed: the earlier one is named.
+    await expect(
+      save((s) => {
+        s.audio.shortcuts.toggle = 'Ctrl+K';
+        s.audio.shortcuts.mark = 'ctrl+k';
+      }),
+    ).rejects.toBe('Ce raccourci est déjà utilisé par « Démarrer / arrêter l’écoute »');
   });
 
   it('accepts a double press and the off value', async () => {

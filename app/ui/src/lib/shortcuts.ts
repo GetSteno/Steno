@@ -156,7 +156,7 @@ export class ShortcutRecording {
       this.peak.add(mod);
       return null;
     }
-    if (e.key === 'Escape' && this.down.size === 0 && !this.pending) return this.settle({ cancelled: true });
+    if (e.key === 'Escape' && this.down.size === 0) return this.settle({ cancelled: true });
     const mods = TOKENS.filter((m) => this.down.has(m));
     if (mods.length === 0) return this.refuse();
     return this.validated(mods, keyName(e.code, e.key));

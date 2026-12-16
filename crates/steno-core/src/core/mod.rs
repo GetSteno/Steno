@@ -621,8 +621,12 @@ impl Core {
         }
         // Two equal values are refused only when one of them was just changed: settings saved by
         // an older version, which had no such check, can still be saved.
-        for (i, (_, canonical, changed)) in seen.iter().enumerate() {
-            if let Some((other, _, _)) = seen[i + 1..].iter().find(|(_, c, c_changed)| c == canonical && (*changed || *c_changed)) {
+        // The message names the shortcut that was not edited; when both were, the earlier one.
+        for (i, (first, canonical, changed)) in seen.iter().enumerate() {
+            if let Some((second, _, second_changed)) =
+                seen[i + 1..].iter().find(|(_, c, c_changed)| c == canonical && (*changed || *c_changed))
+            {
+                let other = if *changed && !*second_changed { second } else { first };
                 bail!("Ce raccourci est déjà utilisé par « {} »", shortcut_label(other));
             }
         }

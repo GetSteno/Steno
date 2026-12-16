@@ -163,9 +163,10 @@ export function createMockBackend(): Backend {
       }
       if (c.kind !== 'off') seen.push({ label, canonical: c.canonical, changed });
     }
+    // Names the shortcut that was not edited; when both were, the earlier one (as the core).
     seen.forEach((a, i) => {
-      const other = seen.slice(i + 1).find((b) => b.canonical === a.canonical && (a.changed || b.changed));
-      if (other) throw `Ce raccourci est déjà utilisé par « ${other.label} »`;
+      const b = seen.slice(i + 1).find((x) => x.canonical === a.canonical && (a.changed || x.changed));
+      if (b) throw `Ce raccourci est déjà utilisé par « ${a.changed && !b.changed ? b.label : a.label} »`;
     });
   };
   /** Like the core: every field of the contract, and no other one. */

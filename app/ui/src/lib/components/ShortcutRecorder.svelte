@@ -1,8 +1,13 @@
+<script module lang="ts">
+  /** Stops the recorder that is listening, so that only one listens at a time. */
+  let stopActive: (() => void) | null = null;
+</script>
+
 <script lang="ts">
   // Records a global shortcut from the keys pressed (#1082): one or two modifiers and a key, or
   // the same modifier twice. The rules and the recording live in `shortcuts.ts`; this component
   // only listens to the keyboard while it is recording. It never runs a global action.
-  import { onDestroy } from 'svelte';
+  import { onDestroy, tick } from 'svelte';
   import { api } from '../api';
   import { t } from '../i18n.svelte';
   import { isMac, isWindows } from '../platform';
@@ -32,10 +37,18 @@
   const double = $derived(onSidecar(value));
   const needsAccessibility = $derived(isMac && double && !!perms && perms.accessibility !== 'granted');
   // On Windows a lone Alt tap opens the focused app's menu bar, and a lone Win tap opens Start.
-  const windowsNote = $derived(isWindows && double && (value.startsWith('Alt') || value.startsWith('Cmd')));
+  const windowsNote = $derived.by(() => {
+    const c = checkShortcut(value);
+    return isWindows && 'canonical' in c && (c.canonical === 'Alt+Alt' || c.canonical === 'Cmd+Cmd');
+  });
 
+  // The permission is read again when the window gets the focus back (after granting it).
   $effect(() => {
-    if (isMac && double && !perms) api.getPermissions().then((p) => (perms = p)).catch(() => {});
+    if (!isMac || !double) return;
+    const read = () => api.getPermissions().then((p) => (perms = p)).catch(() => {});
+    read();
+    window.addEventListener('focus', read);
+    return () => window.removeEventListener('focus', read);
   });
 
   function finish(r: RecordingResult | null) {
@@ -79,6 +92,8 @@
   }
 
   function start() {
+    stopActive?.();
+    stopActive = () => stop(false);
     rec = new ShortcutRecording(isMac);
     error = '';
     listening = true;
@@ -86,16 +101,18 @@
     window.addEventListener('keyup', onKeyup, true);
   }
 
-  function stop() {
+  function stop(refocus = true) {
+    if (listening) stopActive = null;
     clearTimeout(timer);
     window.removeEventListener('keydown', onKeydown, true);
     window.removeEventListener('keyup', onKeyup, true);
     listening = false;
     rec = null;
-    button?.focus();
+    if (refocus) tick().then(() => button?.focus());
   }
 
   onDestroy(() => {
+    if (listening) stopActive = null;
     clearTimeout(timer);
     window.removeEventListener('keydown', onKeydown, true);
     window.removeEventListener('keyup', onKeyup, true);
@@ -113,13 +130,13 @@
       {#if listening}{t('Appuyez sur les touches…')}{:else if value.trim()}{shown}{:else}{t('Désactivé')}{/if}
     </span>
     {#if listening}
-      <button type="button" class="btn ghost sm" onclick={stop}>{t('Annuler')}</button>
+      <button type="button" class="btn ghost sm" onclick={() => stop()}>{t('Annuler')}</button>
     {:else}
       <button bind:this={button} type="button" class="btn sm" aria-label={`${t('Modifier')} : ${label}`} onclick={start}>{t('Modifier')}</button>
       {#if value.trim()}<button type="button" class="btn ghost sm" aria-label={`${t('Effacer')} : ${label}`} onclick={() => onchange('')}>{t('Effacer')}</button>{/if}
     {/if}
   </div>
-  {#if error}<p class="err small" role="alert">{error}</p>{/if}
+  {#if error}<p class="err small" role="alert">{t(error)}</p>{/if}
   {#if needsAccessibility}
     <p class="hint small">
       {t('Autorisation Accessibilité nécessaire')}
