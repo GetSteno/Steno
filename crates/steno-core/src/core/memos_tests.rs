@@ -46,7 +46,8 @@ fn an_empty_note_is_refused() {
 fn a_title_of_501_characters_is_refused() {
     let core = core();
     let err = core.create_memo(input(&"é".repeat(501), "")).unwrap_err().to_string();
-    assert_eq!(err, "titre trop long (plus de 500 caractères)");
+    assert_eq!(err, "titre de la note trop long (plus de 500 caractères)");
+    assert_eq!(crate::i18n_messages::localize("en", &err), "note title too long (over 500 characters)");
     assert!(core.create_memo(input(&"é".repeat(500), "")).is_ok());
     let m = core.create_memo(input("Idée", "x")).unwrap();
     assert!(core.update_memo(m.id, MemoInput { title: Some("é".repeat(501)), ..Default::default() }).is_err());
@@ -56,7 +57,8 @@ fn a_title_of_501_characters_is_refused() {
 fn a_body_over_one_mebibyte_is_refused() {
     let core = core();
     let err = core.create_memo(input("", &"a".repeat(1_048_577))).unwrap_err().to_string();
-    assert_eq!(err, "note trop long (plus de 1048576 octets)");
+    assert_eq!(err, "texte de la note trop long (plus de 1048576 octets)");
+    assert_eq!(crate::i18n_messages::localize("en", &err), "note text too long (over 1048576 bytes)");
     assert!(core.create_memo(input("", &"a".repeat(1_048_576))).is_ok());
 }
 
@@ -83,11 +85,48 @@ fn every_change_emits_steno_memos() {
     assert_eq!(wire(&mut rx), ["steno://memos"], "update");
     core.set_memo_tags(m.id, &["recrutement".to_string()]).unwrap();
     assert_eq!(wire(&mut rx), ["steno://memos"], "tags");
+    // A change that changes nothing tells nobody.
+    core.update_memo(m.id, input("Idée 2", "y")).unwrap();
+    core.update_memo(m.id, MemoInput::default()).unwrap();
+    assert!(wire(&mut rx).is_empty(), "no-op update");
     core.delete_memo(m.id).unwrap();
     assert_eq!(wire(&mut rx), ["steno://memos"], "delete");
     // A refused change tells nobody.
     assert!(core.update_memo(m.id, input("Idée 3", "z")).is_err());
     assert!(wire(&mut rx).is_empty());
+}
+
+#[test]
+fn project_changes_that_touch_notes_emit_steno_memos() {
+    let core = core();
+    let mut rx = core.subscribe();
+    let wire = |rx: &mut tokio::sync::broadcast::Receiver<CoreEvent>| {
+        let events: Vec<_> = std::iter::from_fn(|| rx.try_recv().ok()).collect();
+        events.iter().filter_map(|e| e.to_wire()).map(|(name, _)| name.to_string()).collect::<Vec<_>>()
+    };
+    let hublot = project(&core, "Hublot", false);
+    let nova = project(&core, "Nova", false);
+    let atlas = project(&core, "Atlas", false);
+    let orion = project(&core, "Orion", false);
+    for p in [hublot, nova, atlas, orion] {
+        core.create_memo(MemoInput { project_id: Some(Some(p)), ..input("Idée", "x") }).unwrap();
+    }
+    wire(&mut rx);
+    let memos = |rx: &mut tokio::sync::broadcast::Receiver<CoreEvent>| wire(rx).iter().filter(|e| *e == "steno://memos").count();
+
+    core.set_project_settings(hublot, &ProjectSettings { confidential: true, ..Default::default() }).unwrap();
+    assert_eq!(memos(&mut rx), 1, "made confidential");
+    core.merge_projects(nova, atlas).unwrap();
+    assert_eq!(memos(&mut rx), 1, "merged");
+    core.delete_project(atlas, false).unwrap();
+    assert_eq!(memos(&mut rx), 1, "deleted");
+    let out = core.delete_projects(&[orion], false).unwrap();
+    assert_eq!(out.deleted, [orion]);
+    assert_eq!(memos(&mut rx), 1, "bulk deleted");
+    // The notes are still there, without a project.
+    let all = core.list_memos(&MemoFilter::default()).unwrap();
+    assert_eq!(all.len(), 4);
+    assert_eq!(all.iter().filter(|m| m.project_id.is_none()).count(), 3);
 }
 
 #[test]

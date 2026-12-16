@@ -27,11 +27,11 @@ pub struct MemoInput {
 }
 
 fn checked_title(title: &str) -> Result<String> {
-    checked_line("titre", title, MAX_TITLE_CHARS)
+    checked_line("titre de la note", title, MAX_TITLE_CHARS)
 }
 
 fn checked_body(body: &str) -> Result<String> {
-    checked_block("note", body, Max::Bytes(MAX_BODY_BYTES))
+    checked_block("texte de la note", body, Max::Bytes(MAX_BODY_BYTES))
 }
 
 impl Core {
@@ -59,7 +59,8 @@ impl Core {
         Ok(memo)
     }
 
-    /// Changes a note, all or nothing; a field left out stays as it is.
+    /// Changes a note, all or nothing; a field left out stays as it is. Tells the lists only when
+    /// something changed.
     ///
     /// # Errors
     ///
@@ -70,8 +71,10 @@ impl Core {
         let body = input.body.as_deref().map(checked_body).transpose()?;
         let change =
             MemoChange { title: title.as_deref(), body: body.as_deref(), project_id: input.project_id, confidential: input.confidential };
-        let memo = self.inner.db.update_memo(id, &change)?;
-        self.inner.emit(CoreEvent::Memos);
+        let (memo, changed) = self.inner.db.update_memo(id, &change)?;
+        if changed {
+            self.inner.emit(CoreEvent::Memos);
+        }
         Ok(memo)
     }
 

@@ -12,6 +12,9 @@ use rusqlite::{Connection, OptionalExtension, ToSql, params};
 /// (a tag holds no control character): a column of a query on `meetings m`, read by [`split`].
 pub(super) const TAGS_OF_M: &str = "(SELECT group_concat(tag, char(31)) FROM meeting_tags WHERE meeting_id = m.id)";
 
+/// [`TAGS_OF_M`] for the memo `m.id`: a column of a query on `memos m`, read by [`split`].
+pub(super) const TAGS_OF_MEMO: &str = "(SELECT group_concat(tag, char(31)) FROM memo_tags WHERE memo_id = m.id)";
+
 /// The condition "the meeting `m.id` has the tag whose key is parameter `?{n}`".
 pub(super) fn has_tag(n: usize) -> String {
     format!("EXISTS (SELECT 1 FROM meeting_tags g WHERE g.meeting_id = m.id AND g.tag_key = ?{n})")
@@ -23,7 +26,7 @@ fn sort(tags: &mut [String]) {
     tags.sort_by_cached_key(|t| (crate::text::normalize(t), tags::key(t)));
 }
 
-/// The tags of a [`TAGS_OF_M`] column, in reading order.
+/// The tags of a [`TAGS_OF_M`] or [`TAGS_OF_MEMO`] column, in reading order.
 pub(super) fn split(joined: Option<String>) -> Vec<String> {
     let mut list: Vec<String> = joined.map(|s| s.split('\u{1f}').map(String::from).collect()).unwrap_or_default();
     sort(&mut list);
@@ -106,7 +109,7 @@ pub(super) fn add_tags(c: &Connection, meeting_id: &str, tags: &[String], strict
 }
 
 /// The memo's tags, in reading order.
-pub(super) fn memo_tags(c: &Connection, memo_id: i64) -> rusqlite::Result<Vec<String>> {
+fn memo_tags(c: &Connection, memo_id: i64) -> rusqlite::Result<Vec<String>> {
     let mut st = c.prepare("SELECT tag FROM memo_tags WHERE memo_id=?1")?;
     let rows = st.query_map([memo_id], |r| r.get(0))?;
     let mut list = rows.collect::<rusqlite::Result<Vec<String>>>()?;

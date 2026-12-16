@@ -41,20 +41,25 @@ pub(super) fn fts_query_any(input: &str) -> Option<String> {
 impl Db {
     // ---------------------------------------------------------------- recherche
 
-    /// Full-text search in transcripts and notes (asides excluded) and summaries, for the user
-    /// themselves (confidential meetings included).
+    /// Full-text search in transcripts and meeting notes (asides excluded) and summaries, plus the
+    /// user's extracts (`extract` hits) and notes outside meetings (`memo` hits, last), for the user
+    /// themselves: confidential meetings and confidential notes included. For the user's own
+    /// interface only, never for an agent or `steno mcp` (they use [`Db::search_public`] and
+    /// [`Db::search_relevant`], which never return notes outside meetings).
     pub fn search(&self, query: &str, limit: i64) -> Result<Vec<SearchHit>> {
         self.search_in(query, limit, None)
     }
 
-    /// [`Db::search`] limited to one project's meetings (`None`: all of them). The user's own
-    /// search also finds their extracts by title or comment (`extract` hits) and their notes outside meetings (`memo` hits, last).
+    /// [`Db::search`] limited to one project's meetings, extracts and notes outside meetings
+    /// (`None`: all of them). Same reader: the user's own interface only.
     pub fn search_in(&self, query: &str, limit: i64, project_id: Option<i64>) -> Result<Vec<SearchHit>> {
         self.search_filtered(query, limit, project_id, None)
     }
 
-    /// [`Db::search_in`] also limited to the meetings with the tag `tag` (compared without case;
-    /// `None` or empty: all of them).
+    /// [`Db::search_in`] also limited to the meetings with the tag `tag` (their extracts with them)
+    /// and to the notes outside meetings with it (compared without case; `None` or empty: all of
+    /// them): the project and the tag filter the `memo` hits too. Returns confidential notes outside meetings: for the user's own
+    /// interface only, never for an agent or `steno mcp`.
     pub fn search_filtered(&self, query: &str, limit: i64, project_id: Option<i64>, tag: Option<&str>) -> Result<Vec<SearchHit>> {
         let Some(q) = fts_query(query) else { return Ok(vec![]) };
         let tag = tag.and_then(crate::inbound::tags::filter_key);

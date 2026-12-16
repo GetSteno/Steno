@@ -85,16 +85,17 @@ impl Core {
         Ok(())
     }
 
-    /// Deletes a project. Its meetings are detached, or deleted with `delete_meetings`. Its queued
-    /// and running work is cancelled.
+    /// Deletes a project. Its meetings are detached, or deleted with `delete_meetings`; its notes
+    /// stay, without a project. Its queued and running work is cancelled.
     pub fn delete_project(&self, id: i64, delete_meetings: bool) -> Result<()> {
         self.remove_project(id, delete_meetings)?;
         self.inner.emit(CoreEvent::MeetingsChanged);
+        self.inner.emit(CoreEvent::Memos);
         Ok(())
     }
 
     /// Deletes a project as [`Core::delete_project`] does, without telling the windows: the caller
-    /// emits `MeetingsChanged`, once for a bulk deletion. Returns how many meetings it had, deleted
+    /// emits `MeetingsChanged` and `Memos`, once for a bulk deletion. Returns how many meetings it had, deleted
     /// with it or detached.
     pub(in crate::core) fn remove_project(&self, id: i64, delete_meetings: bool) -> Result<usize> {
         let (ids, withdrawn) = self.inner.db.delete_project(id, delete_meetings)?;

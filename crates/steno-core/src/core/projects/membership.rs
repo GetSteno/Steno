@@ -61,6 +61,8 @@ impl Core {
         // removed those that became confidential).
         self.inner.refresh_auto_exports(&ids);
         self.inner.emit(CoreEvent::MeetingsChanged);
+        // Its notes moved too.
+        self.inner.emit(CoreEvent::Memos);
         self.project_detail(into)
     }
 

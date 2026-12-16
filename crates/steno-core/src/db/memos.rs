@@ -3,14 +3,24 @@
 use super::Db;
 use super::privacy::{attach_memo, project_flags, set_memo_confidential};
 use super::search::fts_query;
-use super::tags::{memo_has_tag, memo_tags};
+use super::tags::{TAGS_OF_MEMO, memo_has_tag, split};
 use crate::inbound::tags::filter_key;
 use crate::model::*;
 use crate::now_iso;
 use anyhow::{Context, Result, anyhow, bail};
 use rusqlite::{OptionalExtension, Row, params_from_iter, types::Value};
 
-const MEMO_COLS: &str = "m.id, m.title, m.body, m.project_id, m.confidential, m.source, m.created_at, m.updated_at";
+/// The columns [`memo_row`] reads, tags included (one query, no lookup per memo).
+fn memo_cols() -> String {
+    format!("m.id, m.title, m.body, m.project_id, m.confidential, m.source, m.created_at, m.updated_at, {TAGS_OF_MEMO}")
+}
+
+/// The condition "the memo `m` may be read by a third-party tool (`steno mcp`)": not confidential,
+/// and filed in no project or in an existing project that is not confidential (a memo's flag
+/// already follows its project: this is a second lock). The one rule of [`Db::public_memo`] and of
+/// [`MemoFilter::public_only`].
+const PUBLIC_MEMO: &str =
+    "m.confidential=0 AND (m.project_id IS NULL OR EXISTS (SELECT 1 FROM projects p WHERE p.id = m.project_id AND p.confidential=0))";
 
 fn memo_row(r: &Row<'_>) -> rusqlite::Result<Memo> {
     Ok(Memo {
@@ -20,9 +30,9 @@ fn memo_row(r: &Row<'_>) -> rusqlite::Result<Memo> {
         project_id: r.get(3)?,
         confidential: r.get(4)?,
         source: r.get(5)?,
-        tags: Vec::new(),
         created_at: r.get(6)?,
         updated_at: r.get(7)?,
+        tags: split(r.get(8)?),
     })
 }
 
@@ -73,19 +83,25 @@ impl Db {
     }
 
     pub fn memo(&self, id: i64) -> Result<Option<Memo>> {
+        self.with(|c| c.query_row(&format!("SELECT {} FROM memos m WHERE m.id=?1", memo_cols()), [id], memo_row).optional())
+    }
+
+    /// The memo, if a third-party tool may read it ([`PUBLIC_MEMO`]); `None` for an unknown id as
+    /// for a confidential memo, so that its existence is never revealed.
+    pub fn public_memo(&self, id: i64) -> Result<Option<Memo>> {
         self.with(|c| {
-            let found = c.query_row(&format!("SELECT {MEMO_COLS} FROM memos m WHERE m.id=?1"), [id], memo_row).optional()?;
-            found.map(|m| Ok(Memo { tags: memo_tags(c, id)?, ..m })).transpose()
+            c.query_row(&format!("SELECT {} FROM memos m WHERE m.id=?1 AND {PUBLIC_MEMO}", memo_cols()), [id], memo_row).optional()
         })
     }
 
     /// Changes a memo, all or nothing: the title and the body (`None` keeps them), the project
     /// (`Some(None)`: out of any; rules of `attach_memo`) and confidentiality (rules of
-    /// `set_memo_confidential`). `updated_at` moves when something changed. Fails with
-    /// « note introuvable » for an unknown id.
-    pub(crate) fn update_memo(&self, id: i64, change: &MemoChange<'_>) -> Result<Memo> {
-        self.try_tx(|t| {
-            let before = t.query_row(&format!("SELECT {MEMO_COLS} FROM memos m WHERE m.id=?1"), [id], memo_row).optional()?;
+    /// `set_memo_confidential`). `updated_at` moves when something changed. Returns the memo and
+    /// whether something changed. Fails with « note introuvable » for an unknown id.
+    pub(crate) fn update_memo(&self, id: i64, change: &MemoChange<'_>) -> Result<(Memo, bool)> {
+        let read = format!("SELECT {} FROM memos m WHERE m.id=?1", memo_cols());
+        let changed = self.try_tx(|t| {
+            let before = t.query_row(&read, [id], memo_row).optional()?;
             let before = before.context("note introuvable")?;
             if let Some(project) = change.project_id {
                 attach_memo(t, id, project)?;
@@ -93,19 +109,24 @@ impl Db {
             if let Some(on) = change.confidential {
                 set_memo_confidential(t, id, on)?;
             }
-            t.execute(
-                "UPDATE memos SET title=coalesce(?2, title), body=coalesce(?3, body) WHERE id=?1",
-                rusqlite::params![id, change.title, change.body],
-            )?;
-            let after = t.query_row(&format!("SELECT {MEMO_COLS} FROM memos m WHERE m.id=?1"), [id], memo_row)?;
-            if (&before.title, &before.body, before.project_id, before.confidential)
-                != (&after.title, &after.body, after.project_id, after.confidential)
-            {
+            // Not even rewritten with the same values when neither is given: the full-text index
+            // would be updated for nothing.
+            if change.title.is_some() || change.body.is_some() {
+                t.execute(
+                    "UPDATE memos SET title=coalesce(?2, title), body=coalesce(?3, body) WHERE id=?1",
+                    rusqlite::params![id, change.title, change.body],
+                )?;
+            }
+            let after = t.query_row(&read, [id], memo_row)?;
+            let changed = (&before.title, &before.body, before.project_id, before.confidential)
+                != (&after.title, &after.body, after.project_id, after.confidential);
+            if changed {
                 t.execute("UPDATE memos SET updated_at=?2 WHERE id=?1", rusqlite::params![id, now_iso()])?;
             }
-            Ok(())
+            Ok(changed)
         })?;
-        self.memo(id)?.ok_or_else(|| anyhow!("note introuvable"))
+        let memo = self.memo(id)?.ok_or_else(|| anyhow!("note introuvable"))?;
+        Ok((memo, changed))
     }
 
     /// Deletes a memo (its tags go with it). `false` when it did not exist.
@@ -144,9 +165,9 @@ impl Db {
         })
     }
 
-    /// Memos, most recently updated first.
+    /// Memos, most recently updated first, with their tags (one query).
     pub fn list_memos(&self, f: &MemoFilter) -> Result<Vec<Memo>> {
-        let mut sql = format!("SELECT {MEMO_COLS} FROM memos m WHERE 1=1");
+        let mut sql = format!("SELECT {} FROM memos m WHERE 1=1", memo_cols());
         let mut args: Vec<Value> = Vec::new();
         if let Some(q) = f.query.as_deref() {
             // A query with no word to look for matches nothing, not everything.
@@ -166,7 +187,7 @@ impl Db {
             sql.push_str(&format!(" AND {}", memo_has_tag(args.len())));
         }
         if f.public_only {
-            sql.push_str(" AND m.confidential=0");
+            sql.push_str(&format!(" AND {PUBLIC_MEMO}"));
         }
         args.push(Value::Integer(f.limit.unwrap_or(-1)));
         sql.push_str(&format!(" ORDER BY m.updated_at DESC, m.id DESC LIMIT ?{}", args.len()));
@@ -175,11 +196,7 @@ impl Db {
         self.with(|c| {
             let mut st = c.prepare(&sql)?;
             let rows = st.query_map(params_from_iter(args.iter()), memo_row)?;
-            let mut list = rows.collect::<rusqlite::Result<Vec<Memo>>>()?;
-            for m in &mut list {
-                m.tags = memo_tags(c, m.id)?;
-            }
-            Ok(list)
+            rows.collect::<rusqlite::Result<Vec<Memo>>>()
         })
     }
 }
@@ -206,7 +223,8 @@ mod tests {
         assert_eq!(read.created_at, read.updated_at);
         assert!(read.tags.is_empty() && !read.confidential && read.project_id.is_none());
 
-        let up = db.update_memo(m.id, &MemoChange { body: Some("Quatre écrans"), ..Default::default() }).unwrap();
+        let (up, changed) = db.update_memo(m.id, &MemoChange { body: Some("Quatre écrans"), ..Default::default() }).unwrap();
+        assert!(changed);
         assert_eq!((up.title.as_str(), up.body.as_str()), ("Idée Hublot", "Quatre écrans"));
         assert!(up.updated_at >= m.updated_at && up.created_at == m.created_at);
         assert!(db.update_memo(m.id + 100, &MemoChange { title: Some("x"), ..Default::default() }).is_err());
@@ -214,6 +232,51 @@ mod tests {
         assert!(db.delete_memo(m.id).unwrap());
         assert!(!db.delete_memo(m.id).unwrap());
         assert!(db.memo(m.id).unwrap().is_none());
+    }
+
+    #[test]
+    fn an_update_that_changes_nothing_writes_nothing() {
+        let db = Db::open_in_memory().unwrap();
+        let pid = db.insert_project("Nova").unwrap();
+        let m = db.insert_memo(&new("Idée Hublot", "Trois écrans")).unwrap();
+        let writes = || db.with(|c| Ok(c.total_changes())).unwrap();
+        let before = writes();
+        let (same, changed) = db.update_memo(m.id, &MemoChange::default()).unwrap();
+        assert!(!changed);
+        assert_eq!((same.title.as_str(), same.updated_at.as_str()), ("Idée Hublot", m.updated_at.as_str()));
+        // Not a row written, the full-text index included (its triggers count too).
+        assert_eq!(writes(), before);
+        // The same title and body again: no change either.
+        let (_, changed) =
+            db.update_memo(m.id, &MemoChange { title: Some("Idée Hublot"), body: Some("Trois écrans"), ..Default::default() }).unwrap();
+        assert!(!changed);
+        // A project alone is a change, and leaves the title and the body alone.
+        let (moved, changed) = db.update_memo(m.id, &MemoChange { project_id: Some(Some(pid)), ..Default::default() }).unwrap();
+        assert!(changed);
+        assert_eq!((moved.title.as_str(), moved.body.as_str(), moved.project_id), ("Idée Hublot", "Trois écrans", Some(pid)));
+    }
+
+    #[test]
+    fn public_memo_and_public_only_share_one_rule() {
+        let db = Db::open_in_memory().unwrap();
+        let pid = db.insert_project("Nova").unwrap();
+        let open = db.insert_memo(&new("Libre", "x")).unwrap();
+        let filed = db.insert_memo(&NewMemo { project_id: Some(pid), ..new("Rangée", "x") }).unwrap();
+        let secret = db.insert_memo(&NewMemo { confidential: true, ..new("Secrète", "x") }).unwrap();
+        let public_ids = || {
+            db.list_memos(&MemoFilter { public_only: true, ..Default::default() }).unwrap().into_iter().map(|m| m.id).collect::<Vec<_>>()
+        };
+        let readable = |id: i64| db.public_memo(id).unwrap().is_some();
+        assert!(readable(open.id) && readable(filed.id) && !readable(secret.id) && !readable(999));
+        let mut ids = public_ids();
+        ids.sort_unstable();
+        assert_eq!(ids, [open.id, filed.id]);
+        // Second lock: a memo still flagged public in a project made confidential behind the core's
+        // back is neither read nor listed.
+        db.with(|c| c.execute("UPDATE projects SET confidential=1 WHERE id=?1", [pid])).unwrap();
+        assert!(!db.memo(filed.id).unwrap().unwrap().confidential);
+        assert!(!readable(filed.id));
+        assert_eq!(public_ids(), [open.id]);
     }
 
     #[test]
