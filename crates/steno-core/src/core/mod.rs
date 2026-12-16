@@ -59,7 +59,7 @@ use crate::events::{CoreEvent, LiveState};
 use crate::live::{LiveCmd, LiveHandle, SidecarSpec};
 use crate::model::*;
 use crate::prompts::Sources;
-use crate::settings::{SHORTCUT_IDS, Settings, ShortcutKind, parse_shortcut};
+use crate::settings::{SHORTCUT_IDS, Settings, ShortcutKind, parse_shortcut, shortcut_label};
 use anyhow::{Context, Result, bail};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -607,18 +607,22 @@ impl Core {
     fn check_shortcuts(&self, s: &Settings) -> Result<()> {
         let before = self.settings();
         let new = &s.audio.shortcuts;
-        let mut seen: Vec<(&str, String)> = Vec::new();
+        // Id, canonical form, and whether the value differs from the saved one.
+        let mut seen: Vec<(&str, String, bool)> = Vec::new();
         for (id, _) in SHORTCUT_IDS {
             let text = new.get(id).unwrap_or_default();
             let parsed = parse_shortcut(text);
+            let changed = before.audio.shortcuts.get(id) != Some(text);
             match parsed {
-                Err(e) if before.audio.shortcuts.get(id) != Some(text) => bail!(e.message()),
+                Err(e) if changed => bail!(e.message()),
                 Err(_) | Ok(ShortcutKind::Off) => continue,
-                Ok(kind) => seen.push((id, kind.canonical())),
+                Ok(kind) => seen.push((id, kind.canonical(), changed)),
             }
         }
-        for (i, (_, canonical)) in seen.iter().enumerate() {
-            if let Some((other, _)) = seen[i + 1..].iter().find(|(_, c)| c == canonical) {
+        // Two equal values are refused only when one of them was just changed: settings saved by
+        // an older version, which had no such check, can still be saved.
+        for (i, (_, canonical, changed)) in seen.iter().enumerate() {
+            if let Some((other, _, _)) = seen[i + 1..].iter().find(|(_, c, c_changed)| c == canonical && (*changed || *c_changed)) {
                 bail!("Ce raccourci est déjà utilisé par « {} »", shortcut_label(other));
             }
         }
@@ -692,16 +696,6 @@ impl Core {
 /// "Delete everything": removes the backups (full copies of the database) and empties the log
 /// files (they name meetings). A log file is truncated rather than removed: the app keeps
 /// `steno.log` open in append mode and would go on writing to a removed file nobody can read.
-/// The French label of a shortcut, as the settings screen shows it.
-fn shortcut_label(id: &str) -> &'static str {
-    match id {
-        "toggle" => "Démarrer / arrêter l’écoute",
-        "aside" => "Aparté (maintenir)",
-        "quick_note" => "Note rapide",
-        _ => "Marquer ce moment",
-    }
-}
-
 fn erase_backups_and_logs() -> Result<()> {
     let backups = crate::paths::backups_dir();
     match std::fs::remove_dir_all(&backups) {

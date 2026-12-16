@@ -91,6 +91,18 @@ impl ShortcutKind {
 /// an id.
 pub const SHORTCUT_IDS: &[(&str, bool)] = &[("toggle", false), ("aside", true), ("quick_note", false), ("mark", false)];
 
+/// The French label of a shortcut, as the settings screen shows it (`i18n_messages` has the
+/// English duplicate message for each). Every id of `SHORTCUT_IDS` has one.
+pub fn shortcut_label(id: &str) -> &'static str {
+    match id {
+        "toggle" => "Démarrer / arrêter l’écoute",
+        "aside" => "Aparté (maintenir)",
+        "quick_note" => "Note rapide",
+        "mark" => "Marquer ce moment",
+        other => unreachable!("shortcut {other} has no label"),
+    }
+}
+
 pub fn parse_shortcut(text: &str) -> Result<ShortcutKind, ShortcutError> {
     let text = text.trim();
     if text.is_empty() {
@@ -172,6 +184,13 @@ mod tests {
         assert!(parse_shortcut("Alt+Alt").unwrap().on_sidecar());
         assert!(!parse_shortcut("Ctrl+Alt+S").unwrap().on_sidecar());
         assert!(!parse_shortcut("").unwrap().on_sidecar());
+    }
+
+    #[test]
+    fn every_id_has_a_label() {
+        for (id, _) in SHORTCUT_IDS {
+            assert!(!shortcut_label(id).is_empty(), "{id}");
+        }
     }
 
     #[test]

@@ -1464,7 +1464,7 @@ fn save_refuses_a_shortcut_used_twice() {
     let mut s = core.settings();
     s.audio.shortcuts.toggle = "Ctrl+Alt+K".into();
     s.audio.shortcuts.mark = "alt+ctrl+k".into();
-    assert!(core.save_settings(s).unwrap_err().to_string().contains("Marquer ce moment"));
+    assert_eq!(core.save_settings(s).unwrap_err().to_string(), "Ce raccourci est déjà utilisé par « Marquer ce moment »");
 }
 
 #[test]
@@ -1488,4 +1488,21 @@ fn import_keeps_an_invalid_shortcut() {
     let imported = core.import_settings("[voice]\nwake_word = \"Greffier\"\n").unwrap();
     assert_eq!(imported.audio.shortcuts.toggle, "S");
     assert_eq!(imported.voice.wake_word, "Greffier");
+}
+
+#[test]
+fn duplicate_message_is_translated_with_the_label() {
+    let fr = "Ce raccourci est déjà utilisé par « Marquer ce moment »";
+    assert_eq!(crate::i18n_messages::localize("en", fr), "This shortcut is already used by “Mark this moment”");
+    assert_eq!(crate::i18n_messages::localize("fr", fr), fr);
+}
+
+#[test]
+fn save_keeps_unchanged_duplicate_shortcuts() {
+    let db = Db::open_in_memory().unwrap();
+    db.set_setting("audio", r#"{"shortcuts":{"toggle":"Ctrl+Alt+K","mark":"Ctrl+Alt+K"}}"#).unwrap();
+    let core = core_with(db);
+    let mut s = core.settings();
+    s.voice.wake_word = "Greffier".into();
+    assert!(core.save_settings(s).is_ok());
 }

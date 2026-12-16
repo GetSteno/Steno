@@ -17,7 +17,7 @@ pub(crate) use audio::{
     too_broad_bundle,
 };
 pub(crate) use locale::system_lang;
-pub use shortcut::{Modifier, SHORTCUT_IDS, ShortcutError, ShortcutKind, parse_shortcut};
+pub use shortcut::{Modifier, SHORTCUT_IDS, ShortcutError, ShortcutKind, parse_shortcut, shortcut_label};
 pub use voice::{Shortcuts, VoiceSettings};
 
 use crate::db::Db;
