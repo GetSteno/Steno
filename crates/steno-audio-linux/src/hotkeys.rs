@@ -7,7 +7,6 @@
 //! log holds nothing but `hotkey <id> pressed`.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -47,11 +46,14 @@ struct KeyTracker {
 }
 
 impl KeyTracker {
-    /// Replaces the keycode → modifier map (the keyboard layout changed).
-    fn set_map(&mut self, modifiers: HashMap<u8, Mod>) {
+    /// Replaces the keycode → modifier map (the keyboard layout changed). Returns the modifiers
+    /// that were down: the caller releases them in the matcher, which would keep them down.
+    fn set_map(&mut self, modifiers: HashMap<u8, Mod>) -> Vec<Mod> {
+        let held = self.counts.iter().filter(|&(_, &n)| n > 0).map(|(&m, _)| m).collect();
         self.modifiers = modifiers;
         self.down.clear();
         self.counts.clear();
+        held
     }
 
     fn input(&mut self, keycode: u8, pressed: bool) -> Option<KeyInput> {
@@ -83,6 +85,38 @@ fn lock(m: &Shared) -> MutexGuard<'_, Matcher> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// A Wayland session: XWayland may be there (`DISPLAY` set) but it sees keys only while an X11
+/// window has the focus, so nothing is watched. Takes the values of `WAYLAND_DISPLAY` and
+/// `XDG_SESSION_TYPE`.
+fn wayland_session(wayland_display: Option<&str>, session_type: Option<&str>) -> bool {
+    wayland_display.is_some_and(|d| !d.is_empty()) || session_type.is_some_and(|t| t.eq_ignore_ascii_case("wayland"))
+}
+
+/// XInput 2.1 and later deliver raw events whatever the grabs (a window manager grabs the keyboard
+/// during Alt+Tab); 2.0 sends them to the grabbing client only.
+fn raw_events_supported(major: u16, minor: u16) -> bool {
+    major > 2 || (major == 2 && minor >= 1)
+}
+
+/// Why nothing is watched.
+enum Unavailable {
+    Wayland,
+    NoServer,
+    NoXInput,
+}
+
+impl Unavailable {
+    fn text(&self) -> &'static str {
+        match self {
+            Unavailable::Wayland => "hotkeys unavailable: Wayland session",
+            Unavailable::NoServer => "hotkeys unavailable: no X server",
+            Unavailable::NoXInput => "hotkeys unavailable: XInput 2.1 missing",
+        }
+    }
+}
+
+/// Emits events while the caller still holds the matcher lock, so a `pressed` can never be sent
+/// after the `released` of a later `update` (lock order: matcher, then stdout).
 fn emit(events: Vec<(String, bool)>) {
     for (id, pressed) in events {
         if pressed {
@@ -111,39 +145,51 @@ impl Hotkeys {
     /// Replaces the bindings. A hold hotkey still held is released first (never stuck on).
     pub(crate) fn update(&self, bindings: Vec<HotkeyBinding>) {
         let mut matcher = lock(&self.matcher);
-        let released = matcher.release_all();
+        emit(matcher.release_all());
         *matcher = Matcher::new(bindings);
-        drop(matcher);
-        emit(released);
     }
 }
 
 fn run(matcher: &Shared) {
-    let reported = AtomicBool::new(false);
+    let mut reported = false;
     loop {
-        if watch(matcher).is_err() && !reported.swap(true, Ordering::Relaxed) {
-            log::info("hotkeys unavailable: no X server");
+        if let Err(why) = watch(matcher)
+            && !reported
+        {
+            reported = true;
+            log::info(why.text());
         }
         // The connection is gone: let go of any hold, then look for the server again.
-        let released = lock(matcher).release_all();
-        emit(released);
+        emit(lock(matcher).release_all());
         std::thread::sleep(RETRY);
     }
 }
 
-/// The X server is missing or its connection broke; the reason is not worth keeping.
-struct Lost;
-
-fn lost<E>(_: E) -> Lost {
-    Lost
+/// The server refused the XInput request: it has no XInput2.
+fn no_xinput<E>(_: E) -> Unavailable {
+    Unavailable::NoXInput
 }
 
-/// Connects and feeds the matcher until the connection breaks. Always returns `Err`.
-fn watch(matcher: &Shared) -> Result<(), Lost> {
-    std::env::var_os("DISPLAY").ok_or(Lost)?;
+/// The reason of a failed X call is not worth keeping.
+fn lost<E>(_: E) -> Unavailable {
+    Unavailable::NoServer
+}
+
+/// Connects and feeds the matcher until the connection breaks. Always returns `Err`: the reason
+/// nothing is (or no longer) watched.
+fn watch(matcher: &Shared) -> Result<(), Unavailable> {
+    let env = |name| std::env::var(name).ok();
+    if wayland_session(env("WAYLAND_DISPLAY").as_deref(), env("XDG_SESSION_TYPE").as_deref()) {
+        return Err(Unavailable::Wayland);
+    }
+    std::env::var_os("DISPLAY").ok_or(Unavailable::NoServer)?;
     let (conn, screen) = x11rb::connect(None).map_err(lost)?;
-    let root = conn.setup().roots.get(screen).ok_or(Lost)?.root;
-    conn.xinput_xi_query_version(2, 0).map_err(lost)?.reply().map_err(lost)?;
+    let root = conn.setup().roots.get(screen).ok_or(Unavailable::NoServer)?.root;
+    // Ask for 2.2: the server answers with the version it supports.
+    let version = conn.xinput_xi_query_version(2, 2).map_err(lost)?.reply().map_err(no_xinput)?;
+    if !raw_events_supported(version.major_version, version.minor_version) {
+        return Err(Unavailable::NoXInput);
+    }
     let mask = XIEventMask::RAW_KEY_PRESS | XIEventMask::RAW_KEY_RELEASE;
     conn.xinput_xi_select_events(root, &[xinput::EventMask { deviceid: ALL_MASTER_DEVICES, mask: vec![mask] }])
         .map_err(lost)?
@@ -151,24 +197,32 @@ fn watch(matcher: &Shared) -> Result<(), Lost> {
         .map_err(lost)?;
 
     let mut tracker = KeyTracker::default();
-    tracker.set_map(keyboard_map(&conn).map_err(lost)?);
+    let _ = tracker.set_map(keyboard_map(&conn).map_err(lost)?);
     let origin = Instant::now();
     loop {
         let (keycode, pressed) = match conn.wait_for_event().map_err(lost)? {
             Event::XinputRawKeyPress(e) => (e.detail, true),
             Event::XinputRawKeyRelease(e) => (e.detail, false),
             Event::MappingNotify(_) => {
-                tracker.set_map(keyboard_map(&conn).map_err(lost)?);
+                let held = tracker.set_map(keyboard_map(&conn).map_err(lost)?);
+                let at_ms = elapsed_ms(origin);
+                let mut matcher = lock(matcher);
+                for m in held {
+                    emit(matcher.feed(KeyInput::Up(m), at_ms));
+                }
                 continue;
             }
             _ => continue,
         };
         let Ok(keycode) = u8::try_from(keycode) else { continue };
         let Some(input) = tracker.input(keycode, pressed) else { continue };
-        let at_ms = u64::try_from(origin.elapsed().as_millis()).unwrap_or(u64::MAX);
-        let events = lock(matcher).feed(input, at_ms);
-        emit(events);
+        let mut matcher = lock(matcher);
+        emit(matcher.feed(input, elapsed_ms(origin)));
     }
+}
+
+fn elapsed_ms(origin: Instant) -> u64 {
+    u64::try_from(origin.elapsed().as_millis()).unwrap_or(u64::MAX)
 }
 
 /// Which keycodes are modifiers, from the server's keyboard mapping.
@@ -227,6 +281,39 @@ mod tests {
         assert_eq!(t.input(50, false), None);
         assert_eq!(t.input(62, false), Some(KeyInput::Up(Mod::Shift)));
         assert_eq!(t.input(62, false), None);
+    }
+
+    #[test]
+    fn a_wayland_session_is_not_watched() {
+        assert!(wayland_session(Some("wayland-0"), None));
+        assert!(wayland_session(None, Some("wayland")));
+        assert!(wayland_session(Some(""), Some("Wayland")));
+        assert!(!wayland_session(None, None));
+        assert!(!wayland_session(Some(""), Some("x11")));
+        assert!(!wayland_session(None, Some("tty")));
+    }
+
+    #[test]
+    fn raw_events_need_xinput_2_1() {
+        assert!(!raw_events_supported(2, 0));
+        assert!(!raw_events_supported(1, 9));
+        assert!(raw_events_supported(2, 1));
+        assert!(raw_events_supported(2, 2));
+        assert!(raw_events_supported(3, 0));
+    }
+
+    #[test]
+    fn a_new_map_reports_the_modifiers_still_held() {
+        let mut t = tracker();
+        t.input(50, true);
+        t.input(62, true);
+        t.input(64, true);
+        t.input(38, true);
+        let mut held = t.set_map(HashMap::new());
+        held.sort();
+        assert_eq!(held, vec![Mod::Alt, Mod::Shift]);
+        assert_eq!(t.set_map(HashMap::new()), vec![]);
+        assert_eq!(t.input(50, true), Some(KeyInput::Other));
     }
 
     #[test]
