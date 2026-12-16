@@ -6,7 +6,7 @@
   import { onDestroy, onMount, tick, untrack } from 'svelte';
   import { api, onEvent, onResync, openExternal } from '../lib/api';
   import { router, setQuery, href, navigate } from '../lib/router.svelte';
-  import type { Request, Action, ActionCheck, AgentInfo, AgentTier, AgentTiers, Connector, Decision, MeetingSummary, ProjectDetail, ProjectFile, ProjectJob, ProjectReport, ProjectSettings, Repo, ReportTemplate, Settings, Extract, MeetingAudio } from '../lib/types';
+  import type { Request, Action, ActionCheck, AgentInfo, AgentTier, AgentTiers, Connector, Decision, MeetingSummary, Memo, ProjectDetail, ProjectFile, ProjectJob, ProjectReport, ProjectSettings, Repo, ReportTemplate, Settings, Extract, MeetingAudio } from '../lib/types';
   import { agentName } from '../lib/agents';
   import { dayLabel, duration, relDay, shortDate, time, upcomingDay } from '../lib/format';
   import { byStart, groupByDay, isOverdue } from '../lib/group';
@@ -26,12 +26,15 @@
   import { isLinux, isWindows } from '../lib/platform';
   import { projectShareItem } from '../lib/stenoFiles.svelte';
 
+  import ProjectNotes from './project/ProjectNotes.svelte';
+
   let { id }: { id: number } = $props();
 
   const ACCEPT = '.pdf,.xlsx,.xlsm,.xls,.ods,.csv,.tsv,.docx,.doc,.rtf,.odt,.html,.htm,.md,.markdown,.txt,.json,.yaml,.yml,.xml,.log';
   const KIND_LABEL: Record<string, string> = { pdf: 'PDF', tableur: tk('Tableur'), csv: 'CSV', document: tk('Document'), texte: tk('Texte') };
   const TABS = [
     { id: 'meetings', label: tk('Réunions') },
+    { id: 'notes', label: tk('Notes') },
     { id: 'status', label: tk('État') },
     { id: 'reports', label: tk('Comptes rendus') },
     { id: 'actions', label: tk('Actions') },
@@ -45,6 +48,7 @@
   let project = $state<ProjectDetail | null>(null);
   let error = $state<string | null>(null);
   let meetings = $state<MeetingSummary[]>([]);
+  let memos = $state<Memo[]>([]);
   let reports = $state<ProjectReport[]>([]);
   let actions = $state<Action[]>([]);
   let decisions = $state<Decision[]>([]);
@@ -118,7 +122,7 @@
     const meetingRows = pages(meetings.length);
     const freeRows = pages(unassignedRows);
     try {
-      const [p, ms, rs, acts, decs, free, exs] = await Promise.all([
+      const [p, ms, rs, acts, decs, free, exs, notes] = await Promise.all([
         api.getProject(id),
         api.listMeetings({ projectId: id, limit: meetingRows }),
         api.listProjectReports(id),
@@ -126,6 +130,7 @@
         api.listDecisions(undefined, id),
         api.listMeetings({ noProject: true, limit: freeRows }),
         api.listExtracts({ projectId: id }),
+        api.listMemos({ projectId: id }),
       ]);
       // Le texte en cours de saisie n'est pas écrasé par un rechargement.
       if (!project || (!contextDirty && document.activeElement?.id !== `pctx-${id}`)) contextText = p.context;
@@ -137,6 +142,7 @@
       actions = acts;
       decisions = decs;
       extracts = exs ?? [];
+      memos = notes ?? [];
       void loadExtractAudio(extracts, mine);
       unassigned = free.filter((m) => m.status !== 'live');
       unassignedRows = free.length;
@@ -252,6 +258,7 @@
     load();
     const uns = [
       onEvent('steno://meetings', scheduleReload),
+      onEvent('steno://memos', scheduleReload),
       // A report of another project's meeting changes nothing here.
       onEvent('steno://report', (r) => {
         if (meetings.some((m) => m.id === r.meeting_id)) scheduleReload();
@@ -302,6 +309,7 @@
   });
   const counts = $derived({
     meetings: pastCount ? String(pastCount) : '',
+    notes: memos.length ? String(memos.length) : '',
     reports: reports.length ? String(reports.length) : '',
     actions: openActions.length ? String(openActions.length) : '',
     decisions: decisions.length ? String(decisions.length) : '',
@@ -855,6 +863,8 @@
           <div class="empty"><Icon name="meetings" size={24} stroke={1.5} /><p>{t('Aucune réunion dans ce projet.')}</p>
             <p class="small faint">{t('Choisissez le projet en démarrant l’écoute, ou depuis la page d’une réunion.')}</p></div>
         {/if}
+      {:else if tab === 'notes'}
+        <ProjectNotes {id} notes={memos} archived={project.archived} />
       {:else if tab === 'status'}
         {#if !project.confidential}
           <form class="row ask" onsubmit={(e) => { e.preventDefault(); askProject(); }}>

@@ -1,0 +1,148 @@
+import { flushSync, mount, tick, unmount } from 'svelte';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Memo, ProjectDetail, SearchHit } from '../types';
+import { router } from '../router.svelte';
+import { projects } from '../projects.svelte';
+import Search from '../../routes/Search.svelte';
+import ProjectPage from '../../routes/ProjectDetail.svelte';
+import Notes from '../../routes/Notes.svelte';
+
+// Notes in the Search page (one « Notes » group, links to the note) and in the project page
+// (a Notes tab listing the project's notes only, reloaded on `steno://memos`).
+
+const mocks = vi.hoisted(() => ({
+  search: vi.fn(),
+  listMemos: vi.fn(),
+  getProject: vi.fn(),
+  createMemo: vi.fn(),
+  handlers: new Map<string, Set<(p: unknown) => void>>(),
+}));
+vi.mock('../api', () => ({
+  isTauri: true,
+  openExternal: () => {},
+  api: new Proxy(
+    {},
+    {
+      get: (_, k: string) =>
+        k in mocks && k !== 'handlers' ? mocks[k as 'search'] : async () => (k === 'getSettings' ? {} : k === 'projectBrief' || k === 'liveState' ? null : []),
+    },
+  ),
+  onEvent: (name: string, f: (p: unknown) => void) => {
+    const set = mocks.handlers.get(name) ?? new Set();
+    set.add(f);
+    mocks.handlers.set(name, set);
+    return () => set.delete(f);
+  },
+  onResync: () => () => {},
+}));
+
+let components: ReturnType<typeof mount>[] = [];
+let target: HTMLElement;
+async function settle(ms = 0) {
+  if (ms) await new Promise((r) => setTimeout(r, ms));
+  for (let i = 0; i < 6; i++) {
+    await new Promise((r) => setTimeout(r, 0));
+    flushSync();
+  }
+  await tick();
+}
+const memo = (id: number, title: string, extra: Partial<Memo> = {}): Memo => ({
+  id, title, body: '', project_id: 7, confidential: false, source: 'typed', tags: [],
+  created_at: '2026-12-10T11:00:00+01:00', updated_at: '2026-12-10T11:20:00+01:00', ...extra,
+});
+
+beforeEach(() => {
+  target = document.createElement('div');
+  document.body.appendChild(target);
+  mocks.handlers.clear();
+  for (const m of [mocks.search, mocks.listMemos, mocks.getProject, mocks.createMemo]) m.mockReset();
+  projects.list = [{ id: 7, name: 'Synthetic Nova', archived: false }] as never;
+  projects.loaded = true;
+});
+afterEach(async () => {
+  for (const c of components) await unmount(c);
+  components = [];
+  target.remove();
+});
+
+describe('Search page', () => {
+  it('shows the note hits in one Notes group linking to the notes, apart from meeting groups', async () => {
+    const hit = (extra: Partial<SearchHit>): SearchHit => ({ meeting_id: 'synthetic-a', title: 'Revue Nova', started_at: '2026-11-24T10:00:00+01:00', kind: 'segment', snippet: 'export', ts: null, segment_id: null, ...extra });
+    mocks.search.mockResolvedValue([
+      hit({}),
+      hit({ meeting_id: '', memo_id: 4, kind: 'memo', title: 'Pistes export', snippet: 'export des salles' }),
+      hit({ meeting_id: '', memo_id: 5, kind: 'memo', title: null, snippet: 'export du stock' }),
+    ]);
+    router.route = { path: '/search', parts: ['search'], query: { q: 'export' } };
+    components.push(mount(Search, { target }));
+    await settle(50);
+    const links = [...target.querySelectorAll<HTMLAnchorElement>('a.hit')].map((a) => a.getAttribute('href'));
+    expect(links).toEqual(['#/meetings/synthetic-a?tab=transcript', '#/notes/4', '#/notes/5']);
+    expect(target.querySelectorAll('section.group')).toHaveLength(2);
+    const titles = [...target.querySelectorAll('.gtitle')].map((e) => e.textContent ?? '');
+    expect(titles.some((x) => x.includes('Notes'))).toBe(true);
+    expect(target.querySelector('a[href="#/meetings/"]')).toBeNull();
+  });
+});
+
+describe('Project Notes tab', () => {
+  const project = { id: 7, name: 'Synthetic Nova', context: '', template: null, archived: false, created_at: '2026-11-01T09:00:00Z', updated_at: null, files: [], doc_chars: 0, doc_limit: 100_000, status: null, status_job: null, check_job: null } as unknown as ProjectDetail;
+  function open() {
+    router.route = { path: '/projects/7', parts: ['projects', '7'], query: { tab: 'notes' } };
+    components.push(mount(ProjectPage, { target, props: { id: 7 } }));
+  }
+  beforeEach(() => {
+    mocks.getProject.mockImplementation(async () => structuredClone(project));
+  });
+
+  it('asks for this project\'s notes and lists them, with the lock on a confidential one', async () => {
+    mocks.listMemos.mockResolvedValue([memo(1, 'Pistes export'), memo(2, 'Point individuel', { confidential: true })]);
+    open();
+    await settle();
+    expect(mocks.listMemos).toHaveBeenCalledWith({ projectId: 7 });
+    const rows = [...target.querySelectorAll<HTMLAnchorElement>('a.nrow')];
+    expect(rows.map((a) => a.getAttribute('href'))).toEqual(['#/notes/1', '#/notes/2']);
+    expect(rows[0].textContent).toContain('Pistes export');
+    expect(rows[0].querySelector('[title="Confidentielle"]')).toBeNull();
+    expect(rows[1].querySelector('[title="Confidentielle"]')).not.toBeNull();
+  });
+
+  it('says so when the project has no note, and offers « Nouvelle note » for this project', async () => {
+    mocks.listMemos.mockResolvedValue([]);
+    open();
+    await settle();
+    expect(target.textContent).toContain('Aucune note dans ce projet.');
+    const a = [...target.querySelectorAll<HTMLAnchorElement>('a')].find((x) => x.textContent?.includes('Nouvelle note'));
+    expect(a?.getAttribute('href')).toBe('#/notes/new?project=7');
+    expect(mocks.createMemo).not.toHaveBeenCalled();
+  });
+
+  it('reloads once on a burst of steno://memos events', async () => {
+    mocks.listMemos.mockResolvedValue([]);
+    open();
+    await settle();
+    mocks.listMemos.mockClear();
+    mocks.listMemos.mockResolvedValue([memo(3, 'Nouvelle piste')]);
+    for (let i = 0; i < 3; i++) for (const f of mocks.handlers.get('steno://memos') ?? []) f(null);
+    await settle(400);
+    expect(mocks.listMemos).toHaveBeenCalledTimes(1);
+    expect(target.textContent).toContain('Nouvelle piste');
+  });
+});
+
+describe('« Nouvelle note » from a project', () => {
+  it('opens the editor with the project preselected and creates the note in it', async () => {
+    mocks.listMemos.mockResolvedValue([]);
+    mocks.createMemo.mockImplementation(async (i: { project_id?: number; projectId?: number | null }) => memo(9, 'Idée', { project_id: i.projectId ?? null }));
+    router.route = { path: '/notes/new', parts: ['notes', 'new'], query: { project: '7' } };
+    components.push(mount(Notes, { target }));
+    await settle();
+    const select = target.querySelector<HTMLSelectElement>('select[data-memo-project]')!;
+    expect(select.value).toBe('7');
+    const title = target.querySelector<HTMLInputElement>('input[data-memo-title]')!;
+    title.value = 'Idée';
+    title.dispatchEvent(new Event('input', { bubbles: true }));
+    await settle();
+    expect(mocks.createMemo).toHaveBeenCalledWith(expect.objectContaining({ title: 'Idée', projectId: 7 }));
+  });
+});

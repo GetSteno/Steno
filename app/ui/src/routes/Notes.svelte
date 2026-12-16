@@ -38,7 +38,7 @@
   // One editor per note: another note gets a new one (the old one saves, or deletes an emptied
   // note, as it goes). A new note keeps its editor when its route becomes `/notes/<id>`, so the
   // focus, the caret and what is typed meanwhile stay.
-  let editor = $state<{ key: string; id: number | null } | null>(null);
+  let editor = $state<{ key: string; id: number | null; project: number | null } | null>(null);
   /** The note the new note's editor just created: its route keeps that editor. */
   let adoptedId: number | null = null;
   let newVisits = 0;
@@ -48,8 +48,10 @@
     untrack(() => {
       if (id !== null && id === adoptedId) return;
       adoptedId = null;
-      if (part === 'new') editor = { key: `new-${++newVisits}`, id: null };
-      else editor = id === null ? null : { key: `memo-${id}`, id };
+      // `/notes/new?project=<id>`: « Nouvelle note » from a project page files the note there.
+      const p = router.route.query.project;
+      if (part === 'new') editor = { key: `new-${++newVisits}`, id: null, project: p && /^\d+$/.test(p) ? Number(p) : null };
+      else editor = id === null ? null : { key: `memo-${id}`, id, project: null };
     });
   });
   function created(id: number) {
@@ -199,7 +201,7 @@
   </section>
 
   {#if editor}
-    {#key editor.key}<MemoEditor id={editor.id} oncreated={created} />{/key}
+    {#key editor.key}<MemoEditor id={editor.id} project={editor.project} oncreated={created} />{/key}
   {:else}
     <section class="detailpane" aria-label={t('Détail de la note')}>
       <div class="empty full">

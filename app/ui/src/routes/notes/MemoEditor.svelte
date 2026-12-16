@@ -19,7 +19,7 @@
    * `id`: the note, or `null` for a new one. Read once: a new note keeps this editor when its route
    * becomes `/notes/<id>` (`oncreated`), and another note gets another editor.
    */
-  let { id, oncreated }: { id: number | null; oncreated?: (id: number) => void } = $props();
+  let { id, oncreated, project = null }: { id: number | null; oncreated?: (id: number) => void; project?: number | null } = $props();
   const initialId = untrack(() => id);
 
   let title = $state('');
@@ -28,7 +28,7 @@
   let memo = $state<Memo | null>(null);
   let missing = $state(false);
   // A new note's project and confidentiality, chosen before it exists: sent with its creation.
-  let draftProject = $state<number | null>(null);
+  let draftProject = $state<number | null>(untrack(() => project));
   let draftConfidential = $state(false);
   let titleField: HTMLInputElement | undefined = $state();
   let bodyField: HTMLTextAreaElement | undefined = $state();

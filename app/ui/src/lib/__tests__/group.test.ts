@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { SEARCH_LIMIT, byStart, dateRange, groupByDay, groupHits, insertChrono, isOverdue, searchCapped } from '../group';
+import { SEARCH_LIMIT, byStart, dateRange, groupByDay, groupHits, hitPath, insertChrono, isOverdue, searchCapped } from '../group';
 import type { MeetingSummary, SearchHit } from '../types';
 
 beforeEach(() => {
@@ -52,6 +52,26 @@ describe('groupHits', () => {
     const h = (meeting_id: string, snippet: string): SearchHit => ({ meeting_id, title: meeting_id, started_at: '2026-11-26T10:00:00+01:00', kind: 'segment', snippet, ts: null, segment_id: null });
     const g = groupHits([h('x', '1'), h('y', '2'), h('x', '3')]);
     expect(g.map((x) => [x.id, x.hits.map((i) => i.snippet)])).toEqual([['x', ['1', '3']], ['y', ['2']]]);
+  });
+});
+
+describe('groupHits with notes', () => {
+  const seg = (meeting_id: string): SearchHit => ({ meeting_id, title: meeting_id, started_at: '2026-11-26T10:00:00+01:00', kind: 'segment', snippet: 's', ts: null, segment_id: null });
+  const memo = (memo_id: number, title: string | null): SearchHit => ({ meeting_id: '', memo_id, title, started_at: '2026-12-10T10:00:00+01:00', kind: 'memo', snippet: 'm', ts: null, segment_id: null });
+
+  it('keeps meetings grouped and puts every note hit in one Notes group', () => {
+    const g = groupHits([seg('x'), memo(1, 'A'), seg('y'), memo(2, null), seg('x')]);
+    expect(g.map((x) => [x.kind, x.id, x.hits.length])).toEqual([['meeting', 'x', 2], ['memo', 'memos', 2], ['meeting', 'y', 1]]);
+  });
+  it('links a note hit to its note and a meeting hit to its meeting', () => {
+    expect(hitPath(memo(7, 'A'))).toBe('/notes/7');
+    expect(hitPath({ ...seg('x'), kind: 'report' })).toBe('/meetings/x?tab=report');
+    expect(hitPath({ ...seg('x'), segment_id: 4 })).toBe('/meetings/x?tab=transcript&segment=4');
+  });
+  it('counts note hits in the per-kind cap', () => {
+    const hits = Array.from({ length: SEARCH_LIMIT }, (_, i) => memo(i + 1, null));
+    expect(searchCapped(hits)).toBe(true);
+    expect(searchCapped(hits.slice(1))).toBe(false);
   });
 });
 

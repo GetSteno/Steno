@@ -242,6 +242,9 @@ const en: Record<string, string> = {
   'Dates : {from} → {to}': 'Dates: {from} → {to}',
   '{n} résultat': '{n} result',
   '{n} résultats': '{n} results',
+  'et les notes': 'and notes',
+  'dans les notes': 'in notes',
+  'Aucune note dans ce projet.': 'No notes in this project.',
   'dans {n} réunion': 'in {n} meeting',
   'dans {n} réunions': 'in {n} meetings',
   'Seuls les {n} résultats les plus pertinents de chaque type sont affichés : affinez la recherche pour voir les autres.':

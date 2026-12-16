@@ -10,7 +10,7 @@
   import { toastError } from '../lib/ui.svelte';
   import Icon from '../lib/components/Icon.svelte';
   import RequestCard from '../lib/components/RequestCard.svelte';
-  import { SEARCH_LIMIT, dateRange, groupHits, searchCapped } from '../lib/group';
+  import { SEARCH_LIMIT, dateRange, groupHits, hitPath, searchCapped } from '../lib/group';
   import { projects, loadProjects } from '../lib/projects.svelte';
   import { t, tn } from '../lib/i18n.svelte';
 
@@ -139,26 +139,28 @@
   }
 
   const groups = $derived(groupHits(hits));
-  const range = $derived(dateRange(groups));
+  const meetingGroups = $derived(groups.filter((g) => g.kind === 'meeting'));
+  const memoHits = $derived(hits.filter((h) => h.kind === 'memo').length);
+  // The dates are those of the meetings found, not of the notes.
+  const range = $derived(dateRange(meetingGroups));
+  /** « in 2 meetings », « in 1 meeting and the notes »: where the results are. */
+  const inWhat = $derived(
+    !memoHits
+      ? tn(meetingGroups.length, 'dans {n} réunion', 'dans {n} réunions')
+      : meetingGroups.length
+        ? `${tn(meetingGroups.length, 'dans {n} réunion', 'dans {n} réunions')} ${t('et les notes')}`
+        : t('dans les notes'),
+  );
   const capped = $derived(searchCapped(hits));
   // Said by screen readers once a search answered (`searched` and `hits` change together).
   const resultsStatus = $derived(
     !searched
       ? ''
       : hits.length
-        ? `${tn(hits.length, '{n} résultat', '{n} résultats')} ${tn(groups.length, 'dans {n} réunion', 'dans {n} réunions')}`
+        ? `${tn(hits.length, '{n} résultat', '{n} résultats')} ${inWhat}`
         : t('Aucun résultat pour « {q} ».', { q: searched }),
   );
 
-  /**
-   * A report excerpt opens the report, a note the notes; a sentence opens the transcript at that
-   * sentence, an extract at its first one.
-   */
-  function hitLink(meetingId: string, h: SearchHit): string {
-    if (h.kind === 'report') return href(`/meetings/${meetingId}?tab=report`);
-    if (h.kind === 'note') return href(`/meetings/${meetingId}?tab=notes`);
-    return href(`/meetings/${meetingId}?tab=transcript${h.segment_id != null ? `&segment=${h.segment_id}` : ''}`);
-  }
 </script>
 
 <div class="page scroll">
@@ -229,24 +231,31 @@
       </section>
     {/if}
     {#if searched}
-      <p class="faint small count tnum">{tn(hits.length, '{n} résultat', '{n} résultats')} {tn(groups.length, 'dans {n} réunion', 'dans {n} réunions')}</p>
+      <p class="faint small count tnum">{tn(hits.length, '{n} résultat', '{n} résultats')} {inWhat}</p>
       {#if capped}<p class="faint small count">{t('Seuls les {n} résultats les plus pertinents de chaque type sont affichés : affinez la recherche pour voir les autres.', { n: SEARCH_LIMIT })}</p>{/if}
     {/if}
 
     {#each groups as g (g.id)}
       <section class="group">
-        <a class="gtitle row" href={href(`/meetings/${g.id}`)}>
-          <span class="gic" aria-hidden="true"><Icon name="meetings" size={14} /></span>
-          <span class="grow ellipsis">{g.title ?? t('Réunion sans titre')}</span>
-          <span class="faint small tnum">{dayLabel(g.started_at)} · {time(g.started_at)}</span>
-          <Icon name="chevron" size={13} />
-        </a>
+        {#if g.kind === 'memo'}
+          <div class="gtitle row">
+            <span class="gic" aria-hidden="true"><Icon name="notes" size={14} /></span>
+            <span class="grow ellipsis">{t('Notes')}</span>
+          </div>
+        {:else}
+          <a class="gtitle row" href={href(`/meetings/${g.id}`)}>
+            <span class="gic" aria-hidden="true"><Icon name="meetings" size={14} /></span>
+            <span class="grow ellipsis">{g.title ?? t('Réunion sans titre')}</span>
+            <span class="faint small tnum">{dayLabel(g.started_at)} · {time(g.started_at)}</span>
+            <Icon name="chevron" size={13} />
+          </a>
+        {/if}
         <ul>
           {#each g.hits as h, i (i)}
             <li>
-              <a class="hit" href={hitLink(g.id, h)}>
-                <span class="kind" class:rep={h.kind !== 'segment'}>{h.kind === 'report' ? t('Compte rendu') : h.kind === 'note' ? t('Note') : h.kind === 'extract' ? t('Extrait') : h.ts ? time(h.ts) : t('Transcription')}</span>
-                <span class="snip">{@html highlight(cleanSnippet(h.snippet, searched), searched)}</span>
+              <a class="hit" href={href(hitPath(h))}>
+                <span class="kind" class:rep={h.kind !== 'segment'}>{h.kind === 'report' ? t('Compte rendu') : h.kind === 'note' || h.kind === 'memo' ? t('Note') : h.kind === 'extract' ? t('Extrait') : h.ts ? time(h.ts) : t('Transcription')}</span>
+                <span class="snip">{#if h.kind === 'memo'}<strong class="mtitle">{h.title || t('Sans titre')}</strong> {/if}{@html highlight(cleanSnippet(h.snippet, searched), searched)}</span>
               </a>
             </li>
           {/each}
@@ -335,5 +344,6 @@
     margin-top: 1px;
   }
   .kind.rep { background: var(--accent-soft); color: var(--accent-text); }
+  .mtitle { color: var(--text); font-weight: 600; }
   .snip { line-height: 1.55; color: var(--text-2); font-size: 13.5px; }
 </style>
