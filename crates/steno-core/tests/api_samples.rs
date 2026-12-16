@@ -56,6 +56,20 @@ fn pair<T: Serialize>(full: T, bare: T) -> Value {
     json!([full, bare])
 }
 
+fn memo(full: bool) -> Memo {
+    Memo {
+        id: 1,
+        title: if full { "Idée Hublot".into() } else { String::new() },
+        body: if full { "Trois écrans, deux salles.".into() } else { String::new() },
+        project_id: full.then_some(1),
+        confidential: full,
+        source: "typed".into(),
+        tags: if full { vec!["recrutement".into()] } else { vec![] },
+        created_at: AT.into(),
+        updated_at: AT.into(),
+    }
+}
+
 fn meeting(full: bool) -> Meeting {
     Meeting {
         id: "m1".into(),
@@ -920,6 +934,15 @@ fn nested_samples() -> Value {
         limit: Some(20),
         offset: Some(0),
     };
+    let memo_filter = MemoFilter {
+        query: some("budget"),
+        project_id: Some(1),
+        no_project: true,
+        tag: some("recrutement"),
+        public_only: true,
+        limit: Some(50),
+        offset: Some(0),
+    };
     let action_filter = ActionFilter { status: some("open"), owner: some("Eux-2"), from: some(AT), to: some(AT), project_id: Some(1) };
     json!({
         "Channel": variants!(Channel: Me, Them).map(Channel::as_str),
@@ -953,6 +976,8 @@ fn nested_samples() -> Value {
         "ProjectSettings": pair(settings(true), settings(false)),
         "MeetingFilter": json!([meeting_filter]),
         "ActionFilter": json!([action_filter]),
+        "Memo": pair(memo(true), memo(false)),
+        "MemoFilter": json!([memo_filter]),
     })
 }
 
@@ -966,6 +991,7 @@ fn event_samples() -> serde_json::Map<String, Value> {
         CoreEvent::Request(request(true)),
         CoreEvent::Report { meeting_id: "m1".into(), version: 2 },
         CoreEvent::MeetingsChanged,
+        CoreEvent::Memos,
         CoreEvent::StopPrompt,
         CoreEvent::Update(UpdateStatus { state: "checking".into(), ..update(false) }),
         CoreEvent::SettingsChanged(Box::new(settings(true))),
@@ -1021,6 +1047,7 @@ fn samples() -> Value {
         ts: full.then(|| AT.into()),
         segment_id: full.then_some(1),
         extract_id: full.then_some(3),
+        memo_id: full.then_some(5),
     };
     let connector = Connector {
         id: 1,
@@ -1099,7 +1126,7 @@ fn samples() -> Value {
         "MeetingAudio": pair(audio, audio_failed),
         "Meeting": pair(meeting(true), meeting(false)),
         "MeetingSummary": pair(summary(true), summary(false)),
-        "TagCount": json!([TagCount { tag: "recrutement".into(), meetings: 3 }]),
+        "TagCount": json!([TagCount { tag: "recrutement".into(), meetings: 3, memos: 0 }]),
         "PersonRef": json!([PersonRef { key: "lea martin".into(), name: "Léa Martin".into() }]),
         "PersonSummary": json!([PersonSummary { key: "lea martin".into(), name: "Léa Martin".into(), meetings: 3, last_met: AT.into() }]),
         "PersonSpelling": json!([PersonSpelling { name: "L. Martin".into(), key: "l martin".into(), merged: true }]),

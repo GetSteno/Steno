@@ -2,7 +2,7 @@
 
 import type {
   Action, AgentInfo, AudioDevices, Connector, Decision, Draft, Meeting, ModelInfo, Note, Repo, Report, ReportRef,
-  LocalModelEntry, Request, Segment, Settings, Speaker,
+  LocalModelEntry, Memo, Request, Segment, Settings, Speaker,
 } from './types';
 import { DEFAULT_CONSENT_MESSAGE, defaultCallApps } from './listening';
 
@@ -463,6 +463,28 @@ export const LIVE_SCRIPT: [speaker: string, text: string][] = [
 
 export function seedMeetings(): MeetingStore[] {
   return [daily(), archi(), huddle(), oneOnOne(), incident()];
+}
+
+/** Notes outside meetings (#1081), made up: one filed in the project ORION, one tagged, one confidential. */
+export function seedMemos(): Memo[] {
+  const at = (days: number, h: number, m: number) => iso(dayAt(days, h, m));
+  return [
+    {
+      id: 1, title: 'Pistes pour la réservation de salles', source: 'typed', project_id: 1, confidential: false, tags: [],
+      body: '- Verrou de créneau : tester une file d’attente par salle.\n- Revoir le message d’erreur 409.\n',
+      created_at: at(4, 9, 15), updated_at: at(2, 16, 5),
+    },
+    {
+      id: 2, title: 'Atelier du jeudi', source: 'typed', project_id: null, confidential: false, tags: ['idée'],
+      body: 'Un atelier court pour présenter la nouvelle page d’accueil à l’équipe.\n',
+      created_at: at(6, 11, 0), updated_at: at(6, 11, 20),
+    },
+    {
+      id: 3, title: 'Préparer mon point individuel', source: 'typed', project_id: null, confidential: true, tags: [],
+      body: 'Sujets à aborder : charge de travail, formation, prochain trimestre.\n',
+      created_at: at(1, 18, 30), updated_at: at(1, 18, 30),
+    },
+  ];
 }
 
 /** Demandes faites hors réunion (historique). */

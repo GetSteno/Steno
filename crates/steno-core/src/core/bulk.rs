@@ -173,7 +173,7 @@ impl Core {
     /// detached, or deleted with `delete_meetings`. A project with a meeting being listened to is
     /// left out when its meetings would be deleted, and so is an unknown id, with the reason; so is
     /// one whose deletion fails, the others still being deleted. One `MeetingsChanged` at the end,
-    /// when something was deleted.
+    /// when something was deleted (and one `Memos`: their notes lose their project).
     ///
     /// # Errors
     ///
@@ -206,6 +206,8 @@ impl Core {
         out.meetings = Some(meetings);
         if !out.deleted.is_empty() {
             self.inner.emit(CoreEvent::MeetingsChanged);
+            // The notes of the deleted projects stay, without a project.
+            self.inner.emit(CoreEvent::Memos);
         }
         Ok(out)
     }

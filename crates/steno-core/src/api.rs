@@ -2,8 +2,8 @@
 //! JSON (camelCase, comme Tauri) → résultat JSON. Utilisé par `steno serve` (backend HTTP des
 //! tests e2e et du développement sans Tauri). L'app Tauri expose les mêmes commandes, typées.
 
-use crate::core::Core;
-use crate::model::{ActionFilter, MeetingFilter, Repo, RequestScope, TestAgentResult, WakeDetect, WakeText};
+use crate::core::{Core, MemoInput};
+use crate::model::{ActionFilter, MeetingFilter, MemoFilter, Repo, RequestScope, TestAgentResult, WakeDetect, WakeText};
 use crate::settings::Settings;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -31,6 +31,13 @@ pub const COMMANDS: &[&str] = &[
     "set_meeting_tags",
     "tag_meetings",
     "list_tags",
+    "list_memos",
+    "get_memo",
+    "export_memo",
+    "create_memo",
+    "update_memo",
+    "delete_memo",
+    "set_memo_tags",
     "get_person",
     "find_people",
     "merge_people",
@@ -273,6 +280,21 @@ impl Args {
                 .map_err(|e| ApiError::InvalidArgument(format!("argument « {k} » invalide : {e}"))),
         }
     }
+    /// The fields of a note: `projectId` absent leaves the project as it is, `null` takes the note
+    /// out of its project.
+    fn memo_input(&self) -> Result<MemoInput, ApiError> {
+        // `clearProject: true` says "no project" where a client cannot send `null` apart from
+        // an absent `projectId` (the Tauri app).
+        let project_id = if self.opt::<bool>("clearProject")?.unwrap_or(false) {
+            Some(None)
+        } else {
+            match self.0.get("projectId") {
+                None => None,
+                Some(_) => Some(self.opt::<i64>("projectId")?),
+            }
+        };
+        Ok(MemoInput { title: self.opt("title")?, body: self.opt("body")?, project_id, confidential: self.opt("confidential")? })
+    }
     fn s(&self, k: &str) -> Result<String, ApiError> {
         self.get::<String>(k)
     }
@@ -385,6 +407,13 @@ async fn run(core: &Core, cmd: &str, args: Value) -> Result<Value, ApiError> {
             ok(core.tag_meetings(&ids, &add, &remove).map_err(e)?)
         }
         "list_tags" => ok(db.list_tags(true).map_err(e)?),
+        "list_memos" => ok(core.list_memos(&a.opt::<MemoFilter>("filter")?.unwrap_or_default()).map_err(e)?),
+        "get_memo" => ok(core.memo(a.get("id")?).map_err(e)?),
+        "export_memo" => ok(core.export_memo(a.get("id")?).map_err(e)?),
+        "create_memo" => ok(core.create_memo(a.memo_input()?).map_err(e)?),
+        "update_memo" => ok(core.update_memo(a.get("id")?, a.memo_input()?).map_err(e)?),
+        "delete_memo" => ok(core.delete_memo(a.get("id")?).map_err(e)?),
+        "set_memo_tags" => ok(core.set_memo_tags(a.get("id")?, &a.get::<Vec<String>>("tags")?).map_err(e)?),
         "get_person" => ok(core.person(&a.s("key")?).map_err(e)?),
         "find_people" => ok(core.find_people(&a.s("query")?).map_err(e)?),
         "merge_people" => ok(core.merge_people(&a.s("key")?, &a.s("other")?).map_err(e)?),
@@ -874,6 +903,33 @@ mod tests {
         assert_eq!(d["intent"], "stop");
     }
 
+    /// A note's `projectId`: absent leaves the project, `null` takes the note out of it.
+    #[tokio::test]
+    async fn a_memo_project_is_left_alone_when_absent_and_removed_when_null() {
+        let core = Core::new(crate::Db::open_in_memory().unwrap(), Default::default()).unwrap();
+        let project = core.db().insert_project("Hublot").unwrap();
+        let m = dispatch(&core, "create_memo", json!({ "title": "Idée", "projectId": project })).await.unwrap();
+        assert_eq!(m["project_id"], project);
+        let m = dispatch(&core, "update_memo", json!({ "id": m["id"], "body": "Trois écrans" })).await.unwrap();
+        assert_eq!((m["project_id"].clone(), m["body"].clone()), (json!(project), json!("Trois écrans")));
+        let m = dispatch(&core, "update_memo", json!({ "id": m["id"], "projectId": null })).await.unwrap();
+        assert_eq!(m["project_id"], Value::Null);
+        let listed = dispatch(&core, "list_memos", json!({ "filter": { "noProject": true } })).await.unwrap();
+        assert_eq!(listed.as_array().map(Vec::len), Some(1));
+    }
+
+    /// `clearProject: true` takes a note out of its project like `projectId: null`; `false` leaves it.
+    #[tokio::test]
+    async fn clear_project_removes_a_memo_project() {
+        let core = Core::new(crate::Db::open_in_memory().unwrap(), Default::default()).unwrap();
+        let project = core.db().insert_project("Hublot").unwrap();
+        let m = dispatch(&core, "create_memo", json!({ "title": "Idée", "projectId": project })).await.unwrap();
+        let m = dispatch(&core, "update_memo", json!({ "id": m["id"], "clearProject": false })).await.unwrap();
+        assert_eq!(m["project_id"], project);
+        let m = dispatch(&core, "update_memo", json!({ "id": m["id"], "clearProject": true })).await.unwrap();
+        assert_eq!(m["project_id"], Value::Null);
+    }
+
     /// Saving settings notifies every window (`steno://settings`): the menu bar panel and the
     /// native menu follow the language, wake word and shortcuts.
     #[tokio::test]
@@ -1070,6 +1126,11 @@ mod tests {
             ("rename_speaker", json!({ "meetingId": "absent", "label": "Eux-1", "displayName": "Lena" }), "meeting not found"),
             ("rename_meeting", json!({ "id": "absent", "title": "Point Nova" }), "meeting not found"),
             ("merge_people", json!({ "key": "Léa Martin", "other": "L. Martin" }), "person not found"),
+            ("get_memo", json!({ "id": 999 }), "note not found"),
+            ("update_memo", json!({ "id": 999, "title": "Idée" }), "note not found"),
+            ("delete_memo", json!({ "id": 999 }), "note not found"),
+            ("set_memo_tags", json!({ "id": 999, "tags": ["budget"] }), "note not found"),
+            ("create_memo", json!({ "title": " ", "body": "" }), "the note is empty"),
             ("update_connector", json!({ "id": 999, "useLive": true, "useCorrelation": true }), "connector not found"),
             (
                 "update_repo",

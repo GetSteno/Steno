@@ -35,3 +35,20 @@ export function matchingTags(known: string[], draft: string, taken: string[], ma
   const holds = free.filter((t) => !folded(t).startsWith(typed) && folded(t).includes(typed));
   return [...starts, ...holds].slice(0, max);
 }
+
+/**
+ * The tags of `list_tags` that some meeting carries. A tag only notes use (`meetings: 0`) is left
+ * out of what the meetings screens offer: filtering meetings by it would show nothing.
+ */
+export function meetingTags<T extends { meetings: number }>(list: T[] | null | undefined): T[] {
+  return tagsUsedBy(list, 'meetings');
+}
+
+/** The tags of `list_tags` that some note carries: the Notes list offers only those. */
+export function memoTags<T extends { memos: number }>(list: T[] | null | undefined): T[] {
+  return tagsUsedBy(list, 'memos');
+}
+
+function tagsUsedBy<K extends string, T extends Record<K, number>>(list: T[] | null | undefined, key: K): T[] {
+  return (list ?? []).filter((x) => x[key] > 0);
+}

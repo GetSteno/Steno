@@ -1,0 +1,93 @@
+//! Notes outside meetings (`memos`, issue #1081): the user's own notes, main window only.
+
+use super::{R, er, main_window_only};
+use crate::AppState;
+use steno_core::core::MemoInput;
+use steno_core::model::{Memo, MemoFilter};
+use tauri::State;
+
+#[tauri::command(async)]
+pub(crate) fn list_memos(window: tauri::WebviewWindow, st: State<'_, AppState>, filter: Option<MemoFilter>) -> R<Vec<Memo>> {
+    main_window_only(&window)?;
+    st.core.list_memos(&filter.unwrap_or_default()).map_err(er)
+}
+
+#[tauri::command(async)]
+pub(crate) fn get_memo(window: tauri::WebviewWindow, st: State<'_, AppState>, id: i64) -> R<Memo> {
+    main_window_only(&window)?;
+    st.core.memo(id).map_err(er)
+}
+
+#[tauri::command(async)]
+pub(crate) fn export_memo(window: tauri::WebviewWindow, st: State<'_, AppState>, id: i64) -> R<String> {
+    main_window_only(&window)?;
+    st.core.export_memo(id).map_err(er)
+}
+
+#[tauri::command(async)]
+pub(crate) fn create_memo(
+    window: tauri::WebviewWindow,
+    st: State<'_, AppState>,
+    title: Option<String>,
+    body: Option<String>,
+    project_id: Option<i64>,
+    confidential: Option<bool>,
+) -> R<Memo> {
+    main_window_only(&window)?;
+    let input = MemoInput { title, body, project_id: project_id.map(Some), confidential };
+    st.core.create_memo(input).map_err(er)
+}
+
+/// A field left out stays as it is. Tauri reads an absent `projectId` and a `null` one alike
+/// (`None`), so taking the note out of its project is `clearProject: true` (the interface sends
+/// it together with `projectId: null`, which is what the HTTP dispatcher reads).
+#[tauri::command(async)]
+#[expect(clippy::too_many_arguments, reason = "one parameter per argument of the command (docs/contracts.md §5)")]
+pub(crate) fn update_memo(
+    window: tauri::WebviewWindow,
+    st: State<'_, AppState>,
+    id: i64,
+    title: Option<String>,
+    body: Option<String>,
+    project_id: Option<i64>,
+    clear_project: Option<bool>,
+    confidential: Option<bool>,
+) -> R<Memo> {
+    main_window_only(&window)?;
+    let project_id = project_patch(project_id, clear_project);
+    st.core.update_memo(id, MemoInput { title, body, project_id, confidential }).map_err(er)
+}
+
+#[tauri::command(async)]
+pub(crate) fn delete_memo(window: tauri::WebviewWindow, st: State<'_, AppState>, id: i64) -> R<()> {
+    main_window_only(&window)?;
+    st.core.delete_memo(id).map_err(er)
+}
+
+/// Gives the note exactly these tags; returns them as saved.
+#[tauri::command(async)]
+pub(crate) fn set_memo_tags(window: tauri::WebviewWindow, st: State<'_, AppState>, id: i64, tags: Vec<String>) -> R<Vec<String>> {
+    main_window_only(&window)?;
+    st.core.set_memo_tags(id, &tags).map_err(er)
+}
+
+/// `Some(Some(p))`: file in `p`; `Some(None)`: no project; `None`: leave it. `clearProject` wins
+/// over a `projectId`, as in the HTTP dispatcher.
+fn project_patch(project_id: Option<i64>, clear_project: Option<bool>) -> Option<Option<i64>> {
+    if clear_project == Some(true) { Some(None) } else { project_id.map(Some) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::project_patch;
+
+    #[test]
+    fn project_patch_tells_leave_file_and_clear_apart() {
+        assert_eq!(project_patch(None, None), None);
+        assert_eq!(project_patch(None, Some(false)), None);
+        assert_eq!(project_patch(Some(3), None), Some(Some(3)));
+        assert_eq!(project_patch(Some(3), Some(false)), Some(Some(3)));
+        assert_eq!(project_patch(None, Some(true)), Some(None));
+        assert_eq!(project_patch(Some(3), Some(true)), Some(None));
+    }
+}

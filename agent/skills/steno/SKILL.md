@@ -1,6 +1,6 @@
 ---
 name: steno
-description: Réunions transcrites par Sténo (comptes rendus, décisions, actions, transcriptions, projets) via le serveur MCP `steno`, en lecture seule. À utiliser pour « refais le compte rendu de la réunion d'hier au format client », « quelles actions m'ont été assignées cette semaine ? », « qu'a-t-on décidé sur X ? », « prépare-moi la réunion de demain à partir des précédentes », « retrouve ce que Marie a dit sur le budget », « où en est le projet Y ? », « reste sur le projet Y ». EN — "rewrite yesterday's meeting summary as an email", "what actions were assigned to me this week", "what did we decide about X", "prepare tomorrow's meeting from previous ones", "where does project Y stand?".
+description: Réunions transcrites par Sténo (comptes rendus, décisions, actions, transcriptions, projets) et notes de l'utilisateur hors réunion, via le serveur MCP `steno`, en lecture seule. À utiliser pour « refais le compte rendu de la réunion d'hier au format client », « quelles actions m'ont été assignées cette semaine ? », « qu'a-t-on décidé sur X ? », « prépare-moi la réunion de demain à partir des précédentes », « retrouve ce que Marie a dit sur le budget », « où en est le projet Y ? », « reste sur le projet Y », « retrouve ma note sur Z ». EN — "rewrite yesterday's meeting summary as an email", "what actions were assigned to me this week", "what did we decide about X", "prepare tomorrow's meeting from previous ones", "where does project Y stand?", "find my note about Z".
 ---
 
 # Sténo : les réunions de l'utilisateur
@@ -26,6 +26,8 @@ un serveur MCP local qui lance `steno mcp`, dans sa configuration.
 | `get_project` | Un projet : contexte de base, état, actions en attente avec leur vérification, décisions encore valables. |
 | `list_extracts` | Extraits enregistrés par l'utilisateur : passages de transcription (sans les apartés) avec leur réunion, leurs heures et leur titre (`meeting_id`, `project`). Par pages comme `list_decisions`. |
 | `list_meetings` | Réunions récentes, la plus récente d'abord (`project`, `from` / `to`), sans les réunions prévues. Par pages comme `list_decisions`. |
+| `list_notes` | Notes de l'utilisateur hors réunion, la plus récemment modifiée d'abord (`query`, `project`, `tag`) : titre, première ligne, étiquettes, projet. Par pages comme `list_decisions`. Les notes confidentielles n'y figurent jamais. |
+| `get_note` | Une note hors réunion (`id` de `list_notes`) : titre, texte, étiquettes, projet. |
 
 `project` accepte l'identifiant ou le nom d'un projet (voir `list_projects`).
 

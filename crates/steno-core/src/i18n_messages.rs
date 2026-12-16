@@ -66,6 +66,10 @@ static TABLE: &[(&str, &str)] = &[
     ("aucune phrase transcrite autour de ce moment", "no sentence was transcribed around this moment"),
     ("extrait suggéré introuvable", "suggested extract not found"),
     ("extrait introuvable", "extract not found"),
+    ("note introuvable", "note not found"),
+    ("le projet de cette note est confidentiel", "this note's project is confidential"),
+    ("titre de la note trop long (plus de {} caractères)", "note title too long (over {} characters)"),
+    ("texte de la note trop long (plus de {} octets)", "note text too long (over {} bytes)"),
     ("ce passage n'est plus dans la transcription", "this passage is no longer in the transcript"),
     ("titre de l'extrait trop long (plus de {} caractères)", "extract title too long (over {} characters)"),
     ("connecteur introuvable", "connector not found"),
@@ -88,6 +92,7 @@ static TABLE: &[(&str, &str)] = &[
     // Tags on meetings (issue #1034).
     ("étiquette trop longue (plus de {} caractères)", "tag too long (over {} characters)"),
     ("trop d'étiquettes sur une réunion (plus de {})", "too many tags on a meeting (over {})"),
+    ("trop d'étiquettes sur une note (plus de {})", "too many tags on a note (over {})"),
     // A page per participant (issue #1035).
     ("personne introuvable", "person not found"),
     ("c'est déjà la même personne", "this is already the same person"),

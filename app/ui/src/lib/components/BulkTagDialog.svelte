@@ -10,7 +10,7 @@
   import { onMount } from 'svelte';
   import { api } from '../api';
   import { t, tn } from '../i18n.svelte';
-  import { MAX_TAG_CHARS, sortTags, tagKey } from '../tags';
+  import { MAX_TAG_CHARS, meetingTags, sortTags, tagKey } from '../tags';
   import { toast, toastError } from '../ui.svelte';
   import TagInput from './TagInput.svelte';
 
@@ -27,7 +27,7 @@
   });
   onMount(async () => {
     try {
-      known = ((await api.listTags()) ?? []).map((x) => x.tag);
+      known = meetingTags(await api.listTags()).map((x) => x.tag);
     } catch {
       known = [];
     }

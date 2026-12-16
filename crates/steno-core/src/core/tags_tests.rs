@@ -173,3 +173,69 @@ fn a_confidential_meeting_keeps_its_tags_locally() {
     core.set_confidential("nova-21", false).unwrap();
     assert_eq!(core.db().meeting_tags("nova-21").unwrap(), ["à relire", "Recrutement"]);
 }
+
+fn memo(db: &Db, title: &str, confidential: bool) -> i64 {
+    db.insert_memo(&crate::db::memos::NewMemo { title, body: "", project_id: None, confidential, source: "typed" }).unwrap().id
+}
+
+#[test]
+fn a_tag_reads_the_same_on_meetings_and_memos() {
+    let core = core();
+    let db = core.db();
+    db.insert_meeting(&meeting("nova-21", "Entretien Nova", false)).unwrap();
+    db.insert_meeting(&meeting("orion-22", "Daily Orion", false)).unwrap();
+    db.set_meeting_tags("nova-21", &tags(&["Budget"])).unwrap();
+    let m = memo(db, "Idée", false);
+    assert_eq!(db.set_memo_tags(m, &tags(&["budget"])).unwrap(), tags(&["Budget"]));
+    assert_eq!(db.memo(m).unwrap().unwrap().tags, tags(&["Budget"]));
+
+    // A tag first used on a memo gives its spelling to a meeting.
+    let m2 = memo(db, "Autre", false);
+    db.set_memo_tags(m2, &tags(&["À Relire"])).unwrap();
+    assert_eq!(db.set_meeting_tags("orion-22", &tags(&["à relire"])).unwrap(), tags(&["À Relire"]));
+}
+
+#[test]
+fn tags_are_counted_for_meetings_and_memos() {
+    let core = core();
+    let db = core.db();
+    db.insert_meeting(&meeting("nova-21", "Entretien Nova", false)).unwrap();
+    db.set_meeting_tags("nova-21", &tags(&["Budget"])).unwrap();
+    let m = memo(db, "Idée", false);
+    db.set_memo_tags(m, &tags(&["budget"])).unwrap();
+    let secret = memo(db, "Paie", true);
+    db.set_memo_tags(secret, &tags(&["salaires"])).unwrap();
+
+    let all = db.list_tags(true).unwrap();
+    let budget = all.iter().find(|t| t.tag == "Budget").unwrap();
+    assert_eq!((budget.meetings, budget.memos), (1, 1));
+    assert!(all.iter().any(|t| t.tag == "salaires" && t.meetings == 0 && t.memos == 1));
+    let public = db.list_tags(false).unwrap();
+    assert!(public.iter().all(|t| t.tag != "salaires"));
+    assert_eq!(public.len(), 1);
+}
+
+#[test]
+fn memos_are_listed_by_tag_and_lose_their_tags_with_them() {
+    let core = core();
+    let db = core.db();
+    let a = memo(db, "Idée", false);
+    let b = memo(db, "Autre", false);
+    db.set_memo_tags(a, &tags(&["Budget", "idée"])).unwrap();
+    db.set_memo_tags(b, &tags(&["Autre"])).unwrap();
+    for q in ["budget", "#BUDGET", " #Budget "] {
+        let f = MemoFilter { tag: Some(q.into()), ..Default::default() };
+        assert_eq!(db.list_memos(&f).unwrap().into_iter().map(|m| m.id).collect::<Vec<_>>(), [a], "{q}");
+    }
+    assert_eq!(db.list_memos(&MemoFilter { tag: Some("#".into()), ..Default::default() }).unwrap().len(), 2);
+    assert_eq!(db.list_memos(&Default::default()).unwrap().iter().find(|m| m.id == a).unwrap().tags, tags(&["Budget", "idée"]));
+
+    assert!(db.set_memo_tags(a + 100, &tags(&["x"])).unwrap_err().to_string().contains("note introuvable"));
+    let many: Vec<String> = (0..31).map(|i| format!("t{i}")).collect();
+    assert!(db.set_memo_tags(a, &many).is_err());
+    assert_eq!(db.memo(a).unwrap().unwrap().tags.len(), 2);
+
+    assert!(db.delete_memo(a).unwrap());
+    let left: i64 = db.with(|c| c.query_row("SELECT COUNT(*) FROM memo_tags WHERE memo_id=?1", [a], |r| r.get(0))).unwrap();
+    assert_eq!(left, 0);
+}

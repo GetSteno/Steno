@@ -9,12 +9,14 @@ use anyhow::{Result, bail};
 impl Core {
     /// Settings that narrow the global ones: readable repositories and connectors among those
     /// checked in Settings, correlation mode, confidentiality, a shorter transcript retention.
-    /// A confidential project makes all its meetings confidential (no AI call).
+    /// A confidential project makes all its meetings and notes confidential (no AI call).
     pub fn set_project_settings(&self, id: i64, settings: &ProjectSettings) -> Result<ProjectDetail> {
         let s = self.checked_project_settings(settings)?;
         let withdrawn = self.inner.db.set_project_settings(id, &s)?;
         self.inner.settle(&withdrawn);
         self.inner.emit(CoreEvent::MeetingsChanged);
+        // Its notes may have become confidential.
+        self.inner.emit(CoreEvent::Memos);
         self.project_detail(id)
     }
 

@@ -622,3 +622,56 @@ by their name alone; also read the query and let only one reading statement thro
 ### Related
 
 Decided by the maintainer.
+
+---
+
+## D-013 — Sténo keeps notes outside meetings
+
+- **Date**: 2026-12-15
+- **Status**: accepted — implementation in progress (#1081)
+- **Replaces**: the scope of `PLAN.md` (a tool for meetings only: every piece of text Sténo keeps
+  belongs to a meeting). Nothing else in `PLAN.md` or `AGENTS.md` changes.
+
+### Context
+
+`PLAN.md` describes a meeting assistant: text enters the database as the transcript, the notes
+typed during a meeting, a summary or a context file of a meeting. Users also want to jot down
+what is not a meeting (an idea, a call that was not listened to, a reminder for a project) in the
+place where they already find, tag and search everything else, instead of a separate notes app
+whose content Sténo cannot search.
+
+### Decision
+
+1. Notes typed outside meetings (later also dictated) are in scope. Internally they are called
+   memos (`memos` table, `list_memos`…), because `note` already means a note typed during a
+   meeting; the interface says « Notes ».
+2. A note is a separate entity, not a meeting of a new kind: meetings and their notes are not
+   touched, and nothing written for meetings (summary, calendar, participants, merges) applies
+   to a note.
+3. A note has a title, a Markdown body, tags shared with meetings, an optional project and a
+   confidentiality flag. The privacy rules are those of meetings: a note in a confidential
+   project is confidential, and stays so when its project is deleted, moved or made public; only
+   the user makes it public again.
+4. A confidential note never leaves the computer: it is never in what the user's agent reads,
+   including through `steno mcp`, which answers « note introuvable » for it as for an unknown
+   id, and no AI call is made about it.
+5. The user's agent reads the other notes through `steno mcp` only (`list_notes`, `get_note`),
+   read-only. It never writes a note. The user's own search finds notes, confidential ones
+   included; the agent's searches never do.
+6. Retention never deletes notes; "Delete everything" empties them.
+
+### Consequences
+
+- Added in the pull request that implements it (#1081): migration `032_memos.sql`, the API
+  commands and the `steno://memos` event (`docs/contracts.md`), the « Notes » section (second in
+  the sidebar, so ⌘2 to ⌘9 move by one), the two MCP tools, `README.md` and `README.fr.md`,
+  `docs/HANDOFF.md`.
+- Dictating a note and rewriting it with the local AI come later and are decided separately
+  where they change a rule (rewriting a note with the local AI changes D-007).
+- The release notes say that notes exist, that they follow the meetings' privacy rules, and that
+  `steno mcp` gains two tools.
+
+### Related
+
+#1080 (tracking), #1081 (typed notes); later: #1083 (dictation), #1084 (rewriting). Decided by
+the maintainer.

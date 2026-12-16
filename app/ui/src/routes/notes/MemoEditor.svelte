@@ -1,0 +1,322 @@
+<script lang="ts">
+  // The editor of a note outside meetings (#1081): title and body saved as the user types, tags,
+  // project, confidentiality, and the `⋯` menu (export, copy, delete). The saving rules live in
+  // `MemoAutosave` (`lib/memos.ts`): one queue for writes and reloads, a new note created at its
+  // first character, never written empty, deleted when left emptied.
+  import { onDestroy, onMount, tick, untrack } from 'svelte';
+  import { api, onEvent } from '../../lib/api';
+  import type { Memo } from '../../lib/types';
+  import { MemoAutosave, memoLabel, type MemoField } from '../../lib/memos';
+  import { confirmDialog, copyText, downloadText, slug, toast, toastError } from '../../lib/ui.svelte';
+  import { navigate } from '../../lib/router.svelte';
+  import { i18n, t } from '../../lib/i18n.svelte';
+  import { pickable, projects } from '../../lib/projects.svelte';
+  import Icon from '../../lib/components/Icon.svelte';
+  import Menu from '../../lib/components/Menu.svelte';
+  import MemoTags from '../../lib/components/MemoTags.svelte';
+
+  /**
+   * `id`: the note, or `null` for a new one. Read once: a new note keeps this editor when its route
+   * becomes `/notes/<id>` (`oncreated`), and another note gets another editor.
+   */
+  let { id, oncreated, project = null }: { id: number | null; oncreated?: (id: number) => void; project?: number | null } = $props();
+  const initialId = untrack(() => id);
+
+  let title = $state('');
+  let body = $state('');
+  /** The note as last stored (tags, project, confidentiality); `null` before a new note exists. */
+  let memo = $state<Memo | null>(null);
+  let missing = $state(false);
+  // A new note's project and confidentiality, chosen before it exists: sent with its creation.
+  // `project` (from `/notes/new?project=<id>`) counts only for an active project we know: a stale
+  // or pasted id would make the core refuse the note. It applies once the projects are loaded.
+  let chosenProject = $state<number | null | undefined>(undefined);
+  const wantedProject = $derived(project !== null && projects.list.some((p) => p.id === project && !p.archived) ? project : null);
+  const draftProject = $derived(chosenProject !== undefined ? chosenProject : wantedProject);
+  let draftConfidential = $state(false);
+  let titleField: HTMLInputElement | undefined = $state();
+  let bodyField: HTMLTextAreaElement | undefined = $state();
+  let destroyed = false;
+
+  const saver = new MemoAutosave(
+    {
+      read: () => ({ title, body }),
+      create: (text) => api.createMemo({ ...text, projectId: draftProject, confidential: draftConfidential }),
+      update: (memoId, patch) => api.updateMemo(memoId, patch),
+      remove: (memoId) => api.deleteMemo(memoId),
+      stored: (m, created) => {
+        memo = m;
+        if (created && !destroyed) oncreated?.(m.id);
+      },
+      failed: toastError,
+    },
+    { creates: initialId === null },
+  );
+
+  const isConfidentialProject = (pid: number | null) => pid !== null && !!projects.list.find((p) => p.id === pid)?.confidential;
+  const projectId = $derived(memo ? memo.project_id : draftProject);
+  const lockedByProject = $derived(isConfidentialProject(projectId));
+  const confidential = $derived(lockedByProject || (memo ? memo.confidential : draftConfidential));
+  const loaded = $derived(initialId === null || memo !== null);
+
+  async function load() {
+    if (initialId === null) return;
+    try {
+      const m = await api.getMemo(initialId);
+      if (!m) throw new Error('note introuvable');
+      memo = m;
+      title = m.title;
+      body = m.body;
+      saver.loaded(m);
+    } catch {
+      missing = true;
+    }
+  }
+
+  let reloadQueued = false;
+  /** Reads the note again after a write (here or elsewhere): only fields the user is not editing change. */
+  function reload() {
+    // A burst of events (each save emits one) needs one read, made after the writes queued.
+    if (reloadQueued) return;
+    reloadQueued = true;
+    void saver.run(async () => {
+      reloadQueued = false;
+      if (saver.id === null || destroyed) return;
+      let m: Memo;
+      try {
+        m = await api.getMemo(saver.id);
+      } catch {
+        return;
+      }
+      if (!m) return;
+      memo = m;
+      const set = saver.merge(m, { title: document.activeElement === titleField, body: document.activeElement === bodyField });
+      if (set.title !== undefined) title = set.title;
+      if (set.body !== undefined) body = set.body;
+    });
+  }
+
+  function left(f: MemoField) {
+    const v = saver.blurred(f);
+    if (v !== undefined) {
+      if (f === 'title') title = v;
+      else body = v;
+    }
+    void saver.save();
+  }
+
+  function onvisibilitychange() {
+    // Closing the window only hides it, and a hidden window is destroyed later without its
+    // components being: what is typed is saved now. Hiding is not leaving the note (it may still
+    // be open when the window comes back): an emptied note is not deleted here.
+    if (document.visibilityState === 'hidden') void saver.save();
+  }
+
+  onMount(() => {
+    void load().then(async () => {
+      if (initialId !== null) return;
+      // A new note: the user writes at once (as with the "Nouvelle note" shortcut).
+      await tick();
+      bodyField?.focus();
+    });
+    const off = onEvent('steno://memos', reload);
+    document.addEventListener('visibilitychange', onvisibilitychange);
+    return () => {
+      off();
+      document.removeEventListener('visibilitychange', onvisibilitychange);
+    };
+  });
+  onDestroy(() => {
+    destroyed = true;
+    void saver.leave();
+  });
+
+  function changeProject(e: Event & { currentTarget: HTMLSelectElement }) {
+    const select = e.currentTarget;
+    const pid = select.value ? Number(select.value) : null;
+    const before = projectId;
+    void saver.run(async () => {
+      if (saver.id === null) {
+        chosenProject = pid;
+        return;
+      }
+      try {
+        memo = await api.updateMemo(saver.id, { projectId: pid });
+      } catch (err) {
+        select.value = before === null ? '' : String(before);
+        toastError(err);
+      }
+    });
+  }
+
+  function changeConfidential(e: Event & { currentTarget: HTMLInputElement }) {
+    const input = e.currentTarget;
+    const on = input.checked;
+    void saver.run(async () => {
+      if (saver.id === null) {
+        draftConfidential = on;
+        return;
+      }
+      try {
+        memo = await api.updateMemo(saver.id, { confidential: on });
+      } catch (err) {
+        input.checked = !on;
+        toastError(err);
+      }
+    });
+  }
+
+  const label = () => memoLabel({ title, body, created_at: memo?.created_at ?? new Date().toISOString() }, i18n.lang);
+
+  /** The note in Markdown, as the core exports it, once what was typed is saved. */
+  async function markdown(): Promise<string | null> {
+    await saver.save();
+    if (saver.id === null) return null;
+    try {
+      return await api.exportMemo(saver.id);
+    } catch (e) {
+      toastError(e);
+      return null;
+    }
+  }
+
+  async function remove() {
+    if (!(await confirmDialog({ title: t('Supprimer cette note ?'), message: label().slice(0, 140), confirm: t('Supprimer'), danger: true }))) return;
+    try {
+      await saver.remove();
+      navigate('/notes');
+    } catch (e) {
+      toastError(e);
+    }
+  }
+
+  const menuItems = $derived([
+    {
+      label: t('Exporter en Markdown'),
+      icon: 'download',
+      action: async () => {
+        const md = await markdown();
+        if (md !== null) downloadText(`${slug(label(), t('note'))}.md`, md, 'text/markdown');
+      },
+    },
+    {
+      label: t('Copier'),
+      icon: 'copy',
+      action: async () => {
+        const md = await markdown();
+        if (md !== null && (await copyText(md))) toast(t('Note copiée.'));
+      },
+    },
+    { label: t('Supprimer'), icon: 'trash', separatorBefore: true, action: remove },
+  ]);
+
+  function titleKeydown(e: KeyboardEvent) {
+    // Enter in the title goes on to the body.
+    if (e.key === 'Enter' && !e.isComposing) {
+      e.preventDefault();
+      bodyField?.focus();
+    }
+  }
+</script>
+
+<section class="editor" aria-label={t('Détail de la note')}>
+  {#if missing}
+    <div class="empty full">
+      <Icon name="notes" size={26} stroke={1.5} />
+      <h2>{t('Note introuvable')}</h2>
+    </div>
+  {:else if loaded}
+    <header class="ehead">
+      <div class="row">
+        <input
+          class="mtitle grow"
+          data-memo-title
+          bind:this={titleField}
+          bind:value={title}
+          oninput={() => saver.typed()}
+          onblur={() => left('title')}
+          onkeydown={titleKeydown}
+          maxlength={500}
+          placeholder={t('Titre')}
+          aria-label={t('Titre de la note')}
+        />
+        {#if memo}<Menu icon="dots" items={menuItems} title={t('Actions sur la note')} />{/if}
+      </div>
+      <div class="row meta">
+        <label class="mi proj">
+          <Icon name="project" size={13} />
+          <select class="projsel" data-memo-project value={projectId === null ? '' : String(projectId)} onchange={changeProject} aria-label={t('Projet de la note')}>
+            <option value="">{t('Sans projet')}</option>
+            {#each pickable(projects.list, projectId) as p (p.id)}<option value={String(p.id)}>{p.name}</option>{/each}
+          </select>
+        </label>
+        <div class="tags grow"><MemoTags memoId={memo?.id ?? null} tags={memo?.tags ?? []} /></div>
+        <label class="mi conf" title={lockedByProject ? t('Le projet de cette note est confidentiel.') : t('Une note confidentielle n’est transmise à aucune IA qui quitte l’ordinateur.')}>
+          <Icon name="lock" size={13} />
+          <span>{t('Confidentielle')}</span>
+          <input
+            class="switch"
+            type="checkbox"
+            role="switch"
+            data-memo-confidential
+            checked={confidential}
+            disabled={lockedByProject}
+            onchange={changeConfidential}
+            aria-describedby={lockedByProject ? 'memo-conf-reason' : undefined}
+          />
+        </label>
+        {#if lockedByProject}<span id="memo-conf-reason" class="sr-only">{t('Le projet de cette note est confidentiel.')}</span>{/if}
+      </div>
+    </header>
+    <textarea
+      class="mbody scroll"
+      data-memo-body
+      bind:this={bodyField}
+      bind:value={body}
+      oninput={() => saver.typed()}
+      onblur={() => left('body')}
+      placeholder={t('Écrivez votre note…')}
+      aria-label={t('Texte de la note')}
+    ></textarea>
+  {/if}
+</section>
+
+<style>
+  .editor { display: flex; flex-direction: column; min-width: 0; min-height: 0; height: 100%; background: var(--surface); }
+  .ehead { padding: 20px 28px 10px; display: flex; flex-direction: column; gap: 8px; border-bottom: 1px solid var(--line); }
+  .mtitle {
+    min-width: 0;
+    border: 0;
+    outline: 0;
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+    font-size: var(--fs-h2);
+    font-weight: 650;
+    letter-spacing: -0.01em;
+    padding: 2px 0;
+  }
+  .mtitle::placeholder { color: var(--text-3); }
+  .meta { gap: 14px; color: var(--text-2); font-size: var(--fs-meta); flex-wrap: wrap; align-items: center; }
+  .mi { display: inline-flex; align-items: center; gap: 6px; }
+  .projsel { border: 0; background: transparent; color: inherit; font: inherit; padding: 0 2px; margin: 0 -2px; border-radius: 5px; cursor: pointer; max-width: 220px; }
+  .projsel:hover { background: var(--hover); }
+  .tags { min-width: 160px; }
+  .conf { cursor: pointer; }
+  .mbody {
+    flex: 1;
+    min-height: 0;
+    width: 100%;
+    border: 0;
+    outline: 0;
+    resize: none;
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+    font-size: var(--fs-body);
+    line-height: 1.6;
+    padding: 16px 28px 32px;
+  }
+  .mbody::placeholder { color: var(--text-3); }
+  .empty.full { height: 100%; }
+</style>

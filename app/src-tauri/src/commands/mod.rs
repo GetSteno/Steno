@@ -3,6 +3,7 @@
 mod extracts;
 mod live;
 mod meetings;
+mod memos;
 mod projects;
 mod settings;
 mod system;
@@ -11,6 +12,7 @@ mod system;
 pub(crate) use extracts::*;
 pub(crate) use live::*;
 pub(crate) use meetings::*;
+pub(crate) use memos::*;
 pub(crate) use projects::*;
 pub(crate) use settings::*;
 pub(crate) use system::*;

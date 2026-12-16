@@ -4,19 +4,19 @@
 import type { Backend, Unlisten } from './api';
 import type {
   Action, ActionFilter, DoctorItem, EventMap, EventName, LiveState, Meeting, MeetingAudio, MeetingDetail,
-  MeetingFilter, MeetingSummary, Note, Repo, Request, SearchHit, Segment, Settings,
+  MeetingFilter, MeetingSummary, Memo, MemoFilter, Note, Repo, Request, SearchHit, Segment, Settings,
   PermissionKind, PermissionValue, VariantCheck, WakeCheck, WakeDetect,
   ContextFile, MeetingContext, ReportTemplate, SkillStatus, UpdateStatus, Participant, UpcomingEvent,
   ProjectDetail, ProjectFile, ProjectReport, ProjectSuggestion, ProjectSummary, LocalDownload, LocalModelStatus,
   ImportOutcome, MeetingImport, Report, ReportRef, SharePreview, BulkOutcome,
   LeftOutMeeting, ProjectFileExport, ProjectFilePreview, ProjectImportOutcome, MergeCandidate, MergeOutcome,
   ArchiveFileOutcome, ArchiveFilePreview, ArchiveImportOutcome, ArchivePreview, SelectionArchive, SelectionShare, Extract,
-  RecordingImport, RecordingPreview, TranscriptPreview, TranscriptImported, TranscriptBatchPreview, TranscriptBatchItem, TranscriptBatchOutcome, MeetingOrigin, Chapter, ExtractSuggestion, Person, PersonRef, PersonSummary,
+  RecordingImport, RecordingPreview, TranscriptPreview, TranscriptImported, TranscriptBatchPreview, TranscriptBatchItem, TranscriptBatchOutcome, MeetingOrigin, Chapter, ExtractSuggestion, Person, PersonRef, PersonSummary, TagCount,
 } from './types';
 import type { PersonRole } from './people';
 import {
   LIVE_SCRIPT, TEAMS_TITLE, defaultSettings, iso, nextIds, seedAgents, seedAudioDevices, seedConnectors,
-  seedHistoryRequests, seedLocalModels, seedMeetings, seedModels, seedRepos, type MeetingStore, MOCK_BUILTIN_TEMPLATES,
+  seedHistoryRequests, seedLocalModels, seedMeetings, seedMemos, seedModels, seedRepos, type MeetingStore, MOCK_BUILTIN_TEMPLATES,
 } from './mock-data';
 import { detectWake, fold } from './wake';
 import { MAX_TAG_CHARS, cleanTag, sortTags, tagKey } from './tags';
@@ -360,8 +360,11 @@ export function createMockBackend(): Backend {
       const gone = (m: { meeting: Meeting }) => out.deleted.includes(m.meeting.project_id ?? 0);
       if (deleteMeetings) meetings = meetings.filter((m) => !gone(m));
       else for (const m of meetings.filter(gone)) m.meeting.project_id = null;
+      // Their notes stay, without a project.
+      for (const m of memos) if (out.deleted.includes(m.project_id ?? 0)) m.project_id = null;
       projects = projects.filter((p) => !out.deleted.includes(p.id));
       emit('steno://meetings', null);
+      emit('steno://memos', null);
       emitLive();
     }
     return out;
@@ -1415,7 +1418,112 @@ export function createMockBackend(): Backend {
         ];
     return { path: p, name, source: csv ? 'granola_csv' : 'folder', items, truncated: false };
   };
+  // --- Notes outside meetings (#1081), with the core's checks and messages ---
+  let memos: Memo[] = seedMemos();
+  let nextMemoId = memos.length + 1;
+  const MEMO_MAX_TITLE = 500;
+  const MEMO_MAX_BODY_BYTES = 1_048_576;
+  const memoTitle = (v: unknown) => {
+    const title = String(v ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim();
+    if ([...title].length > MEMO_MAX_TITLE) throw `Titre de la note trop long (plus de ${MEMO_MAX_TITLE} caractères).`;
+    return title;
+  };
+  const memoBody = (v: unknown) => {
+    const body = String(v ?? '').replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '');
+    if (new TextEncoder().encode(body).length > MEMO_MAX_BODY_BYTES) throw `Texte de la note trop long (plus de ${MEMO_MAX_BODY_BYTES} octets).`;
+    return body;
+  };
+  const findMemo = (id: unknown) => {
+    const m = memos.find((x) => x.id === Number(id));
+    if (!m) throw 'Note introuvable.';
+    return m;
+  };
+  /** The tags of notes join the tags of meetings: one spelling everywhere. */
+  const memoSpelled = (tag: string) =>
+    [...meetings.flatMap((m) => m.tags ?? []), ...memos.flatMap((m) => m.tags)].find((t) => tagKey(t) === tagKey(tag)) ?? tag;
+  const memoProject = (a: Args, current?: number | null) => {
+    if (a.projectId === undefined && !a.clearProject) return current ?? null;
+    if (a.projectId === null || a.projectId === undefined) return null;
+    const p = projects.find((x) => x.id === Number(a.projectId));
+    if (!p || p.archived) throw 'Projet introuvable.';
+    return p.id;
+  };
+
   const handlers: Record<string, (a: Args) => unknown> = {
+    list_memos: (a) => {
+      const f = (a.filter ?? {}) as MemoFilter;
+      const words = fold(f.query ?? '').split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+      if (f.query !== undefined && !words.length) return [];
+      const out = memos
+        .filter((m) => words.every((w) => fold(`${m.title} ${m.body}`).includes(w)))
+        .filter((m) => f.projectId === undefined || m.project_id === f.projectId)
+        .filter((m) => !f.noProject || m.project_id === null)
+        .filter((m) => !f.tag || m.tags.some((t) => tagKey(t) === tagKey(f.tag!)))
+        // As the core: neither a confidential note nor one filed in a confidential project.
+        .filter((m) => !f.publicOnly || (!m.confidential && !projects.find((p) => p.id === m.project_id)?.confidential))
+        .sort((x, y) => y.updated_at.localeCompare(x.updated_at) || y.id - x.id);
+      return clone(out.slice(f.offset ?? 0, f.limit === undefined ? undefined : (f.offset ?? 0) + f.limit));
+    },
+    get_memo: (a) => clone(findMemo(a.id)),
+    create_memo: (a) => {
+      const title = memoTitle(a.title);
+      const body = memoBody(a.body);
+      if (!title && !body.trim()) throw 'La note est vide.';
+      const project_id = memoProject(a);
+      const now = iso(new Date());
+      const m: Memo = {
+        id: nextMemoId++, title, body, project_id,
+        confidential: Boolean(a.confidential) || !!projects.find((p) => p.id === project_id)?.confidential, source: 'typed', tags: [],
+        created_at: now, updated_at: now,
+      };
+      memos.push(m);
+      emit('steno://memos', null);
+      return clone(m);
+    },
+    update_memo: (a) => {
+      const m = findMemo(a.id);
+      const title = a.title !== undefined ? memoTitle(a.title) : m.title;
+      const body = a.body !== undefined ? memoBody(a.body) : m.body;
+      const project_id = memoProject(a, m.project_id);
+      let confidential = a.confidential === undefined || a.confidential === null ? m.confidential : Boolean(a.confidential);
+      // As the core: a confidential project makes the note confidential, and it cannot be made public there.
+      if (project_id !== null && projects.find((p) => p.id === project_id)?.confidential) {
+        if (a.confidential === false) throw 'Le projet de cette note est confidentiel.';
+        confidential = true;
+      }
+      if (title !== m.title || body !== m.body || project_id !== m.project_id || confidential !== m.confidential) {
+        Object.assign(m, { title, body, project_id, confidential, updated_at: iso(new Date()) });
+        emit('steno://memos', null);
+      }
+      return clone(m);
+    },
+    delete_memo: (a) => {
+      const m = findMemo(a.id);
+      memos = memos.filter((x) => x !== m);
+      emit('steno://memos', null);
+      return null;
+    },
+    set_memo_tags: (a) => {
+      const m = findMemo(a.id);
+      const tags = typedTags(a.tags);
+      if (tags.length > 30) throw 'Trop d’étiquettes sur une note (plus de 30).';
+      m.tags = tags.map(memoSpelled);
+      m.updated_at = iso(new Date());
+      emit('steno://memos', null);
+      return sortTags(m.tags);
+    },
+    export_memo: (a) => {
+      const m = findMemo(a.id);
+      const firstLine = m.body.split('\n').map((l) => l.trim()).find(Boolean);
+      const title = m.title.trim() || firstLine || `Note du ${new Date(m.created_at).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })}`;
+      const info: string[] = [];
+      const project = projects.find((p) => p.id === m.project_id);
+      if (project) info.push(`Projet : ${project.name}`);
+      if (m.tags.length) info.push(sortTags(m.tags).map((t) => `#${t}`).join(' '));
+      let out = `# ${title}\n\n${info.length ? `${info.join(' · ')}\n\n` : ''}${m.body}`;
+      if (!out.endsWith('\n')) out += '\n';
+      return out;
+    },
     live_state: () => clone(live),
     start_meeting: (a) => {
       if (liveStore()) throw 'Une réunion est déjà en cours.';
@@ -1640,10 +1748,15 @@ export function createMockBackend(): Backend {
       return changed;
     },
     list_tags: () => {
-      const counts = new Map<string, { tag: string; meetings: number }>();
+      const counts = new Map<string, TagCount>();
       for (const m of meetings) for (const t of m.tags ?? []) {
-        const c = counts.get(tagKey(t)) ?? { tag: t, meetings: 0 };
+        const c = counts.get(tagKey(t)) ?? { tag: t, meetings: 0, memos: 0 };
         c.meetings++;
+        counts.set(tagKey(t), c);
+      }
+      for (const m of memos) for (const t of m.tags) {
+        const c = counts.get(tagKey(t)) ?? { tag: t, meetings: 0, memos: 0 };
+        c.memos++;
         counts.set(tagKey(t), c);
       }
       const order = sortTags([...counts.values()].map((c) => c.tag));
@@ -2275,7 +2388,16 @@ export function createMockBackend(): Backend {
       }
       // Like the core: at most 100 sentences, then at most 100 notes, then at most 100 summary lines, then the extracts.
       const kind = (k: SearchHit['kind']) => hits.filter((h) => h.kind === k).slice(0, 100);
-      return [...kind('segment'), ...kind('note'), ...kind('report'), ...kind('extract')];
+      // The user's notes outside meetings, last (never sent to the agent).
+      for (const m of memos) {
+        if (a.projectId && m.project_id !== Number(a.projectId)) continue;
+        if (tag && !m.tags.some((t) => tagKey(t) === tagKey(tag))) continue;
+        const text = `${m.title}\n${m.body}`;
+        if (!fold(text).includes(fq)) continue;
+        const line = m.body.split('\n').find((l) => fold(l).includes(fq)) ?? m.title;
+        hits.push({ meeting_id: '', title: m.title || null, started_at: m.updated_at, kind: 'memo', snippet: line, ts: null, segment_id: null, memo_id: m.id });
+      }
+      return [...kind('segment'), ...kind('note'), ...kind('report'), ...kind('extract'), ...kind('memo')];
     },
     list_actions: (a) => {
       const f = (a.filter ?? {}) as ActionFilter;
@@ -2375,9 +2497,11 @@ export function createMockBackend(): Backend {
       });
       if (p.confidential) {
         for (const m of meetings) if (m.meeting.project_id === p.id) m.meeting.confidential = true;
+        for (const m of memos) if (m.project_id === p.id) m.confidential = true;
         forgetStatus(p.id);
       }
       emit('steno://meetings', null);
+      emit('steno://memos', null);
       return clone(p);
     },
     export_project: (a) => {
@@ -2411,8 +2535,15 @@ export function createMockBackend(): Backend {
       dst.context = merged;
       forgetStatus(dst.id);
       dst.files.push(...src.files.map((f) => ({ ...f, project_id: dst.id })));
+      for (const m of memos) {
+        if (m.project_id === src.id) {
+          m.project_id = dst.id;
+          if (dst.confidential) m.confidential = true;
+        }
+      }
       projects = projects.filter((x) => x.id !== src.id);
       emit('steno://meetings', null);
+      emit('steno://memos', null);
       return clone(dst);
     },
     export_project_markdown: (a) => {
@@ -2539,8 +2670,11 @@ export function createMockBackend(): Backend {
       } else {
         for (const m of ms) m.meeting.project_id = null;
       }
+      // Its notes stay, without a project.
+      for (const m of memos) if (m.project_id === p.id) m.project_id = null;
       projects = projects.filter((x) => x.id !== p.id);
       emit('steno://meetings', null);
+      emit('steno://memos', null);
       emitLive();
       return null;
     },

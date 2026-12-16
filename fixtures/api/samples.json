@@ -689,6 +689,9 @@
   "EventMap['steno://meetings']": [
     null
   ],
+  "EventMap['steno://memos']": [
+    null
+  ],
   "EventMap['steno://navigate']": [
     {
       "route": "/meetings"
@@ -1682,6 +1685,43 @@
       "title_source": null
     }
   ],
+  "Memo": [
+    {
+      "body": "Trois écrans, deux salles.",
+      "confidential": true,
+      "created_at": "2026-03-02T09:00:00+01:00",
+      "id": 1,
+      "project_id": 1,
+      "source": "typed",
+      "tags": [
+        "recrutement"
+      ],
+      "title": "Idée Hublot",
+      "updated_at": "2026-03-02T09:00:00+01:00"
+    },
+    {
+      "body": "",
+      "confidential": false,
+      "created_at": "2026-03-02T09:00:00+01:00",
+      "id": 1,
+      "project_id": null,
+      "source": "typed",
+      "tags": [],
+      "title": "",
+      "updated_at": "2026-03-02T09:00:00+01:00"
+    }
+  ],
+  "MemoFilter": [
+    {
+      "limit": 50,
+      "noProject": true,
+      "offset": 0,
+      "projectId": 1,
+      "publicOnly": true,
+      "query": "budget",
+      "tag": "recrutement"
+    }
+  ],
   "MergeCandidate": [
     {
       "confidential": false,
@@ -2671,6 +2711,7 @@
       "extract_id": 3,
       "kind": "segment",
       "meeting_id": "m1",
+      "memo_id": 5,
       "segment_id": 1,
       "snippet": "vendredi",
       "started_at": "2026-03-02T09:00:00+01:00",
@@ -3320,6 +3361,7 @@
   "TagCount": [
     {
       "meetings": 3,
+      "memos": 0,
       "tag": "recrutement"
     }
   ],

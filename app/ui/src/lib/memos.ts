@@ -1,0 +1,206 @@
+// Notes outside meetings (#1081): what the list shows for a note.
+import type { Memo, SearchHit } from './types';
+
+/** First line of the body that holds text, trimmed; `''` when there is none. */
+export function memoFirstLine(m: Pick<Memo, 'body'>): string {
+  return m.body.split('\n').map((l) => l.trim()).find(Boolean) ?? '';
+}
+
+/** What names a note in a list: its title, else its first line, else its creation date. */
+export function memoLabel(m: Pick<Memo, 'title' | 'body' | 'created_at'>, lang: string): string {
+  const title = m.title.trim();
+  if (title) return title;
+  const line = memoFirstLine(m);
+  if (line) return line;
+  const d = new Date(m.created_at);
+  if (!Number.isFinite(d.getTime())) return m.created_at;
+  return new Intl.DateTimeFormat(lang === 'en' ? 'en-GB' : 'fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }).format(d);
+}
+
+/**
+ * What names a note found by the search, by the rule of [`memoLabel`] with what the hit carries:
+ * its title, else the first line of its excerpt (without the ellipsis the excerpt starts with),
+ * else its date (`started_at`: when the note was last changed).
+ */
+export function memoHitLabel(h: Pick<SearchHit, 'title' | 'snippet' | 'started_at'>, lang: string): string {
+  return memoLabel({ title: h.title ?? '', body: h.snippet.replace(/^\s*(…|\.\.\.)/, ''), created_at: h.started_at }, lang);
+}
+
+/** What the user types in a note: its title and its body. */
+export type MemoText = { title: string; body: string };
+export type MemoField = keyof MemoText;
+const FIELDS: MemoField[] = ['title', 'body'];
+
+/** Wait after the last key before a note is saved, as for the meeting notepad. */
+export const MEMO_SAVE_AFTER_MS = 400;
+
+/** A note with neither a title nor a body (white space aside): the core refuses to create one. */
+export const blankMemo = (x: MemoText) => !x.title.trim() && !x.body.trim();
+
+/** What the note editor gives [`MemoAutosave`]: its fields, the API, and where results go. */
+export type MemoAutosaveIo = {
+  /** The text in the editor now. */
+  read: () => MemoText;
+  create: (text: MemoText) => Promise<Memo>;
+  update: (id: number, patch: Partial<MemoText>) => Promise<Memo>;
+  remove: (id: number) => Promise<unknown>;
+  /** A write went through: the note as stored now; `created` for the write that created it. */
+  stored: (m: Memo, created: boolean) => void;
+  failed: (e: unknown) => void;
+};
+
+/**
+ * Saves the note being edited (#1081). Every write, and every reload the editor asks for, goes
+ * through one queue: two writes never overlap, the note is created only once however fast the
+ * user types, and a reload never reads the note in the middle of one of the editor's own writes.
+ *
+ * - A new note (`creates`) is created at the first character that is not white space; the text
+ *   typed meanwhile is written once the core has answered. After a failed creation, it is tried
+ *   again like any save, [`MEMO_SAVE_AFTER_MS`] after the last change: not at every key, each
+ *   failure being reported.
+ * - The text is written [`MEMO_SAVE_AFTER_MS`] after the last change ([`typed`]), when a field is
+ *   left and when the editor is ([`save`], [`leave`]); only the fields that changed are sent.
+ * - A note is never written empty. One the user emptied is deleted when the editor is left.
+ * - A reload ([`merge`]) changes a field only when it has no unsaved change and no focus; the
+ *   value for a focused field waits until it is left ([`blurred`]).
+ */
+export class MemoAutosave {
+  /** The note, once loaded or created; `null` before. */
+  id: number | null = null;
+  /** The text as stored: last read or last written. */
+  private saved: MemoText = { title: '', body: '' };
+  /** Newer stored values seen while their field had focus. */
+  private later: Partial<MemoText> = {};
+  private timer: ReturnType<typeof setTimeout> | undefined;
+  private queue: Promise<unknown> = Promise.resolve();
+  private creating = false;
+  /** The last creation failed: the next one waits for the usual delay after typing. */
+  private createFailed = false;
+  /** The user changed the text in this editor (a note only looked at is never deleted). */
+  private touched = false;
+  /** Deleted, or left for good: nothing more is written. */
+  private done = false;
+  private readonly creates: boolean;
+
+  constructor(
+    private io: MemoAutosaveIo,
+    opts: { creates?: boolean } = {},
+  ) {
+    this.creates = opts.creates ?? true;
+  }
+
+  /** The note as read from the core: what the editor shows from now on. */
+  loaded(m: Memo): void {
+    this.id = m.id;
+    this.saved = { title: m.title, body: m.body };
+    this.later = {};
+  }
+
+  /** The user changed the text: saved shortly, or created now for a new note's first character. */
+  typed(): void {
+    if (this.done) return;
+    this.touched = true;
+    clearTimeout(this.timer);
+    if (this.id === null && this.creates && !this.creating && !this.createFailed && !blankMemo(this.io.read())) {
+      void this.save();
+      return;
+    }
+    this.timer = setTimeout(() => void this.save(), MEMO_SAVE_AFTER_MS);
+  }
+
+  /** Writes the text now (after the writes already queued), if it changed. */
+  save(): Promise<void> {
+    clearTimeout(this.timer);
+    if (this.id === null && this.creates && !blankMemo(this.io.read())) this.creating = true;
+    return this.run(() => this.write()).finally(() => (this.creating = false));
+  }
+
+  /** The editor goes away: the text is written, or the note deleted if the user emptied it. */
+  leave(): Promise<void> {
+    clearTimeout(this.timer);
+    return this.run(async () => {
+      if (this.done) return;
+      if (!blankMemo(this.io.read())) await this.write();
+      else if (this.id !== null && this.touched) {
+        // Not something the user asked for in so many words: a failure (already deleted
+        // elsewhere) is not reported.
+        await this.io.remove(this.id).catch(() => {});
+      }
+      this.done = true;
+    });
+  }
+
+  /** "Supprimer": deletes the note, after the writes already queued; nothing is written after. */
+  remove(): Promise<void> {
+    clearTimeout(this.timer);
+    return this.run(async () => {
+      if (this.id !== null) await this.io.remove(this.id);
+      this.done = true;
+    });
+  }
+
+  /** Runs `job` after the writes and reloads already queued, before the next ones. */
+  run<T>(job: () => Promise<T>): Promise<T> {
+    const p = this.queue.then(job);
+    this.queue = p.catch(() => {});
+    return p;
+  }
+
+  /**
+   * The note read again from the core: the fields it may change now, with their new value. A
+   * field with an unsaved change keeps it (written later over the core's copy); a focused one
+   * keeps its text until it is left.
+   */
+  merge(server: MemoText, focused: Record<MemoField, boolean>): Partial<MemoText> {
+    const local = this.io.read();
+    const set: Partial<MemoText> = {};
+    for (const f of FIELDS) {
+      delete this.later[f];
+      if (local[f] !== this.saved[f] || server[f] === this.saved[f]) continue;
+      if (focused[f]) this.later[f] = server[f];
+      else set[f] = this.saved[f] = server[f];
+    }
+    return set;
+  }
+
+  /** Field `f` was left: the newer stored value to show, if one came while it had focus and it was not changed. */
+  blurred(f: MemoField): string | undefined {
+    const v = this.later[f];
+    delete this.later[f];
+    if (v === undefined || this.io.read()[f] !== this.saved[f]) return undefined;
+    this.saved[f] = v;
+    return v;
+  }
+
+  private async write(): Promise<void> {
+    if (this.done) return;
+    const text = this.io.read();
+    if (blankMemo(text)) return;
+    try {
+      if (this.id === null) {
+        if (!this.creates) return;
+        let m: Memo;
+        try {
+          m = await this.io.create(text);
+        } catch (e) {
+          this.createFailed = true;
+          throw e;
+        }
+        this.createFailed = false;
+        this.id = m.id;
+        this.saved = text;
+        this.io.stored(m, true);
+        // What was typed while the core was creating it.
+        return await this.write();
+      }
+      const patch: Partial<MemoText> = {};
+      for (const f of FIELDS) if (text[f] !== this.saved[f]) patch[f] = text[f];
+      if (!Object.keys(patch).length) return;
+      const m = await this.io.update(this.id, patch);
+      Object.assign(this.saved, patch);
+      this.io.stored(m, false);
+    } catch (e) {
+      this.io.failed(e);
+    }
+  }
+}

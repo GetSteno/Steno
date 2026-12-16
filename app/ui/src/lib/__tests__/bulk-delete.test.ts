@@ -209,6 +209,8 @@ describe('several projects selected and deleted at once', () => {
     const d = dialog()!;
     expect(d.textContent).toContain('Supprimer 2 projets ?');
     expect(d.textContent).toContain('Leurs 4 réunions restent dans Sténo, sans projet.');
+    // Their notes outside meetings are never deleted with them, and the dialog says so.
+    expect(d.textContent).toContain('Les notes rangées dans ces projets restent dans Sténo, sans projet.');
     // Only detached: nothing to type, the confirmation is enabled.
     const typedBox = () => d.querySelector<HTMLInputElement>('input.input');
     expect(typedBox()).toBeNull();
@@ -220,7 +222,8 @@ describe('several projects selected and deleted at once', () => {
     await settle();
     expect(mocks.previewDeleteProjects).toHaveBeenLastCalledWith([1, 2], true);
     expect(d.textContent).toContain('Supprimer 1 projet ?');
-    expect(d.textContent).toContain('Leurs 2 réunions (transcriptions, comptes rendus, notes) seront supprimées définitivement.');
+    expect(d.textContent).toContain('Leurs 2 réunions (transcriptions, comptes rendus, notes de réunion) seront supprimées définitivement.');
+    expect(d.textContent).toContain('Les notes rangées dans ce projet restent dans Sténo, sans projet.');
     expect(d.textContent).toContain('1 projet ne sera pas supprimé :');
     const left = d.querySelector('ul[aria-label="Projets laissés de côté"]')!;
     expect(left.textContent).toContain('Nova');

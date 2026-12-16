@@ -30,11 +30,11 @@ test.describe('navigation', () => {
     }
   });
 
-  test('raccourcis ⌘1 à ⌘6', async ({ page }) => {
+  test('raccourcis ⌘1 à ⌘7', async ({ page }) => {
     await open(page);
     await page.locator('body').click({ position: { x: 900, y: 450 } });
-    const expected = ['/meetings', '/projects', '/live', '/search', '/actions', '/settings'];
-    for (const [i, path] of [1, 2, 3, 4, 5, 6].map((n, i) => [n, expected[i]] as const)) {
+    const expected = ['/meetings', '/notes', '/projects', '/live', '/search', '/actions', '/settings'];
+    for (const [i, path] of [1, 2, 3, 4, 5, 6, 7].map((n, i) => [n, expected[i]] as const)) {
       await page.locator('body').press(`ControlOrMeta+${i}`);
       await expect(page).toHaveURL(new RegExp(`#${path}`));
       // La recherche donne le focus à son champ : on le quitte pour que le raccourci suivant s'applique.
@@ -47,7 +47,7 @@ test.describe('navigation', () => {
   test('a change of screen titles the window and focuses the new heading', async ({ page }) => {
     await open(page);
     await expect(page).toHaveTitle('Réunions — Sténo');
-    await page.locator('body').press('ControlOrMeta+2');
+    await page.locator('body').press('ControlOrMeta+3');
     await expect(page).toHaveTitle('Projets — Sténo');
     await expect(main(page).getByRole('heading', { level: 1, name: 'Projets', exact: true })).toBeFocused();
 
@@ -57,7 +57,7 @@ test.describe('navigation', () => {
     await expect(main(page).getByRole('heading', { level: 1, name: 'Agent IA', exact: true })).toBeFocused();
 
     // Search keeps the focus in its field.
-    await page.locator('body').press('ControlOrMeta+4');
+    await page.locator('body').press('ControlOrMeta+5');
     await expect(page).toHaveTitle('Recherche — Sténo');
     await expect(main(page).locator('[data-search]')).toBeFocused();
   });

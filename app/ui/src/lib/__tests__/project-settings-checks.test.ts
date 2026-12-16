@@ -20,6 +20,7 @@ vi.mock('../api', () => ({
     listActions: async () => [],
     listDecisions: async () => [],
     listExtracts: async () => [],
+    listMemos: async () => [],
     listReportTemplates: async () => [],
     getSettings: async () => ({}),
     listRepos: async (): Promise<Partial<Repo>[]> => [

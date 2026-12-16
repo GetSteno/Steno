@@ -2299,3 +2299,113 @@ fn starting_confidential_elsewhere_takes_nothing_from_the_new_project() {
     assert_eq!((m.project_id, m.confidential, m.status.as_str()), (Some(b), true, "live"));
     assert!(core.project_detail(a).unwrap().status.is_none() && core.project_detail(b).unwrap().status.is_some());
 }
+
+fn memo_in(db: &Db, project_id: Option<i64>, confidential: bool) -> i64 {
+    use crate::db::memos::NewMemo;
+    db.insert_memo(&NewMemo { title: "Idée", body: "Trois écrans", project_id, confidential, source: "typed" }).unwrap().id
+}
+
+fn memo_confidential(db: &Db, id: i64) -> bool {
+    db.memo(id).unwrap().unwrap().confidential
+}
+
+#[test]
+fn a_memo_joining_a_confidential_project_becomes_confidential() {
+    let core = core();
+    let db = core.db();
+    let p = core.create_project("Nova").unwrap().project.id;
+    let _ = db.set_project_settings(p, &confidential_project()).unwrap();
+    let m = memo_in(db, None, false);
+    assert!(db.attach_memo(m, Some(p)).unwrap());
+    assert_eq!((db.memo(m).unwrap().unwrap().project_id, memo_confidential(db, m)), (Some(p), true));
+    // Already there: nothing moves.
+    assert!(!db.attach_memo(m, Some(p)).unwrap());
+    // Inserted straight into a confidential project: confidential from the start.
+    assert!(memo_confidential(db, memo_in(db, Some(p), false)));
+    // Unknown memo or project.
+    assert!(db.attach_memo(m + 100, None).is_err());
+    assert!(db.attach_memo(m, Some(p + 100)).is_err());
+}
+
+#[test]
+fn making_a_project_confidential_reaches_its_memos() {
+    let core = core();
+    let db = core.db();
+    let (p, other) = (core.create_project("Nova").unwrap().project.id, core.create_project("Hublot").unwrap().project.id);
+    let (inside, outside, elsewhere) = (memo_in(db, Some(p), false), memo_in(db, None, false), memo_in(db, Some(other), false));
+    let _ = db.set_project_settings(p, &confidential_project()).unwrap();
+    assert!(memo_confidential(db, inside));
+    assert!(!memo_confidential(db, outside) && !memo_confidential(db, elsewhere));
+}
+
+#[test]
+fn a_memo_stays_confidential_after_its_project_goes() {
+    let core = core();
+    let db = core.db();
+    let secret = || ProjectSettings { confidential: true, ..Default::default() };
+    // Project made public again.
+    let p = core.create_project("Nova").unwrap().project.id;
+    let m = memo_in(db, Some(p), false);
+    let _ = db.set_project_settings(p, &secret()).unwrap();
+    let _ = db.set_project_settings(p, &ProjectSettings::default()).unwrap();
+    assert!(memo_confidential(db, m));
+    // Memo moved out of the project.
+    assert!(db.attach_memo(m, None).unwrap());
+    assert!(memo_confidential(db, m));
+    // Project deleted.
+    let q = core.create_project("Hublot").unwrap().project.id;
+    let n = memo_in(db, Some(q), false);
+    let _ = db.set_project_settings(q, &secret()).unwrap();
+    let _ = db.delete_project(q, false).unwrap();
+    let kept = db.memo(n).unwrap().unwrap();
+    assert_eq!((kept.project_id, kept.confidential), (None, true));
+    // Nothing of it reaches what the agent reads.
+    let public = db.list_memos(&MemoFilter { public_only: true, ..Default::default() }).unwrap();
+    assert!(public.is_empty());
+}
+
+#[test]
+fn a_memo_in_a_confidential_project_cannot_be_made_public() {
+    let core = core();
+    let db = core.db();
+    let p = core.create_project("Nova").unwrap().project.id;
+    let m = memo_in(db, Some(p), false);
+    let _ = db.set_project_settings(p, &confidential_project()).unwrap();
+    let err = db.set_memo_confidential(m, false).unwrap_err().to_string();
+    assert_eq!(err, "le projet de cette note est confidentiel");
+    assert!(memo_confidential(db, m));
+    // Out of the project, the memo may be made public by the user.
+    db.attach_memo(m, None).unwrap();
+    db.set_memo_confidential(m, false).unwrap();
+    assert!(!memo_confidential(db, m));
+    db.set_memo_confidential(m, true).unwrap();
+    assert!(memo_confidential(db, m));
+    assert!(db.set_memo_confidential(m + 100, true).is_err());
+}
+
+#[test]
+fn merging_projects_moves_their_memos() {
+    let core = core();
+    let db = core.db();
+    let (from, into) = (core.create_project("Nova").unwrap().project.id, core.create_project("Hublot").unwrap().project.id);
+    let m = memo_in(db, Some(from), false);
+    let _ = db.merge_projects(from, into).unwrap();
+    assert_eq!((db.memo(m).unwrap().unwrap().project_id, memo_confidential(db, m)), (Some(into), false));
+    // Into a confidential project: confidential.
+    let (from, into) = (core.create_project("Orion").unwrap().project.id, core.create_project("Secret").unwrap().project.id);
+    let n = memo_in(db, Some(from), false);
+    let _ = db.set_project_settings(into, &confidential_project()).unwrap();
+    let _ = db.merge_projects(from, into).unwrap();
+    assert_eq!((db.memo(n).unwrap().unwrap().project_id, memo_confidential(db, n)), (Some(into), true));
+}
+
+#[test]
+fn an_archived_project_refuses_a_memo() {
+    let core = core();
+    let db = core.db();
+    let p = core.create_project("Nova").unwrap().project.id;
+    db.set_project_archived(p, true).unwrap();
+    let m = memo_in(db, None, false);
+    assert!(db.attach_memo(m, Some(p)).unwrap_err().to_string().contains("archivé"));
+    assert_eq!(db.memo(m).unwrap().unwrap().project_id, None);
+}

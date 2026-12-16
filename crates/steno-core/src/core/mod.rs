@@ -10,6 +10,9 @@ mod extracts;
 #[cfg(test)]
 mod extracts_tests;
 mod meetings;
+mod memos;
+#[cfg(test)]
+mod memos_tests;
 #[cfg(test)]
 mod notepad_tests;
 mod people;
@@ -42,6 +45,7 @@ pub(crate) use bulk::{checked_meeting_ids, checked_project_ids};
 pub(crate) use capabilities::LOCAL_ONLY;
 pub use capabilities::{AgentCapabilities, LocalOnly};
 pub use extracts::{EXTRACT_FORMATS, MARK_AFTER_S, MARK_BEFORE_S};
+pub use memos::MemoInput;
 pub(crate) use projects::{MAX_NAME_CHARS as MAX_PROJECT_NAME_CHARS, join_series_project};
 pub(crate) use requests::{create_request, run_control};
 #[cfg(test)]

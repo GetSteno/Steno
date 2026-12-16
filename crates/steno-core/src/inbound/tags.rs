@@ -37,6 +37,16 @@ pub(crate) fn filter_key(s: &str) -> Option<String> {
 /// Refuses a tag of more than [`MAX_TAG_CHARS`] characters once cleaned, and more than
 /// [`MAX_MEETING_TAGS`] tags once repeats are left out.
 pub(crate) fn checked(tags: &[String]) -> Result<Vec<String>> {
+    checked_on(tags, false)
+}
+
+/// [`checked`] for the tags of a memo: the same rules, and « trop d'étiquettes sur une note ».
+pub(crate) fn checked_memo(tags: &[String]) -> Result<Vec<String>> {
+    checked_on(tags, true)
+}
+
+/// [`checked`], naming what carries the tags (a memo or a meeting) when there are too many.
+fn checked_on(tags: &[String], memo: bool) -> Result<Vec<String>> {
     let mut out = vec![];
     let mut seen = HashSet::new();
     for t in tags {
@@ -49,7 +59,11 @@ pub(crate) fn checked(tags: &[String]) -> Result<Vec<String>> {
         }
     }
     if out.len() > MAX_MEETING_TAGS {
-        return Err(anyhow!("trop d'étiquettes sur une réunion (plus de {MAX_MEETING_TAGS})"));
+        return Err(if memo {
+            anyhow!("trop d'étiquettes sur une note (plus de {MAX_MEETING_TAGS})")
+        } else {
+            anyhow!("trop d'étiquettes sur une réunion (plus de {MAX_MEETING_TAGS})")
+        });
     }
     Ok(out)
 }

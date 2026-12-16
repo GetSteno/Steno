@@ -14,7 +14,7 @@ import type {
   AgentCapabilities, LocalModelStatus, ImportOutcome, OpenedMeetingFile, SharePreview, BulkOutcome,
   ProjectFilePreview, ProjectFileExport, ProjectImportOutcome, MergeOutcome,
   ShareSelection, SelectionShare, SelectionArchive, SavedSelectionArchive, ArchivePreview, ArchiveImportOutcome, Extract,
-  RecordingImport, RecordingPreview, TranscriptPreview, TranscriptImported, TranscriptBatchPreview, TranscriptBatchOutcome, Chapter, ExtractSuggestion, TagCount, Person, PersonSummary,
+  RecordingImport, RecordingPreview, TranscriptPreview, TranscriptImported, TranscriptBatchPreview, TranscriptBatchOutcome, Chapter, ExtractSuggestion, TagCount, Person, PersonSummary, Memo, MemoFilter,
 } from './types';
 import { normalizeLiveState, normalizeSettings } from './listening';
 import { ApiError, apiError } from './errors';
@@ -393,8 +393,22 @@ export const api = {
   setMeetingTags: (id: string, tags: string[]) => call<string[]>('set_meeting_tags', { id, tags }),
   /** Adds and removes tags on several meetings; returns how many changed. */
   tagMeetings: (ids: string[], add: string[], remove: string[]) => call<number>('tag_meetings', { ids, add, remove }),
-  /** Every tag used on a meeting, with its number of meetings. */
+  /** Every tag used on a meeting or a note, with its number of meetings and of notes. */
   listTags: () => call<TagCount[]>('list_tags'),
+  /** The notes outside meetings (#1081), most recently changed first. */
+  listMemos: (filter?: MemoFilter) => call<Memo[]>('list_memos', { filter }),
+  getMemo: (id: number) => call<Memo>('get_memo', { id }),
+  createMemo: (input: { title?: string; body?: string; projectId?: number | null; confidential?: boolean }) =>
+    call<Memo>('create_memo', input),
+  /** A field left out stays as it is; `projectId: null` takes the note out of its project. */
+  updateMemo: (id: number, patch: { title?: string; body?: string; projectId?: number | null; confidential?: boolean }) =>
+    // The app reads an absent and a null `projectId` alike, so `clearProject` says it apart there.
+    call<Memo>('update_memo', patch.projectId === null ? { id, ...patch, clearProject: true } : { id, ...patch }),
+  deleteMemo: (id: number) => call<null>('delete_memo', { id }),
+  /** Gives the note exactly these tags; returns them as saved. */
+  setMemoTags: (id: number, tags: string[]) => call<string[]>('set_memo_tags', { id, tags }),
+  /** The note as Markdown. */
+  exportMemo: (id: number) => call<string>('export_memo', { id }),
   /** A person's page (#1035): their meetings, open actions and decisions; null when no meeting holds that name. */
   getPerson: (key: string) => call<Person | null>('get_person', { key }),
   /** The people whose name contains `query`, most recently met first (at most 20). */

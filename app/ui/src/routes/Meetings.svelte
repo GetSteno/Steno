@@ -23,7 +23,7 @@
   import SelectionBar from '../lib/components/SelectionBar.svelte';
   import BulkDeleteDialog, { type BulkDeleteRequest } from '../lib/components/BulkDeleteDialog.svelte';
   import BulkTagDialog, { type BulkTagRequest } from '../lib/components/BulkTagDialog.svelte';
-  import { tagKey } from '../lib/tags';
+  import { meetingTags, tagKey } from '../lib/tags';
 
   let query = $state('');
   let period = $state<'all' | '7' | '30' | 'custom'>('all');
@@ -39,7 +39,7 @@
   let tagList = $state<TagCount[]>([]);
   async function loadTags() {
     try {
-      tagList = (await api.listTags()) ?? [];
+      tagList = meetingTags(await api.listTags());
     } catch {
       tagList = [];
     }

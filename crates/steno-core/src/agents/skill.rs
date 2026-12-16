@@ -368,9 +368,17 @@ mod tests {
         assert!(fm.lines().any(|l| l == "name: steno"));
         assert!(fm.lines().any(|l| l.starts_with("description: ") && l.len() < 1100));
         // Chaque outil cité existe dans le serveur MCP.
-        for tool in
-            ["search_meetings", "get_meeting", "get_report", "get_transcript", "list_decisions", "list_actions", "list_report_templates"]
-        {
+        for tool in [
+            "search_meetings",
+            "get_meeting",
+            "get_report",
+            "get_transcript",
+            "list_decisions",
+            "list_actions",
+            "list_report_templates",
+            "list_notes",
+            "get_note",
+        ] {
             assert!(SKILL_MD.contains(tool), "{tool}");
         }
         // Installed on macOS and Linux alike, for meetings in any call app.

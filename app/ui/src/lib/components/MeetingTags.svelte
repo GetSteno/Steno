@@ -4,7 +4,7 @@
   import { onMount } from 'svelte';
   import { api, onEvent } from '../api';
   import { t } from '../i18n.svelte';
-  import { MAX_TAG_CHARS } from '../tags';
+  import { MAX_TAG_CHARS, meetingTags } from '../tags';
   import { toastError } from '../ui.svelte';
   import TagInput from './TagInput.svelte';
 
@@ -21,7 +21,7 @@
   let known = $state<string[]>([]);
   async function loadKnown() {
     try {
-      known = ((await api.listTags()) ?? []).map((x) => x.tag);
+      known = meetingTags(await api.listTags()).map((x) => x.tag);
     } catch {
       known = [];
     }

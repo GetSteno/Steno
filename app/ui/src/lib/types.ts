@@ -30,8 +30,35 @@ export type MeetingSummary = Meeting & {
   tags?: string[];
 };
 
-/** A tag used on meetings, with how many meetings have it (`list_tags`). */
-export type TagCount = { tag: string; meetings: number };
+/** A tag used on meetings or notes, with how many meetings and notes have it (`list_tags`); `meetings` is 0 for a tag only notes use. */
+export type TagCount = { tag: string; meetings: number; memos: number };
+
+/** A note outside meetings (#1081): typed by the user, filed in a project or not, tagged, confidential or not. */
+export type Memo = {
+  id: number;
+  /** One line, may be empty. */
+  title: string;
+  /** Markdown as typed. */
+  body: string;
+  project_id: number | null;
+  confidential: boolean;
+  /** `typed` for a note written by the user. */
+  source: string;
+  tags: string[];
+  created_at: string;
+  updated_at: string;
+};
+
+/** The filter of `list_memos`: everything unset keeps every note; `query` searches the title and the body. */
+export type MemoFilter = {
+  query?: string;
+  projectId?: number;
+  noProject?: boolean;
+  tag?: string;
+  publicOnly?: boolean;
+  limit?: number;
+  offset?: number;
+};
 
 /** A person met in meetings (#1035), as a link to their page (`#/people/<key>`). */
 export type PersonRef = { key: string; name: string };
@@ -434,13 +461,15 @@ export type SearchHit = {
   meeting_id: string;
   title: string | null;
   started_at: string;
-  kind: 'segment' | 'report' | 'note' | 'extract';
+  kind: 'segment' | 'report' | 'note' | 'extract' | 'memo';
   snippet: string;
   ts: string | null;
   /** The sentence a `segment` hit comes from, or an `extract` hit's first one (the transcript opens at it); null for a report. */
   segment_id: number | null;
   /** The extract an `extract` hit is; absent for the other kinds. */
   extract_id?: number | null;
+  /** The note a `memo` hit is (its `meeting_id` is then empty); absent for the other kinds. */
+  memo_id?: number | null;
 };
 
 export type LiveState = {
@@ -1107,6 +1136,8 @@ export type EventMap = {
   'steno://request': Request;
   'steno://report': { meeting_id: string; version: number };
   'steno://meetings': null;
+  /** A note was created, changed, tagged or deleted: the notes lists read again. */
+  'steno://memos': null;
   'steno://update': UpdateStatus;
   'steno://navigate': { route: string };
   'steno://settings': Settings;

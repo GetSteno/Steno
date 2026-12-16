@@ -1435,3 +1435,34 @@ fn person_merges_migration() {
     db.delete_all().unwrap();
     assert!(db.person_merges().unwrap().is_empty());
 }
+
+#[test]
+fn memos_migration_keeps_existing_data() {
+    use rusqlite_migration::{M, Migrations};
+    let mut conn = Connection::open_in_memory().unwrap();
+    conn.pragma_update(None, "foreign_keys", "ON").unwrap();
+    // Every migration before `032_memos.sql`.
+    Migrations::new(MIGRATIONS[..30].iter().map(|sql| M::up(sql)).collect()).to_latest(&mut conn).unwrap();
+    conn.execute_batch(
+        "INSERT INTO meetings (id, title, started_at, status, confidential) VALUES ('old', 'Daily', '2026-11-02T09:30:00+01:00', 'done', 0);
+         INSERT INTO notes (meeting_id, ts, text, source) VALUES ('old', '2026-11-02T09:31:00+01:00', 'Penser au budget', 'user');",
+    )
+    .unwrap();
+    migrations().to_latest(&mut conn).unwrap();
+    let db = Db { conn: Arc::new(Mutex::new(conn)), path: None };
+    assert!(db.get_meeting("old").unwrap().is_some());
+    assert_eq!(db.notes("old").unwrap().iter().map(|n| n.text.as_str()).collect::<Vec<_>>(), ["Penser au budget"]);
+    let count = |table: &str| -> i64 { db.with(|c| c.query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |r| r.get(0))).unwrap() };
+    assert_eq!(count("memos"), 0);
+
+    let m =
+        db.insert_memo(&memos::NewMemo { title: "Idée", body: "Texte", project_id: None, confidential: false, source: "typed" }).unwrap();
+    db.with(|c| c.execute("INSERT INTO memo_tags (memo_id, tag, tag_key) VALUES (?1, 'Nova', 'nova')", [m.id])).unwrap();
+    assert_eq!((count("memos"), count("memo_tags")), (1, 1));
+    db.delete_all().unwrap();
+    assert_eq!((count("memos"), count("memo_tags")), (0, 0));
+    assert_eq!(
+        db.with(|c| c.query_row("SELECT COUNT(*) FROM memos_fts WHERE memos_fts MATCH 'texte'", [], |r| r.get::<_, i64>(0))).unwrap(),
+        0
+    );
+}

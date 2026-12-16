@@ -286,8 +286,15 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
   give this page.
 - **History**: full-text search, decisions and actions, natural-language questions, and a
   read-only MCP server (`steno mcp`) for your agents, which also exposes projects (status, open
-  actions with their checks, standing decisions) and your extracts, and filters every tool by
-  project.
+  actions with their checks, standing decisions), your extracts and your notes outside meetings
+  (`list_notes`, `get_note`), and filters every tool by project.
+- **Notes outside meetings**: the "Notes" section (second in the sidebar) keeps what is not a
+  meeting: a title, a Markdown text saved as you type, your own tags (the same list as meetings),
+  an optional project and a "Confidential" switch. A note in a confidential project is
+  confidential, and stays so if the project is deleted, moved or made public. Search, the tag
+  filter and project pages find them, and "Export as Markdown" saves one as a file. Retention
+  never deletes notes; "Delete everything" does. Your agent reads the non-confidential ones
+  through `steno mcp` (`list_notes`, `get_note`).
 - **Sténo in your agent**: a skill and the MCP server installed in one click in Claude Code,
   Codex… ("*rewrite yesterday's summary as a client email*", "*what are my open actions?*",
   "*where does project Orion stand?*", "*stick to project Orion*").
@@ -571,7 +578,7 @@ in the log (`RUST_LOG=debug`) and every other environment variable Sténo reads:
 | Where | What |
 |---|---|
 | Menu bar (status bar on Linux) | Start / stop listening, in-person meeting, pause, mute mic, latest answers, open Sténo |
-| Window | Meetings (summary, transcript, requests, notes, context), Projects, Live, Search, Decisions & actions, Settings · zoom ⌘+ / ⌘− / ⌘0 (Linux: Ctrl) |
+| Window | Meetings (summary, transcript, requests, notes, context), Notes, Projects, Live, Search, Decisions & actions, Settings · zoom ⌘+ / ⌘− / ⌘0 (Linux: Ctrl) |
 | Voice | "*Hey Sténo, search / check / take a note / summarize / cancel…*", "*Hey Sténo, stop listening*" (French or English; wake word and verbs are configurable) |
 | Shortcuts | ⌃⌥S start/stop · ⌃⌥Space aside (hold) · ⌃⌥N quick note · ⌃⌥M mark this moment in the notes (Linux: Ctrl+Alt+…, or `steno-app --toggle / --start / --stop / --aside / --note / --mark` bound in the desktop settings). A shortcut that cannot be registered (taken by another app, misspelled) is reported once by a notification and no longer shown in the menu |
 | CLI | `steno ask "what did we decide about the export?"` · `steno export <id> [--format txt|srt|vtt]` · `steno export <id> --format steno [--transcript] [--password-file <file>] [--out <dir>]` · `steno export-project <id> [--transcript] [--password-file <file>] [--out <dir>]` · `steno import <file>.steno [--project <id>] [--confidential] [--update] [--password-file <file>]` · `steno import <file>.steno --merge-into <meeting id>` · `steno export-selection --meetings <id>… | --projects <id>… --out <dir> [--transcript] [--password-file <file>]` · `steno import <file>.zip [--project <id>] [--confidential] [--update] [--password-file <file>]` · `steno import <recording or transcript> [--title <title>] [--date <date>] [--project <id or name>] [--confidential] [--context <text>]` · `steno import <folder or Granola export.csv> [--project <id or name>] [--confidential]` · `steno meetings delete <id>… [--yes]` · `steno doctor` · `steno mcp` · `steno mcp call <tool>` · `steno listen status | start [--title <title>] [--project <id or name>] | stop` · `steno skill install` · every command: [`docs/cli.md`](docs/cli.md) |
@@ -616,11 +623,15 @@ The interface language and the consent message are shared when the file has them
   600), without the asides, never for a confidential meeting (marking a meeting confidential
   deletes it), deleted with the meeting, by the transcript retention or with "Delete the audio".
   It is in no export, `.steno` file, MCP tool or prompt ([`docs/decisions.md`](docs/decisions.md), D-004).
+- **Notes outside meetings** (the "Notes" section) are stored on your computer like meetings.
+  A confidential note never leaves it: no AI call, and `steno mcp` answers "note not found"
+  as for an unknown one. Only the non-confidential ones are readable by your agent, through
+  `steno mcp`, read-only.
 - **Everything is stored locally**: database `~/Library/Application Support/Steno/steno.db` on
   macOS, `~/.local/share/Steno/steno.db` on Linux (mode 600). No Sténo server, no telemetry,
   no account. Every file and folder Sténo keeps, and the ones you can add to customise it:
   [`docs/files.md`](docs/files.md).
-- **Delete everything** (Settings → Privacy) erases meetings, projects, saved repositories and
+- **Delete everything** (Settings → Privacy) erases meetings, notes outside meetings, projects, saved repositories and
   connectors, backups and logs, and rewrites the database so no deleted text is left in it.
   Settings are kept; Claude Code and Codex sessions are cleaned, not the history of other agent
   CLIs (exact scope in [`SECURITY.md`](SECURITY.md)).

@@ -85,7 +85,7 @@ function colourOf(source: string, selector: string): string {
   return name;
 }
 
-// The ⌘1…⌘6 hint is only visible on a hovered row: its background is the hover tint, or the selected
+// The ⌘1…⌘7 hint is only visible on a hovered row: its background is the hover tint, or the selected
 // row's tint (its lightest stop) when the hovered row is the current section.
 const selectedTint = Math.max(...[...block(shell, '.item.active').matchAll(/rgba\(255,\s*255,\s*255,\s*([\d.]+)\)/g)].map((m) => Number(m[1])));
 const hoverBackgrounds = (vars: Record<string, string>) =>

@@ -166,6 +166,8 @@ pub struct TagCount {
     /// As shown (the spelling every meeting with it shares).
     pub tag: String,
     pub meetings: i64,
+    #[serde(default)]
+    pub memos: i64,
 }
 
 /// A person met in meetings (#1035), as a link: the page `get_person` opens with `key`.
@@ -611,6 +613,9 @@ pub struct SearchHit {
     /// The extract an `extract` hit is; `None` for the other kinds.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub extract_id: Option<i64>,
+    /// The note a `memo` hit is (its `meeting_id` is then empty); `None` for the other kinds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub memo_id: Option<i64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -929,4 +934,47 @@ pub struct SuggestedMeeting {
     pub id: String,
     pub title: Option<String>,
     pub started_at: String,
+}
+
+/// A note outside meetings (`memos`, issue #1081).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Memo {
+    pub id: i64,
+    /// One line, 500 characters at most; may be empty.
+    pub title: String,
+    /// Markdown kept as typed, 1 MiB at most.
+    pub body: String,
+    pub project_id: Option<i64>,
+    pub confidential: bool,
+    /// `typed` for a note written by the user.
+    pub source: String,
+    pub tags: Vec<String>,
+    /// RFC 3339, UTC.
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+/// Which memos to list ([`crate::Db::list_memos`]); everything unset keeps every memo.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MemoFilter {
+    /// Words to look for in the title and the body.
+    #[serde(default)]
+    pub query: Option<String>,
+    #[serde(default)]
+    pub project_id: Option<i64>,
+    /// Only the memos filed in no project.
+    #[serde(default)]
+    pub no_project: bool,
+    /// Only the memos carrying this tag (compared without case).
+    #[serde(default)]
+    pub tag: Option<String>,
+    /// Leave out the confidential memos and those filed in a confidential project (the rule of
+    /// [`crate::Db::public_memo`], what `steno mcp` may read).
+    #[serde(default)]
+    pub public_only: bool,
+    #[serde(default)]
+    pub limit: Option<i64>,
+    #[serde(default)]
+    pub offset: Option<i64>,
 }

@@ -1,0 +1,72 @@
+// Notes outside meetings (issue #1081), by keyboard only, against the fake backend (mock.ts):
+// write a note, tag it, file it in a project, find it with Search, open it from the hit, delete it.
+import { expect, test } from '@playwright/test';
+
+test('write, tag, find and delete a note, by keyboard only', async ({ page }) => {
+  await page.goto('/#/notes');
+  const main = page.locator('main');
+  await expect(main.getByRole('heading', { name: 'Notes', exact: true })).toBeVisible();
+  const list = main.getByRole('region', { name: 'Liste des notes' });
+  await expect(list.getByRole('link', { name: /Atelier du jeudi/ })).toBeVisible();
+
+  // « Nouvelle note » is a link: Enter opens the empty editor.
+  await list.getByRole('link', { name: 'Nouvelle note', exact: true }).focus();
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/#\/notes\/new/);
+  const editor = main.getByRole('region', { name: 'Détail de la note' });
+  const title = editor.getByRole('textbox', { name: 'Titre de la note' });
+  // A new note focuses its body once mounted: wait for it, or it could take the focus back from the title.
+  await expect(editor.getByRole('textbox', { name: 'Texte de la note' })).toBeFocused();
+  await title.focus();
+  await page.keyboard.type('Plan de la rétro');
+  // The note is created on the first input: the route becomes /notes/<id>.
+  await expect(page).toHaveURL(/#\/notes\/\d+/);
+  const body = editor.getByRole('textbox', { name: 'Texte de la note' });
+  await body.focus();
+  await page.keyboard.type('Revoir les indicateurs de la rétrospective de février.');
+  await expect(list.getByRole('link', { name: /Plan de la rétro/ })).toBeVisible();
+
+  // Tag « idée ».
+  const tags = editor.getByRole('combobox', { name: 'Étiquettes de la note : ajouter' });
+  await tags.focus();
+  await page.keyboard.type('idée');
+  await page.keyboard.press('Enter');
+  await expect(editor.getByRole('group', { name: 'Étiquettes de la note' })).toContainText('idée');
+
+  // Project ORION: a focused closed <select> changes with the keyboard.
+  const project = editor.getByRole('combobox', { name: 'Projet de la note' });
+  await project.focus();
+  await page.keyboard.type('OR'); // type-ahead on the closed select
+  await expect(project.locator('option:checked')).toHaveText('ORION');
+  await expect(list.getByRole('link', { name: /Plan de la rétro/ })).toContainText('ORION');
+  await expect(list.getByRole('link', { name: /Plan de la rétro/ })).toContainText('idée');
+
+  // Leaving the editor flushes the autosave, so the body is saved before Search looks for it.
+  // Search finds it by its text, and the hit opens the note.
+  await page.goto('/#/search');
+  await page.getByRole('searchbox', { name: 'Rechercher dans toutes les réunions' }).focus();
+  await page.keyboard.type('rétrospective de février');
+  await page.keyboard.press('Enter');
+  const hit = page.locator('a.hit', { hasText: 'Plan de la rétro' });
+  await expect(hit).toBeVisible();
+  await expect(hit.locator('.kind')).toHaveText('Note');
+  await hit.focus();
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/#\/notes\/\d+/);
+  const editor2 = page.locator('main').getByRole('region', { name: 'Détail de la note' });
+  await expect(editor2.getByRole('textbox', { name: 'Titre de la note' })).toHaveValue('Plan de la rétro');
+
+  // Menu « ⋯ »: export is offered; then delete with confirmation.
+  await editor2.getByRole('button', { name: 'Actions sur la note' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('menuitem', { name: 'Exporter en Markdown' })).toBeVisible();
+  await page.keyboard.press('End');
+  await expect(page.getByRole('menuitem', { name: 'Supprimer' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  const confirm = page.getByRole('dialog', { name: 'Supprimer cette note ?' });
+  await confirm.getByRole('button', { name: 'Supprimer', exact: true }).focus();
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/#\/notes$/);
+  await expect(page.locator('main').getByRole('link', { name: /Plan de la rétro/ })).toHaveCount(0);
+  await expect(page.locator('main').getByRole('link', { name: /Atelier du jeudi/ })).toBeVisible();
+});
