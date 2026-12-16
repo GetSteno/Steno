@@ -111,6 +111,37 @@ impl Db {
         Ok(self.with(|c| c.execute("DELETE FROM memos WHERE id=?1", [id]))? > 0)
     }
 
+    /// The notes the full-text query `q` (already built by `fts_query`) matches, best first, as
+    /// `memo` hits (`meeting_id` empty, `memo_id` set). Confidential notes included: only the
+    /// user's own search calls this (`search_filtered`), never what the agent or the MCP server
+    /// reads. `tag`: the key of the tag the notes must have.
+    pub(crate) fn search_memos(&self, q: &str, limit: i64, project_id: Option<i64>, tag: Option<&str>) -> Result<Vec<SearchHit>> {
+        self.with(|c| {
+            let mut st = c.prepare(&format!(
+                "SELECT m.id, m.title, m.updated_at, snippet(memos_fts, -1, '', '', '…', 16) \
+                 FROM memos_fts JOIN memos m ON m.id = memos_fts.rowid \
+                 WHERE memos_fts MATCH ?1 AND (?3 IS NULL OR m.project_id = ?3) AND (?4 IS NULL OR {}) \
+                 ORDER BY bm25(memos_fts) LIMIT ?2",
+                memo_has_tag(4)
+            ))?;
+            let rows = st.query_map(rusqlite::params![q, limit, project_id, tag], |r| {
+                let title: String = r.get(1)?;
+                Ok(SearchHit {
+                    meeting_id: String::new(),
+                    title: if title.is_empty() { None } else { Some(title) },
+                    started_at: r.get(2)?,
+                    kind: "memo".into(),
+                    snippet: r.get(3)?,
+                    ts: None,
+                    segment_id: None,
+                    extract_id: None,
+                    memo_id: Some(r.get(0)?),
+                })
+            })?;
+            rows.collect::<rusqlite::Result<Vec<_>>>()
+        })
+    }
+
     /// Memos, most recently updated first.
     pub fn list_memos(&self, f: &MemoFilter) -> Result<Vec<Memo>> {
         let mut sql = format!("SELECT {MEMO_COLS} FROM memos m WHERE 1=1");

@@ -434,13 +434,15 @@ export type SearchHit = {
   meeting_id: string;
   title: string | null;
   started_at: string;
-  kind: 'segment' | 'report' | 'note' | 'extract';
+  kind: 'segment' | 'report' | 'note' | 'extract' | 'memo';
   snippet: string;
   ts: string | null;
   /** The sentence a `segment` hit comes from, or an `extract` hit's first one (the transcript opens at it); null for a report. */
   segment_id: number | null;
   /** The extract an `extract` hit is; absent for the other kinds. */
   extract_id?: number | null;
+  /** The note a `memo` hit is (its `meeting_id` is then empty); absent for the other kinds. */
+  memo_id?: number | null;
 };
 
 export type LiveState = {

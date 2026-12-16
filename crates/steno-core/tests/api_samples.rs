@@ -1047,6 +1047,7 @@ fn samples() -> Value {
         ts: full.then(|| AT.into()),
         segment_id: full.then_some(1),
         extract_id: full.then_some(3),
+        memo_id: full.then_some(5),
     };
     let connector = Connector {
         id: 1,

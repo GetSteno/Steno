@@ -48,7 +48,7 @@ impl Db {
     }
 
     /// [`Db::search`] limited to one project's meetings (`None`: all of them). The user's own
-    /// search also finds their extracts by title or comment (`extract` hits, last).
+    /// search also finds their extracts by title or comment (`extract` hits) and their notes outside meetings (`memo` hits, last).
     pub fn search_in(&self, query: &str, limit: i64, project_id: Option<i64>) -> Result<Vec<SearchHit>> {
         self.search_filtered(query, limit, project_id, None)
     }
@@ -60,6 +60,9 @@ impl Db {
         let tag = tag.and_then(crate::inbound::tags::filter_key);
         let mut hits = self.search_fts(&q, limit, true, project_id, tag.as_deref())?;
         hits.extend(self.search_extracts(query, limit, project_id, tag.as_deref())?);
+        // The user's own notes outside meetings, confidential ones included: this is the only
+        // search that reads them.
+        hits.extend(self.search_memos(&q, limit, project_id, tag.as_deref())?);
         Ok(hits)
     }
 
@@ -121,6 +124,7 @@ impl Db {
                     ts: r.get(4)?,
                     segment_id: Some(r.get(5)?),
                     extract_id: None,
+                    memo_id: None,
                 })
             })?;
             for h in rows {
@@ -144,6 +148,7 @@ impl Db {
                     ts: r.get(4)?,
                     segment_id: None,
                     extract_id: None,
+                    memo_id: None,
                 })
             })?;
             for h in rows {
@@ -166,6 +171,7 @@ impl Db {
                     ts: None,
                     segment_id: None,
                     extract_id: None,
+                    memo_id: None,
                 })
             })?;
             for h in rows {

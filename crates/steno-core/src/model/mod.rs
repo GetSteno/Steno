@@ -613,6 +613,9 @@ pub struct SearchHit {
     /// The extract an `extract` hit is; `None` for the other kinds.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub extract_id: Option<i64>,
+    /// The note a `memo` hit is (its `meeting_id` is then empty); `None` for the other kinds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub memo_id: Option<i64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

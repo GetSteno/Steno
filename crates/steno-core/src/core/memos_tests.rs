@@ -248,3 +248,75 @@ fn list_memos_filters() {
     assert_eq!(f(MemoFilter { no_project: true, ..Default::default() }), ["Courses"]);
     assert_eq!(f(MemoFilter { query: Some("écrans".into()), ..Default::default() }), ["Idée Hublot"]);
 }
+
+#[test]
+fn the_search_finds_memos_by_title_and_body() {
+    let core = core();
+    let nova = project(&core, "Nova", false);
+    let secret = project(&core, "Hublot", true);
+    let a = core.create_memo(MemoInput { project_id: Some(Some(nova)), ..input("Budget Nova", "Trois écrans") }).unwrap();
+    core.set_memo_tags(a.id, &["Idée".to_string()]).unwrap();
+    let b = core.create_memo(MemoInput { project_id: Some(Some(secret)), ..input("", "Le budget du hublot") }).unwrap();
+    core.create_memo(input("Courses", "Du pain")).unwrap();
+    set_updated(&core, a.id, "2026-12-01T10:00:00+01:00");
+
+    let hits = core.db().search("budget", 100).unwrap();
+    let memos: Vec<_> = hits.iter().filter(|h| h.kind == "memo").collect();
+    assert_eq!(memos.len(), 2, "{hits:?}");
+    let by_title = memos.iter().find(|h| h.memo_id == Some(a.id)).unwrap();
+    assert_eq!((by_title.meeting_id.as_str(), by_title.title.as_deref(), by_title.ts.clone(), by_title.segment_id), ("", Some("Budget Nova"), None, None));
+    assert_eq!(by_title.started_at, "2026-12-01T10:00:00+01:00");
+    // Confidential memos are the user's own: found. An empty title is `None`.
+    let by_body = memos.iter().find(|h| h.memo_id == Some(b.id)).unwrap();
+    assert_eq!(by_body.title, None);
+    assert!(by_body.snippet.contains("budget"), "{}", by_body.snippet);
+    // Diacritics and prefixes, as for the other kinds.
+    assert_eq!(core.db().search("ecran", 100).unwrap().iter().filter(|h| h.kind == "memo").count(), 1);
+
+    let in_nova = core.db().search_in("budget", 100, Some(nova)).unwrap();
+    assert_eq!(in_nova.iter().filter(|h| h.kind == "memo").map(|h| h.memo_id).collect::<Vec<_>>(), vec![Some(a.id)]);
+    let tagged = core.db().search_filtered("budget", 100, None, Some("#idée")).unwrap();
+    assert_eq!(tagged.iter().filter(|h| h.kind == "memo").map(|h| h.memo_id).collect::<Vec<_>>(), vec![Some(a.id)]);
+    assert!(core.db().search_filtered("budget", 100, None, Some("autre")).unwrap().iter().all(|h| h.kind != "memo"));
+    // The limit applies per kind.
+    assert_eq!(core.db().search("budget", 1).unwrap().iter().filter(|h| h.kind == "memo").count(), 1);
+    // A deleted memo is not found any more.
+    core.delete_memo(a.id).unwrap();
+    assert_eq!(core.db().search("budget", 100).unwrap().iter().filter(|h| h.kind == "memo").count(), 1);
+}
+
+#[test]
+fn memos_never_reach_the_agent_or_mcp_searches() {
+    let core = core();
+    core.create_memo(input("Budget Nova", "Trois écrans pour le budget")).unwrap();
+    let p = project(&core, "Hublot", true);
+    core.create_memo(MemoInput { project_id: Some(Some(p)), ..input("Budget Hublot", "") }).unwrap();
+    let db = core.db();
+    assert!(db.search("budget", 50).unwrap().iter().any(|h| h.kind == "memo"));
+    assert!(db.search_public("budget", 50).unwrap().iter().all(|h| h.kind != "memo"));
+    assert!(db.search_public_in("budget", 50, Some(p)).unwrap().iter().all(|h| h.kind != "memo"));
+    assert!(db.search_public_filtered("budget", 50, None, None).unwrap().iter().all(|h| h.kind != "memo"));
+    assert!(db.search_relevant("quel budget pour les écrans", 50).unwrap().iter().all(|h| h.kind != "memo"));
+    assert!(db.search_relevant_in("quel budget pour les écrans", 50, RequestScope::AllMeetings).unwrap().iter().all(|h| h.kind != "memo"));
+}
+
+#[test]
+fn fts_syntax_in_the_query_does_not_fail() {
+    let core = core();
+    let m = core.create_memo(input("Titre hublot Nova", "Le budget Q3-Q4 de nova")).unwrap();
+    for q in ["\"budget", "Q3-Q4", "nova*", "titre: hublot", "(nova", "budget \"nova\" -nova*", "- budget", "'budget'"] {
+        let hits = core.db().search(q, 100).unwrap_or_else(|e| panic!("{q:?}: {e}"));
+        assert!(hits.iter().any(|h| h.memo_id == Some(m.id)), "{q:?} should find the note: {hits:?}");
+        assert!(core.db().search_public(q, 100).is_ok(), "{q:?}");
+        let listed = core.list_memos(&MemoFilter { query: Some(q.into()), ..Default::default() }).unwrap();
+        assert_eq!(listed.len(), 1, "{q:?}");
+    }
+    // Operators read as plain words: they must be there too, and are never an FTS5 error.
+    for q in ["NEAR(budget nova)", "budget OR nova", "budget AND NOT nova"] {
+        assert!(core.db().search(q, 100).is_ok(), "{q:?}");
+    }
+    // Nothing to look for: no hit, no error.
+    for q in ["", "\"", "(*)", ":-"] {
+        assert!(core.db().search(q, 100).unwrap().is_empty(), "{q:?}");
+    }
+}

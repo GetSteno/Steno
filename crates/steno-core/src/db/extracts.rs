@@ -274,6 +274,7 @@ impl Db {
                     ts: first.as_ref().map(|s| s.ts.clone()),
                     segment_id: first.map(|s| s.segment_id),
                     extract_id: Some(e.id),
+                    memo_id: None,
                 });
             }
             Ok(out)
