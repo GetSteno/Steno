@@ -16,6 +16,10 @@ pub mod messages;
 pub mod privacy;
 pub mod targets;
 
+// Its pure parts are tested on every system; the hook and the controller using them are Windows only.
+#[cfg_attr(not(windows), allow(dead_code, reason = "used by the Windows controller only"))]
+mod hotkeys;
+
 #[cfg(windows)]
 mod controller;
 #[cfg(windows)]
