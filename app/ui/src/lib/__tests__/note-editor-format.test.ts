@@ -48,8 +48,20 @@ describe('toggleMark', () => {
   it('removes markers included in the selection', () => {
     expect(run(toggleMark('bold'), 'un **mot**', sel(3, 10))).toBe('un mot');
   });
-  it('does not take italic markers from a bold pair', () => {
+  it('adds italic to a bold word', () => {
     expect(run(toggleMark('italic'), '**mot**', sel(2, 5))).toBe('***mot***');
+  });
+  it('removes italic from bold italic text, and bold likewise', () => {
+    expect(run(toggleMark('italic'), '***mot***', sel(3, 6))).toBe('**mot**');
+    expect(run(toggleMark('bold'), '***mot***', sel(3, 6))).toBe('*mot*');
+  });
+  it('wraps each selected line separately and skips empty lines', () => {
+    expect(run(toggleMark('bold'), 'a\nb', sel(0, 3))).toBe('**a**\n**b**');
+    expect(run(toggleMark('bold'), 'a\n\nb', sel(0, 4))).toBe('**a**\n\n**b**');
+  });
+  it('unwraps each line separately', () => {
+    expect(run(toggleMark('bold'), '**a**\n**b**', sel(0, 11))).toBe('a\nb');
+    expect(run(toggleMark('bold'), '**a**\n\n**b**', sel(0, 12))).toBe('a\n\nb');
   });
 });
 
