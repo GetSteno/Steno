@@ -9,7 +9,7 @@ import { clearOpened, forgetOpened, initOpened, markOpened, opened } from '../op
 const KEY = 'steno.palette.recent';
 // Left by an earlier version: a meeting deleted since, and a value that cannot be a meeting id.
 vi.hoisted(() => {
-  localStorage.setItem('steno.palette.recent', JSON.stringify(['2025-03-04-0930-revue-orion', '../hors-liste']));
+  localStorage.setItem('steno.palette.recent', JSON.stringify(['2025-03-04-0930-revue-cygne', '../hors-liste']));
 });
 
 const stored = () => JSON.parse(localStorage.getItem(KEY) ?? '[]') as string[];
@@ -18,7 +18,7 @@ describe('opened meetings', () => {
   it('forgets, once started, the meetings that no longer exist, and keeps the others', async () => {
     const [kept] = await api.listMeetings({ planned: false, limit: 1 });
     markOpened(kept.id);
-    expect(stored()).toContain('2025-03-04-0930-revue-orion');
+    expect(stored()).toContain('2025-03-04-0930-revue-cygne');
 
     initOpened();
     await vi.waitFor(() => expect(opened.ids).toEqual([kept.id]));

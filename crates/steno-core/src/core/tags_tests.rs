@@ -38,18 +38,18 @@ fn listed(core: &Core, tag: &str) -> Vec<String> {
     core.db().list_meetings(&f).unwrap().into_iter().map(|m| m.meeting.id).collect()
 }
 
-/// Three meetings: Nova (« Recrutement », « à relire »), Orion (« incident »), and a confidential
+/// Three meetings: Nova (« Recrutement », « à relire »), Cygne (« incident »), and a confidential
 /// one (« recrutement »), each with a summary saying « Brindille ».
 fn three() -> Core {
     let core = core();
     for (id, title, confidential) in
-        [("nova-21", "Entretien Nova", false), ("orion-22", "Daily Orion", false), ("paie-23", "Point paie", true)]
+        [("nova-21", "Entretien Nova", false), ("cygne-22", "Daily Cygne", false), ("paie-23", "Point paie", true)]
     {
         core.db().insert_meeting(&meeting(id, title, confidential)).unwrap();
         core.db().save_report(id, &format!("# {title}\n\nBrindille"), None, None, false).unwrap();
     }
     core.set_meeting_tags("nova-21", &tags(&["Recrutement", "à relire"])).unwrap();
-    core.set_meeting_tags("orion-22", &tags(&["incident"])).unwrap();
+    core.set_meeting_tags("cygne-22", &tags(&["incident"])).unwrap();
     core.set_meeting_tags("paie-23", &tags(&["recrutement"])).unwrap();
     core
 }
@@ -58,19 +58,19 @@ fn three() -> Core {
 fn typed_tags_are_cleaned_and_one_tag_reads_the_same_everywhere() {
     let core = core();
     core.db().insert_meeting(&meeting("nova-21", "Entretien Nova", false)).unwrap();
-    core.db().insert_meeting(&meeting("orion-22", "Daily Orion", false)).unwrap();
+    core.db().insert_meeting(&meeting("cygne-22", "Daily Cygne", false)).unwrap();
     let mut rx = core.subscribe();
     let saved = core.set_meeting_tags("nova-21", &tags(&["  Recrutement ", "#à   relire", "recrutement", ""])).unwrap();
     assert_eq!(saved, ["à relire", "Recrutement"]);
     let events: Vec<_> = std::iter::from_fn(|| rx.try_recv().ok()).filter_map(|e| e.to_wire().map(|(name, _)| name)).collect();
     assert!(events.contains(&"steno://meetings"), "{events:?}");
     // Typed in another case on another meeting: the spelling already used.
-    assert_eq!(core.set_meeting_tags("orion-22", &tags(&["RECRUTEMENT", "Incident"])).unwrap(), ["Incident", "Recrutement"]);
-    assert_eq!(core.db().meeting_detail("orion-22").unwrap().unwrap().tags, ["Incident", "Recrutement"]);
+    assert_eq!(core.set_meeting_tags("cygne-22", &tags(&["RECRUTEMENT", "Incident"])).unwrap(), ["Incident", "Recrutement"]);
+    assert_eq!(core.db().meeting_detail("cygne-22").unwrap().unwrap().tags, ["Incident", "Recrutement"]);
     // Replaced, not added to.
-    assert_eq!(core.set_meeting_tags("orion-22", &tags(&["incident"])).unwrap(), ["incident"]);
-    assert!(core.set_meeting_tags("orion-22", &[]).unwrap().is_empty());
-    assert!(core.db().meeting_detail("orion-22").unwrap().unwrap().tags.is_empty());
+    assert_eq!(core.set_meeting_tags("cygne-22", &tags(&["incident"])).unwrap(), ["incident"]);
+    assert!(core.set_meeting_tags("cygne-22", &[]).unwrap().is_empty());
+    assert!(core.db().meeting_detail("cygne-22").unwrap().unwrap().tags.is_empty());
 
     // Refused, nothing changed.
     let err = core.set_meeting_tags("nova-21", &["x".repeat(41)]).unwrap_err().to_string();
@@ -84,23 +84,23 @@ fn typed_tags_are_cleaned_and_one_tag_reads_the_same_everywhere() {
 #[test]
 fn several_meetings_at_once() {
     let core = three();
-    let ids = tags(&["nova-21", "orion-22", "absente-09"]);
+    let ids = tags(&["nova-21", "cygne-22", "absente-09"]);
     // Added where missing (whatever its case), removed where present; an unknown id is left out.
     assert_eq!(core.tag_meetings(&ids, &tags(&["À relire", "Revue Q4"]), &tags(&["INCIDENT"])).unwrap(), 2);
     assert_eq!(core.db().meeting_tags("nova-21").unwrap(), ["à relire", "Recrutement", "Revue Q4"]);
-    assert_eq!(core.db().meeting_tags("orion-22").unwrap(), ["à relire", "Revue Q4"]);
+    assert_eq!(core.db().meeting_tags("cygne-22").unwrap(), ["à relire", "Revue Q4"]);
     // Nothing to change: nothing changed.
     assert_eq!(core.tag_meetings(&ids, &tags(&["revue q4"]), &tags(&["absente"])).unwrap(), 0);
     // A tag both added and removed is removed.
-    assert_eq!(core.tag_meetings(&tags(&["orion-22"]), &tags(&["Revue Q4"]), &tags(&["revue q4"])).unwrap(), 1);
-    assert_eq!(core.db().meeting_tags("orion-22").unwrap(), ["à relire"]);
+    assert_eq!(core.tag_meetings(&tags(&["cygne-22"]), &tags(&["Revue Q4"]), &tags(&["revue q4"])).unwrap(), 1);
+    assert_eq!(core.db().meeting_tags("cygne-22").unwrap(), ["à relire"]);
 
     // A meeting would go past 30 tags: refused as a whole, nothing changed.
     let filler: Vec<String> = (0..28).map(|i| format!("lot {i}")).collect();
     core.set_meeting_tags("nova-21", &[tags(&["Recrutement", "à relire"]), filler].concat()).unwrap();
-    let err = core.tag_meetings(&tags(&["orion-22", "nova-21"]), &tags(&["budget"]), &[]).unwrap_err().to_string();
+    let err = core.tag_meetings(&tags(&["cygne-22", "nova-21"]), &tags(&["budget"]), &[]).unwrap_err().to_string();
     assert_eq!(err, "trop d'étiquettes sur une réunion (plus de 30)");
-    assert_eq!(core.db().meeting_tags("orion-22").unwrap(), ["à relire"], "rolled back");
+    assert_eq!(core.db().meeting_tags("cygne-22").unwrap(), ["à relire"], "rolled back");
     assert!(core.tag_meetings(&tags(&["../nova"]), &tags(&["x"]), &[]).is_err());
 }
 
@@ -124,7 +124,7 @@ fn a_tag_filters_the_list_and_the_search() {
     );
     // With a query and other filters.
     let f = MeetingFilter { query: Some("Brindille".into()), tag: Some("incident".into()), ..Default::default() };
-    assert_eq!(db.list_meetings(&f).unwrap().iter().map(|m| m.meeting.id.as_str()).collect::<Vec<_>>(), ["orion-22"]);
+    assert_eq!(db.list_meetings(&f).unwrap().iter().map(|m| m.meeting.id.as_str()).collect::<Vec<_>>(), ["cygne-22"]);
 
     let ids = |hits: Vec<SearchHit>| {
         let mut v: Vec<String> = hits.into_iter().map(|h| h.meeting_id).collect();
@@ -183,7 +183,7 @@ fn a_tag_reads_the_same_on_meetings_and_memos() {
     let core = core();
     let db = core.db();
     db.insert_meeting(&meeting("nova-21", "Entretien Nova", false)).unwrap();
-    db.insert_meeting(&meeting("orion-22", "Daily Orion", false)).unwrap();
+    db.insert_meeting(&meeting("cygne-22", "Daily Cygne", false)).unwrap();
     db.set_meeting_tags("nova-21", &tags(&["Budget"])).unwrap();
     let m = memo(db, "Idée", false);
     assert_eq!(db.set_memo_tags(m, &tags(&["budget"])).unwrap(), tags(&["Budget"]));
@@ -192,7 +192,7 @@ fn a_tag_reads_the_same_on_meetings_and_memos() {
     // A tag first used on a memo gives its spelling to a meeting.
     let m2 = memo(db, "Autre", false);
     db.set_memo_tags(m2, &tags(&["À Relire"])).unwrap();
-    assert_eq!(db.set_meeting_tags("orion-22", &tags(&["à relire"])).unwrap(), tags(&["À Relire"]));
+    assert_eq!(db.set_meeting_tags("cygne-22", &tags(&["à relire"])).unwrap(), tags(&["À Relire"]));
 }
 
 #[test]

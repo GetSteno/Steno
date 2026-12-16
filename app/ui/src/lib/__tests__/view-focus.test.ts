@@ -12,7 +12,7 @@ afterEach(() => {
 describe('documentTitle', () => {
   it('names the main section, in the interface language', () => {
     expect(documentTitle(parseHash('#/projects'))).toBe('Projets — Sténo');
-    expect(documentTitle(parseHash('#/meetings/daily-orion?tab=report'))).toBe('Réunions — Sténo');
+    expect(documentTitle(parseHash('#/meetings/daily-cygne?tab=report'))).toBe('Réunions — Sténo');
     expect(documentTitle(parseHash(''))).toBe('Réunions — Sténo');
     setLang('en');
     expect(documentTitle(parseHash('#/projects'))).toBe('Projects — Sténo');

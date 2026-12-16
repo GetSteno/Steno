@@ -4,7 +4,7 @@ import { expect, test } from '@playwright/test';
 test('sélectionner deux réunions et les supprimer', async ({ page }) => {
   await page.goto('/#/meetings');
   const list = page.getByRole('region', { name: 'Liste des réunions' });
-  await expect(list.getByRole('link', { name: /Daily ORION/ })).toBeVisible();
+  await expect(list.getByRole('link', { name: /Daily CYGNE/ })).toBeVisible();
   await list.getByRole('checkbox', { name: 'Sélectionner « Huddle #equipe-flotte »', exact: true }).check();
   await list.getByRole('checkbox', { name: 'Sélectionner « Point incident ms-pricing »', exact: true }).check();
   const bar = page.getByRole('toolbar', { name: 'Actions sur la sélection' });
@@ -26,5 +26,5 @@ test('sélectionner deux réunions et les supprimer', async ({ page }) => {
   await expect(list.getByRole('link', { name: /Huddle #equipe-flotte/ })).toHaveCount(0);
   await expect(list.getByRole('link', { name: /Point incident ms-pricing/ })).toHaveCount(0);
   await expect(bar).toBeHidden();
-  await expect(list.getByRole('link', { name: /Daily ORION/ })).toBeVisible();
+  await expect(list.getByRole('link', { name: /Daily CYGNE/ })).toBeVisible();
 });

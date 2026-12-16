@@ -112,7 +112,7 @@ afterEach(async () => {
 
 describe('settings changed elsewhere while the Settings screen is open', () => {
   it('shows them right away when nothing is being edited', async () => {
-    expect(input('p-team').value).toBe('ORION');
+    expect(input('p-team').value).toBe('CYGNE');
     await outside(changed((s) => (s.profile.team = 'VEGA')));
     expect(input('p-team').value).toBe('VEGA');
     expect(unsaved()).toBe(false);

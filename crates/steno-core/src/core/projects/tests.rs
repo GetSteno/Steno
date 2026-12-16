@@ -67,16 +67,16 @@ fn create_update_archive_and_delete() {
 #[test]
 fn delete_with_meetings_removes_them() {
     let core = core();
-    let p = core.create_project("Orion").unwrap().project.id;
-    meeting(&core, "m1", "Comité Orion", "done");
+    let p = core.create_project("Cygne").unwrap().project.id;
+    meeting(&core, "m1", "Comité Cygne", "done");
     meeting(&core, "m2", "Point libre", "done");
     core.set_meeting_project("m1", Some(p)).unwrap();
     core.delete_project(p, true).unwrap();
     assert!(core.db().get_meeting("m1").unwrap().is_none());
     assert!(core.db().get_meeting("m2").unwrap().is_some(), "meetings of other projects stay");
 
-    let p = core.create_project("Orion").unwrap().project.id;
-    meeting(&core, "live", "Comité Orion", "live");
+    let p = core.create_project("Cygne").unwrap().project.id;
+    meeting(&core, "live", "Comité Cygne", "live");
     core.set_meeting_project("live", Some(p)).unwrap();
     assert!(core.delete_project(p, true).is_err(), "a meeting in progress is never deleted with its project");
 }
@@ -145,23 +145,23 @@ fn suggestions_from_the_history() {
     dated("d3", "DAILY ÉQUIPE 17/11", 17, "user", "done");
     dated("guess", "Daily équipe", 18, "inferred", "done");
     dated("next", "Daily équipe 24/11", 24, "calendar", "planned");
-    dated("c1", "Comité Orion", 4, "user", "done");
-    dated("c2", "Comité Orion", 11, "user", "done");
+    dated("c1", "Comité Cygne", 4, "user", "done");
+    dated("c2", "Comité Cygne", 11, "user", "done");
     dated("one", "Point client Brindille", 12, "user", "done");
 
     let s = core.suggest_projects().unwrap();
     assert_eq!(s.len(), 2, "{s:?}");
     assert_eq!((s[0].name.as_str(), s[0].project_id), ("Daily équipe", None), "most frequent spelling");
     assert_eq!(s[0].meetings.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), ["d3", "d2", "d1"]);
-    assert_eq!(s[1].name, "Comité Orion");
+    assert_eq!(s[1].name, "Comité Cygne");
 
     // A project with the same name: the series joins it.
-    let orion = core.create_project("comité orion").unwrap().project.id;
+    let cygne = core.create_project("comité cygne").unwrap().project.id;
     let s = core.suggest_projects().unwrap();
-    assert_eq!(s.iter().find(|x| x.key == "comite orion").unwrap().project_id, Some(orion));
-    assert_eq!(core.set_meetings_project(&["c1".into(), "c2".into()], Some(orion)).unwrap(), 2);
-    assert_eq!(core.set_meetings_project(&["c1".into()], Some(orion)).unwrap(), 0, "already there");
-    assert!(core.suggest_projects().unwrap().iter().all(|x| x.key != "comite orion"));
+    assert_eq!(s.iter().find(|x| x.key == "comite cygne").unwrap().project_id, Some(cygne));
+    assert_eq!(core.set_meetings_project(&["c1".into(), "c2".into()], Some(cygne)).unwrap(), 2);
+    assert_eq!(core.set_meetings_project(&["c1".into()], Some(cygne)).unwrap(), 0, "already there");
+    assert!(core.suggest_projects().unwrap().iter().all(|x| x.key != "comite cygne"));
 
     core.dismiss_project_suggestion(&s[0].key).unwrap();
     core.dismiss_project_suggestion(&s[0].key).unwrap();
@@ -174,8 +174,8 @@ fn suggestions_from_the_history() {
 fn suggested_series_compare_instants() {
     let core = core();
     for (id, title, started_at) in [
-        ("o1", "Comité Orion", "2026-11-23T09:00:00+01:00"),
-        ("o2", "Comité Orion", "2026-11-30T09:00:00+01:00"),
+        ("o1", "Comité Cygne", "2026-11-23T09:00:00+01:00"),
+        ("o2", "Comité Cygne", "2026-11-30T09:00:00+01:00"),
         ("v1", "Point Vega", "2026-11-23T08:30:00-05:00"),
         ("v2", "Point Vega", "2026-11-30T08:30:00-05:00"),
     ] {
@@ -197,7 +197,7 @@ fn suggested_series_compare_instants() {
             .unwrap();
     }
     let s = core.suggest_projects().unwrap();
-    assert_eq!(s.iter().map(|x| x.name.as_str()).collect::<Vec<_>>(), ["Point Vega", "Comité Orion"]);
+    assert_eq!(s.iter().map(|x| x.name.as_str()).collect::<Vec<_>>(), ["Point Vega", "Comité Cygne"]);
 }
 
 /// The project's language wins over the settings' for the summary; an unknown code is refused.
@@ -224,7 +224,7 @@ fn project_language_reaches_the_report() {
 #[test]
 fn project_suggested_at_start() {
     let core = core();
-    let p = core.create_project("Orion").unwrap().project.id;
+    let p = core.create_project("Cygne").unwrap().project.id;
     let add = |id: &str, title: &str, source: &str, started: &str, app: Option<&str>, project: Option<i64>| {
         core.db()
             .insert_meeting(&Meeting {
@@ -244,9 +244,9 @@ fn project_suggested_at_start() {
             .unwrap();
     };
     // Two Monday 9:30 Teams meetings of the project.
-    add("a", "Daily Orion 16/11", "call_window", "2026-11-16T09:30:00+01:00", Some("teams"), Some(p));
+    add("a", "Daily Cygne 16/11", "call_window", "2026-11-16T09:30:00+01:00", Some("teams"), Some(p));
     add("b", "Synchro", "user", "2026-11-23T09:35:00+01:00", Some("teams"), Some(p));
-    assert_eq!(core.suggest_project(Some("Daily Orion 30/11 | Microsoft Teams"), None).unwrap(), Some(p));
+    assert_eq!(core.suggest_project(Some("Daily Cygne 30/11 | Microsoft Teams"), None).unwrap(), Some(p));
     assert_eq!(core.suggest_project(Some("Point client"), None).unwrap(), None);
     // A planned meeting of the project counts for the title, not for the habit.
     let q = core.create_project("Brindille").unwrap().project.id;
@@ -267,7 +267,7 @@ fn project_suggested_at_start() {
     core.set_meeting_project("now", Some(p)).unwrap();
     assert_eq!(core.suggest_project(None, Some("now")).unwrap(), None);
     core.set_project_archived(p, true).unwrap();
-    assert_eq!(core.suggest_project(Some("Daily Orion"), None).unwrap(), None);
+    assert_eq!(core.suggest_project(Some("Daily Cygne"), None).unwrap(), None);
 }
 
 /// The next report of a project's meeting gets the open actions and open questions left by
@@ -275,12 +275,12 @@ fn project_suggested_at_start() {
 #[test]
 fn open_items_carried_to_the_next_report() {
     let core = core();
-    let p = core.create_project("Orion").unwrap().project.id;
+    let p = core.create_project("Cygne").unwrap().project.id;
     let at = |id: &str, day: u8, project: Option<i64>| {
         core.db()
             .insert_meeting(&Meeting {
                 id: id.into(),
-                title: Some("Comité Orion".into()),
+                title: Some("Comité Cygne".into()),
                 title_source: Some("user".into()),
                 started_at: format!("2026-11-{day:02}T09:30:00+01:00"),
                 ended_at: None,
@@ -440,7 +440,7 @@ fn removed_repository_leaves_project_allowlists() {
     }
     assert_eq!(labels(other), ["front"]);
     // A project without an allowlist reads them all, the new one too.
-    let open = core.create_project("Orion").unwrap().project.id;
+    let open = core.create_project("Cygne").unwrap().project.id;
     assert_eq!(labels(open).len(), 2);
 }
 
@@ -863,11 +863,11 @@ fn project_status_rules() {
 fn replaced_decisions() {
     let core = core();
     let db = core.db();
-    let p = core.create_project("Orion").unwrap().project.id;
+    let p = core.create_project("Cygne").unwrap().project.id;
     let at = |id: &str, day: u8| {
         db.insert_meeting(&Meeting {
             id: id.into(),
-            title: Some("Comité Orion".into()),
+            title: Some("Comité Cygne".into()),
             title_source: Some("user".into()),
             started_at: format!("2026-11-{day:02}T09:30:00+01:00"),
             ended_at: None,
@@ -923,11 +923,11 @@ fn replaced_decisions() {
 fn open_questions_of_a_summary_in_another_language_are_carried() {
     let core = core();
     let db = core.db();
-    let p = core.create_project("Orion").unwrap().project.id;
+    let p = core.create_project("Cygne").unwrap().project.id;
     let at = |id: &str, day: u8, status: &str| {
         db.insert_meeting(&Meeting {
             id: id.into(),
-            title: Some("Lenkungsausschuss Orion".into()),
+            title: Some("Lenkungsausschuss Cygne".into()),
             title_source: Some("user".into()),
             started_at: format!("2026-11-{day:02}T09:30:00+01:00"),
             ended_at: None,
@@ -1011,11 +1011,11 @@ fn regenerating_a_summary_keeps_what_later_meetings_replaced() {
 fn brief_before_a_meeting() {
     let core = core();
     let db = core.db();
-    let p = core.create_project("Orion").unwrap().project.id;
+    let p = core.create_project("Cygne").unwrap().project.id;
     let at = |id: &str, day: u8, status: &str| {
         db.insert_meeting(&Meeting {
             id: id.into(),
-            title: Some(format!("Comité Orion {day}")),
+            title: Some(format!("Comité Cygne {day}")),
             title_source: Some("user".into()),
             started_at: format!("2026-11-{day:02}T09:30:00+01:00"),
             ended_at: None,
@@ -1068,17 +1068,17 @@ fn brief_before_a_meeting() {
 
 #[test]
 fn overdue_actions_reminded_when_listening_starts() {
-    overdue_reminder("fr", "⏰ Orion : 1 action(s) en retard");
-    overdue_reminder("en", "⏰ Orion: 1 overdue action(s)");
+    overdue_reminder("fr", "⏰ Cygne : 1 action(s) en retard");
+    overdue_reminder("en", "⏰ Cygne: 1 overdue action(s)");
 }
 
 fn overdue_reminder(lang: &str, title: &str) {
     let core = core_in(lang);
     let db = core.db();
-    let p = core.create_project("Orion").unwrap().project.id;
-    meeting(&core, "w1", "Comité Orion", "done");
+    let p = core.create_project("Cygne").unwrap().project.id;
+    meeting(&core, "w1", "Comité Cygne", "done");
     meeting(&core, "secret", "Comité RH", "done");
-    meeting(&core, "now", "Comité Orion", "live");
+    meeting(&core, "now", "Comité Cygne", "live");
     core.set_meeting_project("w1", Some(p)).unwrap();
     core.set_meeting_project("secret", Some(p)).unwrap();
     db.replace_decisions_actions(
@@ -1130,13 +1130,13 @@ fn overdue_reminder(lang: &str, title: &str) {
 fn questions_about_one_project() {
     let core = core();
     let db = core.db();
-    let p = core.create_project("Orion").unwrap().project.id;
+    let p = core.create_project("Cygne").unwrap().project.id;
     let other = core.create_project("Atlas").unwrap().project.id;
-    meeting(&core, "o1", "Comité Orion", "done");
+    meeting(&core, "o1", "Comité Cygne", "done");
     meeting(&core, "a1", "Comité Atlas", "done");
     core.set_meeting_project("o1", Some(p)).unwrap();
     core.set_meeting_project("a1", Some(other)).unwrap();
-    db.save_report("o1", "# Comité Orion\n\nL'export passe au format CSV.\n", None, None, false).unwrap();
+    db.save_report("o1", "# Comité Cygne\n\nL'export passe au format CSV.\n", None, None, false).unwrap();
     db.save_report("a1", "# Comité Atlas\n\nL'export reste en PDF.\n", None, None, false).unwrap();
 
     let ids = |hits: Vec<SearchHit>| hits.into_iter().map(|h| h.meeting_id).collect::<Vec<_>>();
@@ -1159,19 +1159,19 @@ fn questions_about_one_project() {
         "projet confidentiel : aucun appel IA"
     );
 
-    let prompt = crate::prompts::history_project("Orion", "Refonte de l'export.", Some("## Où en est le projet\n- Export en recette"));
-    assert!(prompt.contains("« Orion »") && prompt.contains("Refonte de l'export.") && prompt.contains("Export en recette"), "{prompt}");
+    let prompt = crate::prompts::history_project("Cygne", "Refonte de l'export.", Some("## Où en est le projet\n- Export en recette"));
+    assert!(prompt.contains("« Cygne »") && prompt.contains("Refonte de l'export.") && prompt.contains("Export en recette"), "{prompt}");
 }
 
 #[test]
 fn project_exported_as_markdown() {
     let core = core_in("fr");
     let db = core.db();
-    let p = core.create_project("Orion").unwrap().project.id;
-    core.update_project(p, "Orion", "Refonte de l'export.", None, None).unwrap();
-    meeting(&core, "w1", "Comité Orion", "done");
+    let p = core.create_project("Cygne").unwrap().project.id;
+    core.update_project(p, "Cygne", "Refonte de l'export.", None, None).unwrap();
+    meeting(&core, "w1", "Comité Cygne", "done");
     core.set_meeting_project("w1", Some(p)).unwrap();
-    db.save_report("w1", "# Comité Orion — 24/11\n\n## En bref\nExport en recette.\n\n```\n# pas un titre\n```\n", None, None, false)
+    db.save_report("w1", "# Comité Cygne — 24/11\n\n## En bref\nExport en recette.\n\n```\n# pas un titre\n```\n", None, None, false)
         .unwrap();
     db.replace_decisions_actions(
         "w1",
@@ -1190,12 +1190,12 @@ fn project_exported_as_markdown() {
     .unwrap();
     db.set_action_status(acts[1].id, "done").unwrap();
     let dec = db.decisions("w1").unwrap();
-    meeting(&core, "w2", "Comité Orion", "done");
+    meeting(&core, "w2", "Comité Cygne", "done");
     db.set_replaced_decisions("w2", &[ReplacedDecision { id: dec[1].id, by: "Passer à SQLite".into() }]).unwrap();
     db.save_project_status(p, "## Où en est le projet\n- Export en recette", None).unwrap();
 
     let md = core.export_project_markdown(p).unwrap();
-    assert!(md.starts_with("# Orion\n"), "{md}");
+    assert!(md.starts_with("# Cygne\n"), "{md}");
     for part in [
         "## Contexte de base\n\nRefonte de l'export.",
         "### Où en est le projet",
@@ -1204,12 +1204,12 @@ fn project_exported_as_markdown() {
         "## Décisions\n\n- Livrer le 12 mars",
         "## Décisions remplacées\n\n- ~~Garder Postgres~~",
         "→ Passer à SQLite",
-        "## Comptes rendus\n\n### Comité Orion — 2026-11-24\n\n#### En bref\nExport en recette.",
+        "## Comptes rendus\n\n### Comité Cygne — 2026-11-24\n\n#### En bref\nExport en recette.",
         "```\n# pas un titre\n```",
     ] {
         assert!(md.contains(part), "missing {part:?} in:\n{md}");
     }
-    assert!(!md.contains("# Comité Orion — 24/11"), "the summary's own title is replaced");
+    assert!(!md.contains("# Comité Cygne — 24/11"), "the summary's own title is replaced");
 
     let mut s = core.settings();
     s.profile.language = "en".into();
@@ -1223,7 +1223,7 @@ fn project_exported_as_markdown() {
         "## Done actions\n\n- Relire le contrat (2026-11-24)",
         "## Decisions\n\n- Livrer le 12 mars",
         "## Replaced decisions\n\n- ~~Garder Postgres~~",
-        "## Summaries\n\n### Comité Orion — 2026-11-24\n\n#### En bref\nExport en recette.",
+        "## Summaries\n\n### Comité Cygne — 2026-11-24\n\n#### En bref\nExport en recette.",
     ] {
         assert!(md.contains(part), "missing {part:?} in:\n{md}");
     }
@@ -1232,11 +1232,11 @@ fn project_exported_as_markdown() {
 
     // A confidential meeting (with a local summary, D-001) is left out of the export: its
     // summary, actions and decisions; a decision it replaced still stands.
-    meeting(&core, "w3", "Entretien Orion", "done");
+    meeting(&core, "w3", "Entretien Cygne", "done");
     core.set_meeting_project("w3", Some(p)).unwrap();
     db.save_report(
         "w3",
-        "# Entretien Orion
+        "# Entretien Cygne
 
 ## En bref
 Budget confidentiel Brindille.
@@ -1256,7 +1256,7 @@ Budget confidentiel Brindille.
     db.set_replaced_decisions("w3", &[ReplacedDecision { id: livrer, by: "Livrer en avril".into() }]).unwrap();
     core.set_confidential("w3", true).unwrap();
     let md = core.export_project_markdown(p).unwrap();
-    for secret in ["Entretien Orion", "Budget confidentiel", "Geler le budget", "avenant secret", "Livrer en avril"] {
+    for secret in ["Entretien Cygne", "Budget confidentiel", "Geler le budget", "avenant secret", "Livrer en avril"] {
         assert!(!md.contains(secret), "{secret:?} in:\n{md}");
     }
     assert!(md.contains("- Livrer le 12 mars"), "still standing: {md}");
@@ -1266,12 +1266,12 @@ Budget confidentiel Brindille.
 fn merge_two_projects() {
     let core = core();
     let db = core.db();
-    let into = core.create_project("Orion").unwrap().project.id;
-    let from = core.create_project("Orion bis").unwrap().project.id;
-    core.update_project(into, "Orion", "Refonte de l'export.", Some("daily"), None).unwrap();
-    core.update_project(from, "Orion bis", "Livraison le 12 mars.", None, None).unwrap();
-    meeting(&core, "a", "Comité Orion", "done");
-    meeting(&core, "b", "Point Orion", "done");
+    let into = core.create_project("Cygne").unwrap().project.id;
+    let from = core.create_project("Cygne bis").unwrap().project.id;
+    core.update_project(into, "Cygne", "Refonte de l'export.", Some("daily"), None).unwrap();
+    core.update_project(from, "Cygne bis", "Livraison le 12 mars.", None, None).unwrap();
+    meeting(&core, "a", "Comité Cygne", "done");
+    meeting(&core, "b", "Point Cygne", "done");
     core.set_meeting_project("a", Some(into)).unwrap();
     core.set_meeting_project("b", Some(from)).unwrap();
     db.replace_decisions_actions("b", &["Livrer le 12 mars".into()], &[NewAction { text: "Publier la note".into(), ..Default::default() }])
@@ -1281,7 +1281,7 @@ fn merge_two_projects() {
 
     assert_eq!(core.merge_projects(into, into).unwrap_err().to_string(), "un projet ne peut pas être fusionné avec lui-même");
     let d = core.merge_projects(from, into).unwrap();
-    assert_eq!((d.project.name.as_str(), d.project.template.as_deref()), ("Orion", Some("daily")), "the target keeps its own settings");
+    assert_eq!((d.project.name.as_str(), d.project.template.as_deref()), ("Cygne", Some("daily")), "the target keeps its own settings");
     assert_eq!(d.project.context, "Refonte de l'export.\n\nLivraison le 12 mars.");
     assert_eq!(db.get_meeting("b").unwrap().unwrap().project_id, Some(into));
     assert_eq!(db.list_actions(&ActionFilter { project_id: Some(into), ..Default::default() }).unwrap().len(), 1);
@@ -1304,9 +1304,9 @@ fn merge_two_projects() {
 fn live_request_knows_the_project() {
     let core = core();
     let db = core.db();
-    let p = core.create_project("Orion").unwrap().project.id;
-    meeting(&core, "w1", "Comité Orion", "done");
-    meeting(&core, "now", "Comité Orion", "live");
+    let p = core.create_project("Cygne").unwrap().project.id;
+    meeting(&core, "w1", "Comité Cygne", "done");
+    meeting(&core, "now", "Comité Cygne", "live");
     meeting(&core, "free", "Point libre", "live");
     core.set_meeting_project("w1", Some(p)).unwrap();
     core.set_meeting_project("now", Some(p)).unwrap();
@@ -1322,7 +1322,7 @@ fn live_request_knows_the_project() {
     let a = db.actions("w1").unwrap()[0].id;
     db.set_action_check(a, Some((CheckStatus::InProgress, "Branche fix-verrou ouverte", None))).unwrap();
     let block = live("now").unwrap();
-    assert!(block.contains("## Projet « Orion » de la réunion"), "{block}");
+    assert!(block.contains("## Projet « Cygne » de la réunion"), "{block}");
     assert!(block.contains("- action : Marie — Corriger le verrou de créneau (échéance vendredi) [vérifiée par l'agent : in_progress — Branche fix-verrou ouverte]"), "{block}");
     assert!(block.contains("décision du 2026-11-24 : Garder le verrou de créneau"), "{block}");
     assert_eq!(live("free"), None, "a meeting without a project");
@@ -1334,10 +1334,10 @@ fn live_request_knows_the_project() {
 fn calendar_series_join_their_project() {
     let core = core();
     let db = core.db();
-    let p = core.create_project("Orion").unwrap().project.id;
+    let p = core.create_project("Cygne").unwrap().project.id;
     let ev = |day: u8, series: Option<&str>| steno_protocol::CalendarEvent {
         id: format!("daily-1-{day}"),
-        title: "Daily ORION".into(),
+        title: "Daily CYGNE".into(),
         start: format!("2026-12-{day:02}T09:30:00+01:00"),
         end: format!("2026-12-{day:02}T09:45:00+01:00"),
         series: series.map(String::from),
@@ -1359,9 +1359,9 @@ fn calendar_series_join_their_project() {
     let ctx = core.meeting_context(&d2).unwrap();
     assert_eq!(
         (ctx.series.as_deref(), ctx.series_title.as_deref(), ctx.series_project_id),
-        (Some("daily-1"), Some("Daily ORION"), Some(p))
+        (Some("daily-1"), Some("Daily CYGNE"), Some(p))
     );
-    assert_eq!(core.project_detail(p).unwrap().series, [ProjectSeries { series: "daily-1".into(), title: "Daily ORION".into() }]);
+    assert_eq!(core.project_detail(p).unwrap().series, [ProjectSeries { series: "daily-1".into(), title: "Daily CYGNE".into() }]);
     // A later occurrence joins as soon as it is planned.
     let d3 = plan(3);
     assert_eq!(db.get_meeting(&d3).unwrap().unwrap().project_id, Some(p));
@@ -1377,7 +1377,7 @@ fn calendar_series_join_their_project() {
     // Linked to a confidential project: an occurrence that joins becomes confidential.
     let rh = core.create_project("RH").unwrap().project.id;
     core.set_project_settings(rh, &ProjectSettings { confidential: true, ..Default::default() }).unwrap();
-    db.link_series("daily-1", rh, "Daily ORION").unwrap();
+    db.link_series("daily-1", rh, "Daily CYGNE").unwrap();
     assert_eq!(join_series_project(&core.inner, &d3).unwrap(), Some(rh));
     assert!(db.get_meeting(&d3).unwrap().unwrap().confidential);
     // Planned from the calendar: what is returned says so.
@@ -1385,10 +1385,10 @@ fn calendar_series_join_their_project() {
     let m = core.plan_meeting("", "2026-12-05T09:30:00+01:00", Some("daily-1-5")).unwrap();
     assert_eq!((m.project_id, m.confidential), (Some(rh), true));
     // Merging carries the series along, never out of a confidential project.
-    let public = core.create_project("Orion ter").unwrap().project.id;
+    let public = core.create_project("Cygne ter").unwrap().project.id;
     assert!(core.merge_projects(rh, public).is_err());
     assert_eq!(db.series_project("daily-1").unwrap(), Some(rh));
-    let other = core.create_project("Orion bis").unwrap().project.id;
+    let other = core.create_project("Cygne bis").unwrap().project.id;
     core.set_project_settings(other, &ProjectSettings { confidential: true, ..Default::default() }).unwrap();
     core.merge_projects(rh, other).unwrap();
     assert_eq!(db.series_project("daily-1").unwrap(), Some(other));

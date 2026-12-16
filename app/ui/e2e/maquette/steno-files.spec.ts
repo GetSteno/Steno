@@ -33,14 +33,14 @@ test.describe('fichiers .steno', () => {
     await page.keyboard.press('Escape');
 
     // Share: the transcript goes in only when asked.
-    await page.goto('/#/meetings/daily-orion');
+    await page.goto('/#/meetings/daily-cygne');
     await detail(page).getByRole('button', { name: 'Exporter', exact: true }).click();
     await page.getByRole('menuitem', { name: /Partager en fichier Sténo/ }).click();
     const share = page.getByRole('dialog', { name: 'Partager en fichier Sténo' });
     await expect(share.getByRole('checkbox', { name: /Inclure la transcription/ })).not.toBeChecked();
     await share.getByRole('checkbox', { name: /Inclure la transcription/ }).check();
     const [download] = await Promise.all([page.waitForEvent('download'), share.getByRole('button', { name: 'Télécharger' }).click()]);
-    expect(download.suggestedFilename()).toBe('daily-orion.steno');
+    expect(download.suggestedFilename()).toBe('daily-cygne.steno');
     await expect(share).toBeHidden();
     const file = await content(download);
     const json = JSON.parse(file.toString('utf8')) as { transcript: boolean; sender: string; segments: unknown[] };
@@ -50,7 +50,7 @@ test.describe('fichiers .steno', () => {
 
     // The user's own meeting: opened directly, no window.
     await openFile(page, file);
-    await expect(page).toHaveURL(/#\/meetings\/daily-orion$/);
+    await expect(page).toHaveURL(/#\/meetings\/daily-cygne$/);
     await expect(page.getByRole('dialog', { name: 'Importer une réunion' })).toBeHidden();
 
     // A meeting received from someone else: the window shows what the file holds, nothing is
@@ -104,7 +104,7 @@ test.describe('fichiers .steno', () => {
   });
 
   test('fusionner une réunion reçue avec celle du même moment', async ({ page }) => {
-    await page.goto('/#/meetings/daily-orion');
+    await page.goto('/#/meetings/daily-cygne');
     await detail(page).getByRole('button', { name: 'Exporter', exact: true }).click();
     await page.getByRole('menuitem', { name: /Partager en fichier Sténo/ }).click();
     const share = page.getByRole('dialog', { name: 'Partager en fichier Sténo' });
@@ -125,31 +125,31 @@ test.describe('fichiers .steno', () => {
     const dialog = page.getByRole('dialog', { name: 'Importer une réunion' });
     // A meeting at the same time: merging is the default.
     await expect(dialog.getByRole('radio', { name: /Fusionner avec une réunion existante/ })).toBeChecked();
-    await expect(dialog).toContainText('« Daily ORION » a eu lieu en même temps');
+    await expect(dialog).toContainText('« Daily CYGNE » a eu lieu en même temps');
     // The meeting at the same time, preselected.
-    await expect(dialog.getByRole('radio', { name: /^Daily ORION/ })).toBeChecked();
-    await expect(dialog).toContainText('Le titre, le projet et la confidentialité restent ceux de « Daily ORION ».');
+    await expect(dialog.getByRole('radio', { name: /^Daily CYGNE/ })).toBeChecked();
+    await expect(dialog).toContainText('Le titre, le projet et la confidentialité restent ceux de « Daily CYGNE ».');
     await expect(page.getByRole('link', { name: /Daily vue par Inès/ })).toHaveCount(0);
     await dialog.getByRole('button', { name: 'Fusionner' }).click();
     await expect(dialog).toBeHidden();
-    await expect(page).toHaveURL(/#\/meetings\/daily-orion$/);
+    await expect(page).toHaveURL(/#\/meetings\/daily-cygne$/);
     await expect(page.getByText(/Réunion fusionnée : 1 phrase ajoutée \(\d+ déjà présentes\) ; 0 action, 1 décision et 0 lien ajoutés\./)).toBeVisible();
-    await expect(detail(page).getByRole('heading', { name: 'Daily ORION' })).toBeVisible();
-    await page.goto('/#/meetings/daily-orion?tab=transcript');
+    await expect(detail(page).getByRole('heading', { name: 'Daily CYGNE' })).toBeVisible();
+    await page.goto('/#/meetings/daily-cygne?tab=transcript');
     await expect(detail(page).getByText('Phrase entendue seulement par Inès.')).toBeVisible();
 
     // The same file again: the merged meeting opens, no window, no new meeting.
     await page.goto('/#/meetings');
     await openFile(page, received);
-    await expect(page).toHaveURL(/#\/meetings\/daily-orion$/);
+    await expect(page).toHaveURL(/#\/meetings\/daily-cygne$/);
     await expect(dialog).toBeHidden();
     await expect(page.getByRole('link', { name: /Daily vue par Inès/ })).toHaveCount(0);
   });
 
   test('partager un projet, puis importer un projet reçu', async ({ page }) => {
-    // The confidential meeting joins ORION: it will be left out of the file, and named first.
+    // The confidential meeting joins CYGNE: it will be left out of the file, and named first.
     await page.goto('/#/meetings/one-on-one-thomas');
-    await detail(page).getByLabel('Projet de la réunion').selectOption({ label: 'ORION' });
+    await detail(page).getByLabel('Projet de la réunion').selectOption({ label: 'CYGNE' });
     await expect(detail(page).getByLabel('Projet de la réunion')).toHaveValue('1');
 
     await page.goto('/#/projects/1');
@@ -163,19 +163,19 @@ test.describe('fichiers .steno', () => {
     await expect(leftOut).toContainText('confidentielle');
     await share.getByRole('checkbox', { name: /Inclure les transcriptions/ }).check();
     const [download] = await Promise.all([page.waitForEvent('download'), share.getByRole('button', { name: 'Télécharger' }).click()]);
-    expect(download.suggestedFilename()).toBe('orion.steno');
+    expect(download.suggestedFilename()).toBe('cygne.steno');
     await expect(share).toBeHidden();
     const file = await content(download);
     const json = JSON.parse(file.toString('utf8')) as { kind: string; project: { name: string }; meetings: { meeting: { id: string }; segments: unknown[] }[] };
     expect(json.kind).toBe('project');
-    expect(json.project.name).toBe('ORION');
-    expect(json.meetings.map((m) => m.meeting.id)).toEqual(['daily-orion']);
+    expect(json.project.name).toBe('CYGNE');
+    expect(json.meetings.map((m) => m.meeting.id)).toEqual(['daily-cygne']);
     expect(json.meetings[0].segments.length).toBeGreaterThan(0);
     expect(file.toString('utf8')).not.toContain('one-on-one-thomas');
 
-    // The user's own project: its window marks the meeting already here and adds to ORION by default.
+    // The user's own project: its window marks the meeting already here and adds to CYGNE by default.
     await page.goto('/#/meetings');
-    await openFile(page, file, 'orion.steno');
+    await openFile(page, file, 'cygne.steno');
     const dialog = page.getByRole('dialog', { name: 'Importer un projet' });
     await expect(dialog).toContainText('1 déjà présente');
     await expect(dialog.getByRole('radio', { name: 'Ajouter les réunions à un projet existant' })).toBeChecked();
@@ -207,7 +207,7 @@ test.describe('fichiers .steno', () => {
 
   test('protéger un fichier par un mot de passe, puis l’ouvrir avec', async ({ page }) => {
     const password = 'synthétique-42';
-    await page.goto('/#/meetings/daily-orion');
+    await page.goto('/#/meetings/daily-cygne');
     await detail(page).getByRole('button', { name: 'Exporter', exact: true }).click();
     await page.getByRole('menuitem', { name: /Partager en fichier Sténo/ }).click();
     const share = page.getByRole('dialog', { name: 'Partager en fichier Sténo' });

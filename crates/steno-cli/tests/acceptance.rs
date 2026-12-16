@@ -133,7 +133,7 @@ async fn replay_fixture(c: &Core) -> String {
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert!(c.db().live_meeting().unwrap().is_none(), "l'écoute ne doit jamais démarrer seule");
     let m = c.start_meeting(None).await.unwrap();
-    assert_eq!(m.title.as_deref(), Some("Daily ORION"), "titre repris de la fenêtre Teams");
+    assert_eq!(m.title.as_deref(), Some("Daily CYGNE"), "titre repris de la fenêtre Teams");
     assert_eq!(m.call_app.as_deref(), Some("teams"));
     let id = m.id;
     wait_until("segments reçus", 30, || i64::try_from(c.db().segments(&id, true, true).unwrap().len()).unwrap() == n).await;
@@ -172,7 +172,7 @@ async fn demande_texte_sources_session_et_refus() {
         // On active tout, y compris Slack : la politique doit bloquer l'écriture.
         c.db().update_connector(con.id, true, true).unwrap();
     }
-    let m = c.start_meeting(Some("Daily ORION".into())).await.unwrap();
+    let m = c.start_meeting(Some("Daily CYGNE".into())).await.unwrap();
 
     // §5.6 : réponse sourcée en moins de 90 s.
     let t = Instant::now();
@@ -477,7 +477,7 @@ async fn confidential_meeting_summary_is_local_only() {
     s.privacy.confidential_local_summary = false;
     c.save_settings(s).unwrap();
     c.set_live_confidential(true).unwrap();
-    let m2 = c.start_meeting(Some("Entretien Orion".into())).await.unwrap();
+    let m2 = c.start_meeting(Some("Entretien Cygne".into())).await.unwrap();
     c.add_note(&m2.id, "Autre point confidentiel").unwrap();
     c.stop_meeting().await.unwrap();
     wait_until("réunion terminée", 30, || c.db().get_meeting(&m2.id).unwrap().unwrap().status == "done").await;

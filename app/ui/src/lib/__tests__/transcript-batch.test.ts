@@ -31,7 +31,7 @@ const preview: TranscriptBatchPreview = {
   source: 'granola_csv',
   truncated: false,
   items: [
-    { key: 'row-2', title: 'Point Orion', started_at: '2026-10-05T14:00:00+02:00', sentences: 3, notes: true, participants: 2, granola: true, existing: null, error: null },
+    { key: 'row-2', title: 'Point Cygne', started_at: '2026-10-05T14:00:00+02:00', sentences: 3, notes: true, participants: 2, granola: true, existing: null, error: null },
     { key: 'row-3', title: 'Revue budget Hublot', started_at: '2026-10-06T09:30:00+02:00', sentences: 0, notes: true, participants: 1, granola: true, existing: 'm-1', error: null },
     { key: 'row-4', title: 'Note Granola 3', started_at: null, sentences: 0, notes: false, participants: 0, granola: false, existing: null, error: 'Ni transcription ni notes dans cette note.' },
     { key: 'row-5', title: 'Atelier recette', started_at: null, sentences: 2, notes: false, participants: 0, granola: true, existing: null, error: null },

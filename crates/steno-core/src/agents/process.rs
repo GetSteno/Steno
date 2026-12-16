@@ -710,12 +710,12 @@ mod tests {
         let stdout = concat!(
             r#"{"type":"system","subtype":"init","session_id":"s-1"}"#,
             "\n",
-            r#"{"type":"assistant","message":{"content":[{"type":"text","text":"Nadia: the Orion budget moves to March"}]}}"#,
+            r#"{"type":"assistant","message":{"content":[{"type":"text","text":"Nadia: the Cygne budget moves to March"}]}}"#,
             "\n",
         );
         let out = ProcOutput { code: Some(1), stdout: stdout.into(), ..Default::default() };
         let message = out.failure("Codex").to_string();
-        assert!(!message.contains("{\"type\"") && !message.contains("Orion"), "{message}");
+        assert!(!message.contains("{\"type\"") && !message.contains("Cygne"), "{message}");
         assert_eq!(message, "Codex a échoué (code 1) : aucun message d'erreur");
         // The custom command's output format is unknown: its stdout stays the fallback.
         let out = ProcOutput { code: Some(2), stdout: "line 1\nline 2\n".into(), ..Default::default() };

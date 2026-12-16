@@ -30,7 +30,7 @@ afterEach(async () => {
 async function hint(lang: 'fr' | 'en', stop: string[]): Promise<string> {
   setLang(lang);
   const settings: Settings = defaultSettings();
-  settings.voice.wake_word = 'Orion';
+  settings.voice.wake_word = 'Cygne';
   settings.voice.verbs.stop = stop;
   target = document.createElement('div');
   document.body.appendChild(target);
@@ -48,15 +48,15 @@ const BILINGUAL = ["arrête l'écoute", 'termine la réunion', 'stop listening',
 describe('Voice settings: example stop command', () => {
   it('uses an English stop verb when the interface is in English', async () => {
     const text = await hint('en', BILINGUAL);
-    expect(text).toContain('“Orion, stop listening”');
+    expect(text).toContain('“Cygne, stop listening”');
     expect(text).not.toContain('arrête');
   });
 
   it('keeps a French stop verb when the interface is in French', async () => {
-    expect(await hint('fr', BILINGUAL)).toContain('« Orion, arrête l’écoute »');
+    expect(await hint('fr', BILINGUAL)).toContain('« Cygne, arrête l’écoute »');
   });
 
   it('shows the verb the user configured', async () => {
-    expect(await hint('en', ['halt the notes'])).toContain('“Orion, halt the notes”');
+    expect(await hint('en', ['halt the notes'])).toContain('“Cygne, halt the notes”');
   });
 });

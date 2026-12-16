@@ -28,7 +28,7 @@ test('importer des transcriptions depuis un export Granola', async ({ page }) =>
   await dialog.getByRole('button', { name: 'Importer 1 réunion', exact: true }).click();
   await expect(dialog).toBeHidden();
   await expect(page.getByText('1 réunion importée.', { exact: true })).toBeVisible();
-  await page.getByText('Point Orion', { exact: true }).first().click();
+  await page.getByText('Point Cygne', { exact: true }).first().click();
   await expect(page.getByText(/Importée de Granola \(granola-export\.csv\) le/)).toBeVisible();
 
   // Opened again: the one imported is known, the other is still offered.

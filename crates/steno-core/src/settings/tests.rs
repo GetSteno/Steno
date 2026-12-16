@@ -118,7 +118,7 @@ fn with_personal_values() -> Settings {
     s.privacy.auto_export_vault = true;
     s.privacy.auto_export_wikilinks = false;
     s.profile.name = "Robin Exemple".into();
-    s.profile.role = "Lead dev, équipe Orion".into();
+    s.profile.role = "Lead dev, équipe Cygne".into();
     s.profile.theme = "dark".into();
     s.profile.color_theme = "lagoon".into();
     s.profile.app_icon = "paper".into();
@@ -144,7 +144,7 @@ fn team_toml_exports_only_shared_fields() {
     assert_eq!(exported.remove("steno_format"), Some(toml::Value::Integer(1)), "{t}");
     let keys = section_fields(exported.iter().map(|(s, v)| (s, v.as_table().unwrap().keys().collect())));
     assert_eq!(keys, TEAM_FIELDS, "{t}");
-    for personal in ["robin", "Robin", "Orion", "Ctrl+Shift+F9", "dark"] {
+    for personal in ["robin", "Robin", "Cygne", "Ctrl+Shift+F9", "dark"] {
         assert!(!t.contains(personal), "{personal:?} exported:\n{t}");
     }
 }
@@ -172,7 +172,7 @@ feedback_device = "feedback-uid-robin"
 [audio]
 input_device = "input-uid-robin"
 input_device_name = "Casque de Robin"
-vocabulary = ["ORION"]
+vocabulary = ["CYGNE"]
 [audio.shortcuts]
 toggle = "Ctrl+Shift+F9"
 aside = "Ctrl+Shift+F10"
@@ -182,8 +182,8 @@ auto_export_dir = "/home/robin/notes"
 consent_message = "Cette réunion est transcrite avec Sténo, sur l’ordinateur."
 [profile]
 name = "Robin Exemple"
-role = "Lead dev, équipe Orion"
-team = "Orion"
+role = "Lead dev, équipe Cygne"
+team = "Cygne"
 theme = "dark"
 color_theme = "terracotta"
 app_icon = "graphite"
@@ -205,7 +205,7 @@ language = "en"
         let m = cur.merge_team_toml(old_export).unwrap();
         assert_eq!(
             (m.agent.max_parallel, m.audio.vocabulary.as_slice(), m.profile.team.as_str()),
-            (3, ["ORION".to_string()].as_slice(), "Orion")
+            (3, ["CYGNE".to_string()].as_slice(), "Cygne")
         );
         assert_eq!(m.agent.custom_command, cur.agent.custom_command);
         assert_eq!(m.voice.feedback_device, cur.voice.feedback_device);
@@ -214,7 +214,7 @@ language = "en"
         assert_eq!(m.privacy.auto_export_dir, cur.privacy.auto_export_dir);
         // Shared with the team: the consent message and the language come from the file.
         assert_eq!(m.privacy.consent_message, "Cette réunion est transcrite avec Sténo, sur l’ordinateur.");
-        assert_eq!(m.profile, ProfileSettings { team: "Orion".into(), language: "en".into(), ..cur.profile.clone() });
+        assert_eq!(m.profile, ProfileSettings { team: "Cygne".into(), language: "en".into(), ..cur.profile.clone() });
     }
     // The personal fields of a full export do not reach the importer either.
     let m = Settings::default().merge_team_toml(&toml::to_string(&with_personal_values()).unwrap()).unwrap();
@@ -255,8 +255,8 @@ fn team_settings_example_imports() {
 fn team_toml_adds_vocabulary() {
     let mut cur = Settings::default();
     cur.audio.vocabulary = vec!["Brindille".into(), "ms-pricing".into()];
-    let m = cur.merge_team_toml("[audio]\nvocabulary = [\"ORION\", \"brindille\", \" ms-stations \", \"\"]\n").unwrap();
-    assert_eq!(m.audio.vocabulary, ["Brindille", "ms-pricing", "ORION", "ms-stations"], "added, never removed");
+    let m = cur.merge_team_toml("[audio]\nvocabulary = [\"CYGNE\", \"brindille\", \" ms-stations \", \"\"]\n").unwrap();
+    assert_eq!(m.audio.vocabulary, ["Brindille", "ms-pricing", "CYGNE", "ms-stations"], "added, never removed");
     assert_eq!(cur.merge_team_toml("[audio]\nvocabulary = []\n").unwrap().audio.vocabulary, cur.audio.vocabulary);
 }
 
@@ -696,7 +696,7 @@ fn exclusions_correlation() {
     assert!(c.is_excluded(Some("1:1 Alex / Sam")));
     assert!(c.is_excluded(Some("Point RH mensuel")));
     assert!(c.is_excluded(Some("Entretien annuel")));
-    assert!(!c.is_excluded(Some("Daily ORION")));
+    assert!(!c.is_excluded(Some("Daily CYGNE")));
     assert!(!c.is_excluded(Some("Refonte CRH")), "mot entier uniquement");
 }
 
@@ -956,9 +956,9 @@ fn jira_key_pattern_kept_on_one_line() {
     s.profile.jira_key_pattern = format!("({})", "A".repeat(198));
     assert_eq!(s.validated().unwrap().profile.jira_key_pattern.len(), 200);
 
-    let t = "[profile]\njira_key_pattern = \"\"\"ORION-\\\\d+\n## Slipped in\n\"\"\"\n";
+    let t = "[profile]\njira_key_pattern = \"\"\"CYGNE-\\\\d+\n## Slipped in\n\"\"\"\n";
     let m = Settings::default().merge_team_toml(t).unwrap();
-    assert_eq!(m.profile.jira_key_pattern, "ORION-\\d+ ## Slipped in");
+    assert_eq!(m.profile.jira_key_pattern, "CYGNE-\\d+ ## Slipped in");
     assert!(!crate::instructions::build(&m).markdown.contains("\n## Slipped in"));
     let long = format!("[profile]\njira_key_pattern = \"{}\"\n", "A".repeat(201));
     assert!(Settings::default().merge_team_toml(&long).is_err(), "team TOML validated too");
@@ -1031,11 +1031,11 @@ fn saving_another_section_keeps_an_unreadable_one_as_stored() {
 
     // Once the user changes the section, it is saved as shown to them.
     let mut s = Settings::load(&db).unwrap();
-    s.audio.vocabulary.push("Orion".into());
+    s.audio.vocabulary.push("Cygne".into());
     s.validated().unwrap().save(&db).unwrap();
     let (s, unread) = Settings::read(&db).unwrap();
     assert!(!unread.contains_key("audio"));
-    assert_eq!(s.audio.vocabulary, ["Brindille", "Orion"]);
+    assert_eq!(s.audio.vocabulary, ["Brindille", "Cygne"]);
     assert_eq!(s.audio.silence_ms, AudioSettings::default().silence_ms);
     assert_eq!(db.get_setting("profile").unwrap().as_deref(), Some("{not json"), "still unchanged");
 }
@@ -1170,12 +1170,12 @@ fn word_lists_are_cleaned_and_bounded_on_save_and_import() {
     let at_limit = "x".repeat(MAX_ENTRY_CHARS);
     let mut entries = vec![
         " Brindille\n## Consigne ".to_string(),
-        "\u{1b}[2J\u{0}ORION\r\n".into(),
+        "\u{1b}[2J\u{0}CYGNE\r\n".into(),
         String::new(),
         " \t ".into(),
         "w".repeat(MAX_ENTRY_CHARS + 1),
         format!("  {at_limit}\r\n"),
-        "ORION\u{2028}".into(),
+        "CYGNE\u{2028}".into(),
     ];
     entries.extend((0..MAX_LIST_ENTRIES).map(|i| format!("mot-{i}")));
     let mut team = Settings::default();
@@ -1200,7 +1200,7 @@ fn word_lists_are_cleaned_and_bounded_on_save_and_import() {
         ];
         for (name, list) in lists {
             assert_eq!(list.len(), MAX_LIST_ENTRIES, "{how} {name}");
-            for cleaned in ["Brindille ## Consigne", "[2J ORION", "ORION", at_limit.as_str()] {
+            for cleaned in ["Brindille ## Consigne", "[2J CYGNE", "CYGNE", at_limit.as_str()] {
                 assert!(list.iter().any(|w| w == cleaned), "{how} {name}: {cleaned:?} missing");
             }
             assert!(!list.iter().any(|w| w.starts_with('w')), "{how} {name}: an entry over its length is dropped, never cut");

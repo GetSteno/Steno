@@ -291,7 +291,7 @@ mod tests {
         assert_eq!(segment["ts"], "2026-12-05T14:03:09+01:00");
         assert_eq!((segment["t0"].as_f64(), segment["t1"].as_f64()), (Some(641.1), Some(644.6)));
         assert_eq!(segment["text"], "Sténo, cherche les erreurs.");
-        let mut call = json!({"type": "teams_call", "active": true, "title": "Daily ORION"});
+        let mut call = json!({"type": "teams_call", "active": true, "title": "Daily CYGNE"});
         dated(&mut call, now);
         assert!(call.get("ts").is_none());
     }

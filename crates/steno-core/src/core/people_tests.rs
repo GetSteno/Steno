@@ -53,29 +53,29 @@ fn segment(meeting_id: &str, speaker: &str) -> crate::db::NewSegment {
 }
 
 /// Léa Martin in four meetings of two projects and none: a calendar guest of « nova » (project
-/// Nova), a named speaker of « orion » (project Orion), the owner of actions in « paie »
+/// Nova), a named speaker of « cygne » (project Cygne), the owner of actions in « paie »
 /// (confidential, no project) under another spelling, and a guest of a planned meeting.
 fn world() -> Core {
     let core = core();
     let db = core.db();
     let nova = db.insert_project("Nova").unwrap();
-    let orion = db.insert_project("Orion").unwrap();
+    let cygne = db.insert_project("Cygne").unwrap();
     db.insert_meeting(&meeting("nova", 2, "done", false, Some(nova))).unwrap();
-    db.insert_meeting(&meeting("orion", 9, "done", false, Some(orion))).unwrap();
+    db.insert_meeting(&meeting("cygne", 9, "done", false, Some(cygne))).unwrap();
     db.insert_meeting(&meeting("paie", 16, "done", true, None)).unwrap();
     db.insert_meeting(&meeting("plan", 30, "planned", false, None)).unwrap();
     db.set_participants("nova", &[guest("Léa Martin"), guest("Paul Durand")]).unwrap();
     db.set_participants("plan", &[guest("Léa Martin"), guest("Zoé Prévu")]).unwrap();
     db.replace_decisions_actions("nova", &["Garder le serveur Brindille".into()], &[owned("Paul Durand", "Relire le devis", None)])
         .unwrap();
-    // Orion: « Eux-1 » named Léa Martin; « Eux-2 », never named, owns an action.
-    db.insert_segment(&segment("orion", "Eux-1")).unwrap();
-    db.insert_segment(&segment("orion", "Eux-2")).unwrap();
-    db.rename_speaker("orion", "Eux-1", "Léa Martin").unwrap();
+    // Cygne: « Eux-1 » named Léa Martin; « Eux-2 », never named, owns an action.
+    db.insert_segment(&segment("cygne", "Eux-1")).unwrap();
+    db.insert_segment(&segment("cygne", "Eux-2")).unwrap();
+    db.rename_speaker("cygne", "Eux-1", "Léa Martin").unwrap();
     db.replace_decisions_actions(
-        "orion",
-        &["Livrer le module Orion en janvier".into()],
-        &[owned("Eux-1", "Écrire la note Orion", Some("2026-12-20")), owned("Eux-2", "Rappeler le fournisseur", None)],
+        "cygne",
+        &["Livrer le module Cygne en janvier".into()],
+        &[owned("Eux-1", "Écrire la note Cygne", Some("2026-12-20")), owned("Eux-2", "Rappeler le fournisseur", None)],
     )
     .unwrap();
     db.replace_decisions_actions(
@@ -97,17 +97,17 @@ fn a_person_page_gathers_their_meetings_across_projects() {
     let p = core.person("Léa Martin").unwrap().unwrap();
     assert_eq!((p.key.as_str(), p.name.as_str()), ("lea martin", "Léa Martin"));
     // Most recent first, the confidential one included, the planned one left out.
-    assert_eq!(ids(&p), ["paie", "orion", "nova"]);
+    assert_eq!(ids(&p), ["paie", "cygne", "nova"]);
     let roles: Vec<Vec<String>> = p.meetings.iter().map(|m| m.roles.clone()).collect();
     assert_eq!(roles, [vec!["owner"], vec!["speaker", "owner"], vec!["guest"]]);
     assert!(p.meetings[0].meeting.confidential);
     // Their open actions, the late one first (the due date of « paie » is long past).
     let actions: Vec<&str> = p.open_actions.iter().map(|a| a.text.as_str()).collect();
-    assert_eq!(actions, ["Envoyer le tableau", "Écrire la note Orion"]);
+    assert_eq!(actions, ["Envoyer le tableau", "Écrire la note Cygne"]);
     assert_eq!(p.open_actions[1].owner_display_name.as_deref(), Some("Léa Martin"));
     // The decisions of their meetings, most recent first.
     let decisions: Vec<&str> = p.decisions.iter().map(|d| d.text.as_str()).collect();
-    assert_eq!(decisions, ["Décaler la paie de décembre", "Livrer le module Orion en janvier", "Garder le serveur Brindille"]);
+    assert_eq!(decisions, ["Décaler la paie de décembre", "Livrer le module Cygne en janvier", "Garder le serveur Brindille"]);
     // One spelling: « LEA MARTIN » has the same key.
     assert_eq!(p.spellings, [PersonSpelling { name: "Léa Martin".into(), key: "lea martin".into(), merged: false }]);
 
@@ -131,7 +131,7 @@ fn a_meeting_links_its_people_and_the_search_finds_them() {
     let lea = PersonRef { key: "lea martin".into(), name: "Léa Martin".into() };
     let paul = PersonRef { key: "paul durand".into(), name: "Paul Durand".into() };
     assert_eq!(people("nova"), [lea.clone(), paul.clone()]);
-    assert_eq!(people("orion"), std::slice::from_ref(&lea));
+    assert_eq!(people("cygne"), std::slice::from_ref(&lea));
     assert_eq!(people("paie"), std::slice::from_ref(&lea));
     assert!(people("plan").is_empty());
     // The database's own detail (what `steno mcp` reads) has none.
@@ -161,7 +161,7 @@ fn two_spellings_are_merged_by_hand_and_separated_again() {
     let events: Vec<_> = std::iter::from_fn(|| rx.try_recv().ok()).filter_map(|e| e.to_wire().map(|(name, _)| name)).collect();
     assert!(events.contains(&"steno://meetings"), "{events:?}");
     assert_eq!((p.key.as_str(), p.name.as_str()), ("lea martin", "Léa Martin"));
-    assert_eq!(ids(&p), ["brin", "paie", "orion", "nova"]);
+    assert_eq!(ids(&p), ["brin", "paie", "cygne", "nova"]);
     assert_eq!(
         p.spellings,
         [
@@ -194,7 +194,7 @@ fn two_spellings_are_merged_by_hand_and_separated_again() {
     assert!(!core.separate_person("Léa Martin").unwrap(), "no longer merged");
     assert!(!core.separate_person("paul d").unwrap(), "a person's own key is never merged");
     let lea = core.person("lea martin").unwrap().unwrap();
-    assert_eq!((lea.key.as_str(), ids(&lea)), ("lea martin", vec!["paie", "orion", "nova"]));
+    assert_eq!((lea.key.as_str(), ids(&lea)), ("lea martin", vec!["paie", "cygne", "nova"]));
     assert_eq!(core.person("l martin").unwrap().unwrap().key, "paul d", "« L. Martin » stays where it was merged");
 
     // « Delete everything » forgets the merges.

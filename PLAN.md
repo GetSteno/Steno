@@ -99,7 +99,7 @@ File: `~/Library/Application Support/Steno/steno.db` (permissions 600; rely on F
 
 ```sql
 CREATE TABLE meetings (
-  id TEXT PRIMARY KEY,                 -- e.g. 2026-11-26-1030-daily-orion
+  id TEXT PRIMARY KEY,                 -- e.g. 2026-11-26-1030-daily-cygne
   title TEXT, title_source TEXT,       -- teams_window | user | inferred
   started_at TEXT NOT NULL, ended_at TEXT,
   status TEXT NOT NULL,                -- live | ended | processing | done | error
@@ -187,7 +187,7 @@ Audio → text segments only. No business logic, no database access.
 Sidecar → core (stdout):
 ```json
 {"type":"ready","version":"0.1.0","asr":"parakeet-tdt-v3"}
-{"type":"teams_call","active":true,"title":"Daily ORION"}
+{"type":"teams_call","active":true,"title":"Daily CYGNE"}
 {"type":"segment","ts":"2026-11-26T10:41:12+01:00","t0":668.2,"t1":672.9,"channel":"me","text":"Sténo, cherche…","private":false}
 {"type":"level","me":-32.5,"them":-24.1}
 {"type":"state","state":"listening|paused|stopped"}

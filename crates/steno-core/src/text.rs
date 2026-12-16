@@ -222,7 +222,7 @@ pub(crate) fn truncate(s: &str, max: usize) -> String {
     out
 }
 
-/// Transforme un titre en identifiant (`daily-orion`).
+/// Transforme un titre en identifiant (`daily-cygne`).
 pub(crate) fn slugify(s: &str) -> String {
     let n = normalize(s);
     let mut out = String::new();
@@ -307,7 +307,7 @@ mod tests {
 
     #[test]
     fn slug() {
-        assert_eq!(slugify("Daily ORION"), "daily-orion");
+        assert_eq!(slugify("Daily CYGNE"), "daily-cygne");
         assert_eq!(slugify("Point RH : 1:1 / Équipe"), "point-rh-1-1-equipe");
     }
 }

@@ -35,15 +35,15 @@ test('importer une transcription comme réunion', async ({ page }) => {
 
   // A Markdown file with an id, imported twice: the second time opens the meeting already there.
   await page.goto('/#/meetings');
-  dialog = await openPath(page, '/home/demo/point-orion.md');
+  dialog = await openPath(page, '/home/demo/point-cygne.md');
   await expect(dialog.getByText('Markdown · 4 phrases · 3 intervenants · notes · sans horaires', { exact: true })).toBeVisible();
   await dialog.getByRole('button', { name: 'Importer', exact: true }).click();
   await expect(page.getByText('Transcription importée.', { exact: true })).toBeVisible();
   await page.goto('/#/meetings');
-  dialog = await openPath(page, '/home/demo/point-orion.md');
+  dialog = await openPath(page, '/home/demo/point-cygne.md');
   await expect(dialog.getByText('Cette transcription a déjà été importée : la réunion existe.', { exact: true })).toBeVisible();
   await expect(dialog.getByRole('button', { name: 'Importer', exact: true })).toHaveCount(0);
   await dialog.getByRole('button', { name: 'Ouvrir la réunion', exact: true }).click();
   await expect(dialog).toBeHidden();
-  await expect(page.getByRole('heading', { name: 'point-orion' }).first()).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'point-cygne' }).first()).toBeVisible();
 });

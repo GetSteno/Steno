@@ -1164,11 +1164,11 @@ mod tests {
         assert_eq!((m.title.as_deref(), m.title_source.as_deref()), (Some("Point Nova"), Some("call_window")), "unchanged");
 
         let nova = core.db().add_repo("/tmp/nova", "nova").unwrap();
-        let orion = core.db().add_repo("/tmp/orion", "orion").unwrap();
-        let taken = json!({ "repo": { "id": orion.id, "label": "orion", "path": nova.path, "use_live": true, "use_correlation": true, "exclude_globs": "" } });
+        let cygne = core.db().add_repo("/tmp/cygne", "cygne").unwrap();
+        let taken = json!({ "repo": { "id": cygne.id, "label": "cygne", "path": nova.path, "use_live": true, "use_correlation": true, "exclude_globs": "" } });
         let err = dispatch(&core, "update_repo", taken).await.unwrap_err();
         assert_eq!(err, failed("this folder is already in the repository list"));
-        let renamed = json!({ "repo": { "id": orion.id, "label": "Orion", "path": orion.path, "use_live": false, "use_correlation": true, "exclude_globs": "" } });
-        assert_eq!(dispatch(&core, "update_repo", renamed).await.unwrap()["label"], "Orion");
+        let renamed = json!({ "repo": { "id": cygne.id, "label": "Cygne", "path": cygne.path, "use_live": false, "use_correlation": true, "exclude_globs": "" } });
+        assert_eq!(dispatch(&core, "update_repo", renamed).await.unwrap()["label"], "Cygne");
     }
 }

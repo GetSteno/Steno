@@ -566,7 +566,7 @@ async fn failed_recording_preparation_releases_the_meeting() {
 #[tokio::test]
 async fn planned_meeting_started_elsewhere_stops_the_runs_that_read_it() {
     let core = crate::core::Core::new(crate::db::Db::open_in_memory().unwrap(), Default::default()).unwrap();
-    let (from, to) = (core.create_project("Nova").unwrap().project.id, core.create_project("Orion").unwrap().project.id);
+    let (from, to) = (core.create_project("Nova").unwrap().project.id, core.create_project("Cygne").unwrap().project.id);
     let mut m = test_meeting("planned");
     (m.status, m.project_id) = ("planned".into(), Some(from));
     core.db().insert_meeting(&m).unwrap();
@@ -627,7 +627,7 @@ async fn planned_meeting_with_an_excluded_title_is_confidential_when_started() {
 
     let planned = core.plan_meeting("Entretien RH Nova", "2030-01-07T10:00:00Z", None).unwrap();
     assert!(planned.confidential);
-    assert!(!core.plan_meeting("Revue Orion", "2030-01-07T11:00:00Z", None).unwrap().confidential);
+    assert!(!core.plan_meeting("Revue Cygne", "2030-01-07T11:00:00Z", None).unwrap().confidential);
 }
 
 /// The call window's title arrives after the start: an excluded one makes the meeting confidential,

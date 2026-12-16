@@ -186,7 +186,7 @@ fn reference() -> serde_json::Value {
 fn scoring_follows_the_reference() {
     let r = reference();
     let perfect = Produced {
-        markdown: "# Daily ORION\n## En bref\nPoint sur le verrou de créneau et l'export.\n## Décisions\n- x\n## Actions\n- y\n## Questions ouvertes\n- Aucune".into(),
+        markdown: "# Daily CYGNE\n## En bref\nPoint sur le verrou de créneau et l'export.\n## Décisions\n- x\n## Actions\n- y\n## Questions ouvertes\n- Aucune".into(),
         decisions: vec!["On garde le verrou de créneau dans ms-booking jusqu'à la v2".into()],
         actions: vec![
             (Some("Marie".into()), "Corriger APP-1234".into(), Some("vendredi".into())),
@@ -199,7 +199,7 @@ fn scoring_follows_the_reference() {
     // In English, the same meeting.
     let en = reference_in("en");
     let english = Produced {
-        markdown: "# Daily ORION\n## Summary\nThe slot lock and the export.\n## Decisions\n- x\n## Actions\n- y\n## Open questions\n- None"
+        markdown: "# Daily CYGNE\n## Summary\nThe slot lock and the export.\n## Decisions\n- x\n## Actions\n- y\n## Open questions\n- None"
             .into(),
         decisions: vec!["Keep the slot lock in ms-booking until v2".into()],
         actions: vec![
@@ -280,7 +280,7 @@ async fn evaluate(model: &str) {
     s.profile.language = eval_lang();
     s.agent.provider = "local".into();
     s.agent.local_model = model.into();
-    s.audio.vocabulary = vec!["ms-booking".into(), "ORION".into(), "Brindille".into(), "Confluence".into()];
+    s.audio.vocabulary = vec!["ms-booking".into(), "CYGNE".into(), "Brindille".into(), "Confluence".into()];
     c.save_settings(s).unwrap();
     // The model files are linked in by hand: checked once, as after a download.
     assert!(steno_core::local_model::verify_installed(model).unwrap(), "{model}: checksum differs from the catalogue");

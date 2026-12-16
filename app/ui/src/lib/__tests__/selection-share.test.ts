@@ -40,7 +40,7 @@ const summary = (id: string, title: string): MeetingSummary => ({
   confidential: false, agent_provider: null, correlation: 'off', call_app: null, project_id: null,
   correlated: false, open_actions: 0, segment_count: 0, snippet: null,
 });
-const MEETINGS = [summary('synthetic-a', 'Revue Nova'), summary('synthetic-b', 'Point Orion'), summary('synthetic-c', 'Budget Lyra')];
+const MEETINGS = [summary('synthetic-a', 'Revue Nova'), summary('synthetic-b', 'Point Cygne'), summary('synthetic-c', 'Budget Lyra')];
 const project = (id: number, name: string, archived = false): ProjectSummary =>
   ({ id, name, archived, meeting_count: 2, open_actions: 0, last_meeting_at: null, next_meeting_at: null }) as ProjectSummary;
 
@@ -126,7 +126,7 @@ describe('sharing the meetings or projects checked in a list', () => {
       path: '/synthetic/Downloads/steno-reunions-2026-11-25.zip', files: 1,
       left_out: [
         { id: 'synthetic-c', title: 'Budget Lyra', reason: 'confidential' },
-        { id: 'synthetic-b', title: 'Point Orion', reason: 'live' },
+        { id: 'synthetic-b', title: 'Point Cygne', reason: 'live' },
       ],
       meetings_left_out: [],
     });
@@ -184,7 +184,7 @@ describe('sharing the meetings or projects checked in a list', () => {
     const said = toasts.list.map((x) => x.text);
     expect(said).toContain('Archive enregistrée : steno-reunions-2026-11-25.zip');
     // Left out while the archive was written, not in the window: named too.
-    expect(said).toContain('Laissé de côté pendant l’écriture : Point Orion');
+    expect(said).toContain('Laissé de côté pendant l’écriture : Point Cygne');
     expect(said.some((x) => x.includes('Budget Lyra'))).toBe(false);
   });
 
@@ -233,7 +233,7 @@ describe('sharing the meetings or projects checked in a list', () => {
 
   it('shares the projects checked, naming the projects and the meetings left out', async () => {
     router.route = { path: '/projects', parts: ['projects'], query: {} };
-    projects.list = [project(1, 'Nova'), project(2, 'Orion'), project(5, 'Secret')];
+    projects.list = [project(1, 'Nova'), project(2, 'Cygne'), project(5, 'Secret')];
     mocks.listProjects.mockResolvedValue(projects.list);
     mocks.previewShareSelection.mockResolvedValue({
       files: 2,
@@ -244,7 +244,7 @@ describe('sharing the meetings or projects checked in a list', () => {
     keep(mount(Projects, { target }));
     keep(mount(ShareDialog, { target }));
     await settle();
-    for (const name of ['Nova', 'Orion', 'Secret']) box(`Sélectionner « ${name} »`).click();
+    for (const name of ['Nova', 'Cygne', 'Secret']) box(`Sélectionner « ${name} »`).click();
     await settle();
     button('Partager…', bar()!)!.click();
     await settle();

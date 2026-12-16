@@ -51,7 +51,7 @@ test('captures', async ({ page, browser }) => {
   // En direct pendant l'écoute.
   await nav(page).getByRole('link', { name: 'En direct', exact: true }).click();
   const live = main(page);
-  await expect(live.getByText('Appel Teams détecté : Daily ORION')).toBeVisible();
+  await expect(live.getByText('Appel Teams détecté : Daily CYGNE')).toBeVisible();
   await live.getByRole('button', { name: 'Démarrer l’écoute' }).click();
   const feed = live.getByRole('complementary', { name: 'Demandes à Sténo' });
   await live.getByLabel('Demander à Sténo').fill('Où en est le ticket APP-1234 ?');
@@ -70,7 +70,7 @@ test('captures', async ({ page, browser }) => {
   await page.getByRole('dialog', { name: 'Réunion terminée' }).getByRole('button', { name: 'Rédiger maintenant' }).click();
 
   // Compte rendu corrélé.
-  await openMeeting(page, /Daily ORION/);
+  await openMeeting(page, /Daily CYGNE/);
   const detail = page.getByRole('region', { name: 'Détail de la réunion' });
   await expect(detail.locator('article.report')).toContainText('verrou de créneau', { timeout: 90_000 });
   await detail.getByRole('button', { name: 'Corréler' }).click();
@@ -183,7 +183,7 @@ test('captures', async ({ page, browser }) => {
   await shot(tray2, 'tray-slack');
   await ctx2.close();
 
-  // Project page, Actions tab, after the agent checked them (fake backend: the made-up ORION
+  // Project page, Actions tab, after the agent checked them (fake backend: the made-up CYGNE
   // project with its checks and evidence; used on the website).
   const ctx3 = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2, locale: 'fr-FR', timezoneId: 'Europe/Paris' });
   const proj = await ctx3.newPage();

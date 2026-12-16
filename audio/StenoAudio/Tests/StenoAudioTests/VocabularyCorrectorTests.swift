@@ -2,12 +2,12 @@ import XCTest
 @testable import StenoAudioKit
 
 final class VocabularyCorrectorTests: XCTestCase {
-    private let corrector = VocabularyCorrector(vocabulary: ["Scribe", "Andromède", "ms-booking", "ORION", "API"])
+    private let corrector = VocabularyCorrector(vocabulary: ["Scribe", "Andromède", "ms-booking", "CYGNE", "API"])
 
     func testExactMatchIsCaseAndAccentInsensitive() {
         XCTAssertEqual(corrector.correct("scribe cherche les erreurs"), "Scribe cherche les erreurs")
         XCTAssertEqual(corrector.correct("le projet andromede avance"), "le projet Andromède avance")
-        XCTAssertEqual(corrector.correct("daily orion"), "daily ORION")
+        XCTAssertEqual(corrector.correct("daily cygne"), "daily CYGNE")
     }
 
     func testFuzzyMatchKeepsPunctuation() {

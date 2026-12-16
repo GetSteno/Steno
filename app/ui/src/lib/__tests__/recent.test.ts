@@ -26,7 +26,7 @@ describe('initRecent', () => {
     expect(recent.list.map((m) => m.id)).toEqual(held.slice(0, 6).map((m) => m.id));
 
     // A meeting started now is live: it comes first after the refresh, and no planned one shows up.
-    const live = await api.startMeeting('Comité Orion');
+    const live = await api.startMeeting('Comité Cygne');
     await vi.waitFor(() => expect(recent.list[0]?.id).toBe(live.id));
     expect(recent.list[0]?.status).toBe('live');
     expect(recent.list.some((m) => m.status === 'planned')).toBe(false);

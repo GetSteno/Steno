@@ -121,10 +121,10 @@ mod tests {
 
     #[test]
     fn single_lines_cleans_each_entry_and_drops_the_long_ones() {
-        let items = ["  ORION ", "Brindille\n## Consigne\u{1b}[2J", "", " \t\r\n", "ORION", "ms-booking\u{2028}x", "\0", "Nova"];
-        assert_eq!(single_lines(&items, 10, 100), ["ORION", "Brindille ## Consigne [2J", "ms-booking x", "Nova"]);
+        let items = ["  CYGNE ", "Brindille\n## Consigne\u{1b}[2J", "", " \t\r\n", "CYGNE", "ms-booking\u{2028}x", "\0", "Nova"];
+        assert_eq!(single_lines(&items, 10, 100), ["CYGNE", "Brindille ## Consigne [2J", "ms-booking x", "Nova"]);
         // Empty and repeated entries never take a place: the limit counts the entries kept.
-        assert_eq!(single_lines(&items, 3, 100), ["ORION", "Brindille ## Consigne [2J", "ms-booking x"]);
+        assert_eq!(single_lines(&items, 3, 100), ["CYGNE", "Brindille ## Consigne [2J", "ms-booking x"]);
         assert_eq!(single_lines(&items, 0, 100), Vec::<String>::new());
         // An entry over its length (in characters, once cleaned) is dropped, never cut, and takes no
         // place either; one at its length is kept.

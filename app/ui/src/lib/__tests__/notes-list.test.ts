@@ -68,7 +68,7 @@ beforeEach(() => {
     { tag: 'idée', meetings: 0, memos: 1 },
   ]);
   projects.list = [
-    { id: 1, name: 'ORION', archived: false },
+    { id: 1, name: 'CYGNE', archived: false },
     { id: 2, name: 'Brindille', archived: false },
   ] as never;
   projects.loaded = true;
@@ -86,7 +86,7 @@ describe('Notes list', () => {
     const rows = [...target.querySelectorAll('.mlist a.mitem')];
     expect(rows[0].querySelector('[title="Confidentielle"]')).not.toBeNull();
     expect(rows[1].querySelector('[title="Confidentielle"]')).toBeNull();
-    expect(rows[1].querySelector('.pill.proj')?.textContent).toContain('ORION');
+    expect(rows[1].querySelector('.pill.proj')?.textContent).toContain('CYGNE');
     expect(rows[2].querySelector('.pill.tag')?.textContent).toContain('idée');
     expect(rows[2].getAttribute('href')).toBe('#/notes/2');
   });

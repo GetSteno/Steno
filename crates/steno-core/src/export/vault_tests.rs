@@ -275,11 +275,11 @@ async fn rename_of_meeting_or_project_leaves_no_orphan() {
     assert!(!md.contains("project:"), "{md}");
 
     // A confidential project's meetings are not written again.
-    let q = core.create_project("Orion").unwrap().project.id;
+    let q = core.create_project("Cygne").unwrap().project.id;
     core.set_meeting_project("m1", Some(q)).unwrap();
     core.run_pending_jobs().await.unwrap();
     core.set_project_settings(q, &ProjectSettings { confidential: true, ..Default::default() }).unwrap();
-    core.update_project(q, "Orion 2", None, None, None).unwrap();
+    core.update_project(q, "Cygne 2", None, None, None).unwrap();
     assert!(!core.db().has_job(JobKind::Export, "m1", &["pending"]).unwrap());
     assert!(files(dir.path()).is_empty());
 }

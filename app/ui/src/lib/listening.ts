@@ -164,7 +164,7 @@ export function callHeading(call: Pick<LiveCall, 'app' | 'app_name'>, apps?: App
   return t('Appel {app} détecté', { app: callAppShortName(call.app, call.app_name, apps) });
 }
 
-/** Libellé complet : « Appel Teams détecté : Daily ORION ». */
+/** Libellé complet : « Appel Teams détecté : Daily CYGNE ». */
 export function callLabel(call: Pick<LiveCall, 'app' | 'app_name' | 'title'>, apps?: Apps): string {
   return t('{heading} : {title}', { heading: callHeading(call, apps), title: callTitle(call, apps) });
 }

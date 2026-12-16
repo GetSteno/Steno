@@ -144,10 +144,10 @@ if "Corrélation après la réunion" in prompt:
     finish(md + "\n```json\n" + json.dumps(refs) + "\n```")
 
 if "État du projet à rédiger" in prompt:
-    md = ("## Où en est le projet\n- Le verrou de créneau est corrigé côté ms-booking (Daily ORION).\n\n"
+    md = ("## Où en est le projet\n- Le verrou de créneau est corrigé côté ms-booking (Daily CYGNE).\n\n"
           "## Points d'attention\n- Format de l'export Brindille toujours ouvert (APP-1302).\n\n"
           "## Prochaines étapes\n- Mise en production prévue mardi.\n")
-    data = {"context_proposal": "Plateforme de réservation ORION (ms-booking). Mise en production prévue mardi."}
+    data = {"context_proposal": "Plateforme de réservation CYGNE (ms-booking). Mise en production prévue mardi."}
     finish(md + "\n```json\n" + json.dumps(data, ensure_ascii=False) + "\n```\n")
 
 if "Vérification des actions en attente" in prompt:
@@ -176,6 +176,6 @@ if "(recap)" in prompt:
     finish("TL;DR: On a parlé du verrou de créneau et de l'export Brindille.\n- Décision : garder le verrou")
 
 if "historique" in prompt:
-    finish("TL;DR: D'après la Daily ORION du 26/11, on garde le verrou de créneau jusqu'à la v2.")
+    finish("TL;DR: D'après la Daily CYGNE du 26/11, on garde le verrou de créneau jusqu'à la v2.")
 
 finish("TL;DR: OK, Sténo est prêt.")

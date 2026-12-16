@@ -10,7 +10,7 @@ import {
 import { setLang } from '../i18n.svelte';
 import type { CallApp, LiveState, Settings } from '../types';
 
-const st = (state: LiveState['state'], active: boolean, title: string | null = 'Daily ORION', app: string | null = 'teams', app_name: string | null = 'Microsoft Teams') => ({
+const st = (state: LiveState['state'], active: boolean, title: string | null = 'Daily CYGNE', app: string | null = 'teams', app_name: string | null = 'Microsoft Teams') => ({
   state,
   call: { active, app, app_name, title },
 });
@@ -18,8 +18,8 @@ const st = (state: LiveState['state'], active: boolean, title: string | null = '
 describe('callOffer', () => {
   it('propose de démarrer quand un appel est actif et que rien n’écoute', () => {
     const o = callOffer(st('idle', true));
-    expect(o?.title).toBe('Daily ORION');
-    expect(o?.label).toBe('Appel Teams détecté : Daily ORION');
+    expect(o?.title).toBe('Daily CYGNE');
+    expect(o?.label).toBe('Appel Teams détecté : Daily CYGNE');
   });
   it('ne propose rien pendant l’écoute, le traitement, ou sans appel', () => {
     expect(callOffer(st('listening', true))).toBeNull();
@@ -45,7 +45,7 @@ describe('callOffer', () => {
 describe('callLabel', () => {
   const t = 'Huddle dans #equipe-flotte';
   it('garde exactement « Appel Teams détecté » pour Teams', () => {
-    expect(callLabel({ app: 'teams', app_name: 'Microsoft Teams', title: 'Daily ORION' })).toBe('Appel Teams détecté : Daily ORION');
+    expect(callLabel({ app: 'teams', app_name: 'Microsoft Teams', title: 'Daily CYGNE' })).toBe('Appel Teams détecté : Daily CYGNE');
     expect(callLabel({ app: 'teams', app_name: null, title: 'X' }, [])).toBe('Appel Teams détecté : X');
   });
   it('utilise le nom de chaque app de la liste par défaut', () => {

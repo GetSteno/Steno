@@ -5,8 +5,8 @@ ask_context_on_stop = false
 context_delay_s = 45
 
 [[report.templates]]
-id = "retro-orion"
-name = "Rétro ORION"
+id = "retro-cygne"
+name = "Rétro CYGNE"
 instructions = "Ce qui a marché, ce qui a coincé, ce qu'on change."
 
 [updates]

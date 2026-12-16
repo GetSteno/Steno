@@ -25,7 +25,7 @@ vi.mock('../api', () => ({
   onResync: () => () => {},
 }));
 
-const QUESTION = 'Quelle est l’échéance de la migration Orion ?';
+const QUESTION = 'Quelle est l’échéance de la migration Cygne ?';
 const request = (query: string): Request => ({
   id: 'synthetic-request', meeting_id: null, created_at: '2026-01-01T00:01:00Z', origin: 'text', intent: 'search',
   query, context_seconds: null, tier: 'quick', status: 'queued', started_at: null, finished_at: null, error: null,

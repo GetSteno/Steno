@@ -82,8 +82,8 @@ describe('an older search answering after a newer one', () => {
     pending[1].resolve([hit('synthetic-a', 'Revue Nova', 'le deploiement Nova est prêt')]);
     await settle();
     pending[0].resolve([
-      hit('synthetic-b', 'Point Orion', 'deploi'),
-      hit('synthetic-c', 'Atelier Orion', 'deploi'),
+      hit('synthetic-b', 'Point Cygne', 'deploi'),
+      hit('synthetic-c', 'Atelier Cygne', 'deploi'),
     ]);
     await settle();
 
@@ -104,7 +104,7 @@ describe('an older search answering after a newer one', () => {
 
     pending[1].resolve([hit('synthetic-a', 'Revue Nova', 'Nova')]);
     await settle();
-    pending[0].resolve([hit('synthetic-a', 'Revue Nova', 'Nova'), hit('synthetic-b', 'Point Orion', 'Nova')]);
+    pending[0].resolve([hit('synthetic-a', 'Revue Nova', 'Nova'), hit('synthetic-b', 'Point Cygne', 'Nova')]);
     await settle();
 
     expect(titles()).toEqual(['Revue Nova']);

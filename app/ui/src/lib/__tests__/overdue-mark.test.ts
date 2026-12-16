@@ -32,7 +32,7 @@ const action = (id: number, text: string, due: string | null): Action => ({
   id, meeting_id: 'synthetic-a', owner: null, text, due, status: 'open', meeting_title: 'Revue Nova',
 });
 const late = action(1, 'Envoyer le devis à Atelier Nord', '2020-01-15');
-const onTime = action(2, 'Relire la maquette Orion', '2099-06-01');
+const onTime = action(2, 'Relire la maquette Cygne', '2099-06-01');
 
 let components: ReturnType<typeof mount>[] = [];
 let target: HTMLElement;

@@ -70,7 +70,7 @@ fn simulate_puis_liste() {
     let h = &home();
     let out = steno(h).args(["meetings", "--query", "Brindille"]).output().unwrap();
     let s = String::from_utf8_lossy(&out.stdout);
-    assert!(s.contains("Daily ORION"), "{s}");
+    assert!(s.contains("Daily CYGNE"), "{s}");
 }
 
 #[test]
@@ -114,7 +114,7 @@ fn serveur_mcp_lecture_seule() {
     let r = call(
         serde_json::json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"search_meetings","arguments":{"query":"Brindille"}}}),
     );
-    assert!(r["result"]["content"][0]["text"].as_str().unwrap().contains("Daily ORION"));
+    assert!(r["result"]["content"][0]["text"].as_str().unwrap().contains("Daily CYGNE"));
     let r =
         call(serde_json::json!({"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"get_transcript","arguments":{"id": id}}}));
     let t = r["result"]["content"][0]["text"].as_str().unwrap();
@@ -141,7 +141,7 @@ fn export_markdown_sans_apartes() {
     let files: Vec<_> = std::fs::read_dir(&dir).unwrap().flatten().collect();
     assert_eq!(files.len(), 1);
     let md = std::fs::read_to_string(files[0].path()).unwrap();
-    assert!(md.starts_with("# Daily ORION"));
+    assert!(md.starts_with("# Daily CYGNE"));
     assert!(md.contains("## Transcription"));
     assert!(!md.contains("entretien annuel"));
 }
@@ -169,7 +169,7 @@ fn steno_file_to_another_install() {
     let imported = printed.split_whitespace().last().unwrap().to_string();
     let list = String::from_utf8_lossy(&steno(&other).args(["meetings"]).output().unwrap().stdout).to_string();
     assert_eq!(list.lines().count(), 1, "{list}");
-    assert!(list.contains("Daily ORION") && list.contains(&imported), "{list}");
+    assert!(list.contains("Daily CYGNE") && list.contains(&imported), "{list}");
     let md = steno(&other).args(["export", &imported]).output().unwrap();
     let md = String::from_utf8_lossy(&md.stdout);
     assert!(md.contains("## Décisions"), "{md}");
@@ -209,7 +209,7 @@ fn protected_steno_file_to_another_install() {
     let file = out_dir.join(format!("{id}.steno"));
     let bytes = std::fs::read(&file).unwrap();
     assert!(bytes.starts_with(b"STENOENC\x01"), "a protected file");
-    assert!(!bytes.windows(11).any(|w| w == b"Daily ORION"), "nothing readable");
+    assert!(!bytes.windows(11).any(|w| w == b"Daily CYGNE"), "nothing readable");
 
     let other = dir.join("other-home");
     std::fs::create_dir_all(&other).unwrap();
@@ -235,7 +235,7 @@ fn protected_steno_file_to_another_install() {
     let printed = String::from_utf8_lossy(&out.stdout).to_string();
     assert!(printed.starts_with("Réunion importée : "), "{printed}");
     let list = String::from_utf8_lossy(&steno(&other).args(["meetings"]).output().unwrap().stdout).to_string();
-    assert!(list.contains("Daily ORION"), "{list}");
+    assert!(list.contains("Daily CYGNE"), "{list}");
 
     // A missing password file is refused before anything is exported; a password file goes
     // only with `--format steno`.
@@ -329,7 +329,7 @@ fn project_steno_file_to_another_install() {
     let project = printed.lines().next().and_then(|l| l.split_whitespace().last()).unwrap().to_string();
     let list = String::from_utf8_lossy(&steno(&other).args(["meetings"]).output().unwrap().stdout).to_string();
     assert_eq!(list.lines().count(), 1, "{list}");
-    assert!(list.contains("Daily ORION") && !list.contains("Synthetic budget"), "{list}");
+    assert!(list.contains("Daily CYGNE") && !list.contains("Synthetic budget"), "{list}");
     let imported = list.split_whitespace().last().unwrap().to_string();
     let md = String::from_utf8_lossy(&steno(&other).args(["export", &imported]).output().unwrap().stdout).to_string();
     assert!(md.contains("verrou de créneau") && !md.contains("entretien annuel"), "transcript without the asides: {md}");
@@ -556,7 +556,7 @@ fn selection_archive_to_another_install() {
     assert!(printed.contains("1 fichier(s) importé(s) sur 1."), "{printed}");
     let list = String::from_utf8_lossy(&steno(&other).args(["meetings"]).output().unwrap().stdout).to_string();
     assert_eq!(list.lines().count(), 1, "{list}");
-    assert!(list.contains("Daily ORION") && !list.contains("Synthetic budget"), "{list}");
+    assert!(list.contains("Daily CYGNE") && !list.contains("Synthetic budget"), "{list}");
     let again = import(&archive, &[]);
     assert!(again.status.success());
     assert!(String::from_utf8_lossy(&again.stdout).starts_with("Réunion déjà présente : "), "not imported twice");
@@ -629,7 +629,7 @@ fn selection_archive_to_another_install() {
     assert!(printed.contains(&format!("Non importé : {retro}.steno — fichier endommagé dans l'archive")), "{printed}");
     assert!(printed.contains(&format!("({inner})")) && printed.contains("1 fichier(s) importé(s) sur 2."), "{printed}");
     let list = String::from_utf8_lossy(&steno(&fourth).args(["meetings"]).output().unwrap().stdout).to_string();
-    assert!(list.contains("Daily ORION") && !list.contains("Synthetic retro"), "{list}");
+    assert!(list.contains("Daily CYGNE") && !list.contains("Synthetic retro"), "{list}");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -830,7 +830,7 @@ fn export_transcript_formats_without_asides() {
     let vtt = run("vtt");
     assert!(vtt.starts_with("WEBVTT\n"), "{vtt}");
     let txt = run("txt");
-    assert!(txt.starts_with("Daily ORION"), "{txt}");
+    assert!(txt.starts_with("Daily CYGNE"), "{txt}");
     for s in [&srt, &vtt, &txt] {
         assert!(s.contains("verrou de créneau"));
         assert!(!s.contains("entretien annuel"), "asides are never exported");
@@ -1083,7 +1083,7 @@ fn ask_historique_sans_ia_puis_avec() {
     let h = &home();
     let out = steno(h).args(["ask", "--no-ai", "verrou de créneau"]).output().unwrap();
     let err = String::from_utf8_lossy(&out.stderr);
-    assert!(err.contains("Daily ORION"), "{err}");
+    assert!(err.contains("Daily CYGNE"), "{err}");
     let out = steno(h).args(["ask", "qu'a-t-on décidé sur le verrou de créneau ?"]).output().unwrap();
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     assert!(String::from_utf8_lossy(&out.stdout).contains("verrou de créneau"));
@@ -1971,14 +1971,14 @@ fn a_transcript_is_imported_as_a_meeting() {
     let notes = h.path().join("point.md");
     std::fs::write(
         &notes,
-        "---\nid: made-up-7\ntitle: Point Orion\ndate: 2026-10-06T09:30:00+02:00\n---\n## Décisions\n- On garde le verrou.\n",
+        "---\nid: made-up-7\ntitle: Point Cygne\ndate: 2026-10-06T09:30:00+02:00\n---\n## Décisions\n- On garde le verrou.\n",
     )
     .unwrap();
     let out = import(&notes, &[]);
-    assert!(String::from_utf8_lossy(&out.stdout).starts_with("Réunion importée : 2026-10-06-0930-point-orion"), "{out:?}");
+    assert!(String::from_utf8_lossy(&out.stdout).starts_with("Réunion importée : 2026-10-06-0930-point-cygne"), "{out:?}");
     let out = import(&notes, &[]);
     assert!(out.status.success());
-    assert!(String::from_utf8_lossy(&out.stdout).starts_with("Réunion déjà présente : 2026-10-06-0930-point-orion"), "{out:?}");
+    assert!(String::from_utf8_lossy(&out.stdout).starts_with("Réunion déjà présente : 2026-10-06-0930-point-cygne"), "{out:?}");
 
     let empty = h.path().join("vide.srt");
     std::fs::write(&empty, "1\nrien\n").unwrap();
@@ -2002,7 +2002,7 @@ fn a_folder_and_a_granola_export_are_imported_in_bulk() {
     let out = import(&fixtures.join("notes-export.csv"), &["--confidential"]);
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     let printed = String::from_utf8_lossy(&out.stdout).to_string();
-    assert!(printed.contains("Réunion importée : 2026-10-05-1400-point-orion"), "{printed}");
+    assert!(printed.contains("Réunion importée : 2026-10-05-1400-point-cygne"), "{printed}");
     assert!(printed.contains("Non importé : Note Granola 3 (row-4)"), "{printed}");
     assert!(printed.ends_with("2 importée(s) · 0 déjà présente(s) · 1 en échec\n"), "{printed}");
     let out = import(&fixtures.join("markdown"), &[]);

@@ -191,10 +191,10 @@ test.describe('réunions', () => {
     await open(page);
     const list = page.getByRole('region', { name: 'Liste des réunions' });
     await expect(list.getByRole('heading', { name: "Aujourd'hui" })).toBeVisible();
-    await list.getByRole('link', { name: /Daily ORION/ }).click();
-    await expect(page).toHaveURL(/#\/meetings\/daily-orion/);
+    await list.getByRole('link', { name: /Daily CYGNE/ }).click();
+    await expect(page).toHaveURL(/#\/meetings\/daily-cygne/);
     const detail = page.getByRole('region', { name: 'Détail de la réunion' });
-    await expect(detail.getByRole('heading', { name: 'Daily ORION' })).toBeVisible();
+    await expect(detail.getByRole('heading', { name: 'Daily CYGNE' })).toBeVisible();
 
     const tabs = detail.getByRole('tablist', { name: 'Sections de la réunion' });
     await expect(tabs.getByRole('tab', { name: /Compte rendu/ })).toHaveAttribute('aria-selected', 'true');
@@ -231,7 +231,7 @@ test.describe('réunions', () => {
 
   test('kept audio: a sentence plays from its time, and the audio can be deleted', async ({ page }) => {
     await open(page);
-    await page.goto('/#/meetings/daily-orion?tab=transcript');
+    await page.goto('/#/meetings/daily-cygne?tab=transcript');
     const detail = page.getByRole('region', { name: 'Détail de la réunion' });
     const player = detail.getByRole('group', { name: 'Audio de la réunion' });
     await expect(player).toBeVisible();
@@ -250,7 +250,7 @@ test.describe('réunions', () => {
   });
 
   test('renommer un intervenant', async ({ page }) => {
-    await open(page, '/meetings/daily-orion?tab=transcript');
+    await open(page, '/meetings/daily-cygne?tab=transcript');
     const detail = page.getByRole('region', { name: 'Détail de la réunion' });
     // Sans nom donné, « Eux-2 » s'affiche « Intervenant 2 ».
     await detail.locator('.toolbar').getByRole('button', { name: 'Renommer Intervenant 2', exact: true }).click();
@@ -268,7 +268,7 @@ test.describe('réunions', () => {
     await expect(renamed).toBeFocused();
     // Conservé au rechargement du détail.
     await page.getByRole('region', { name: 'Liste des réunions' }).getByRole('link', { name: /Revue d'architecture/ }).click();
-    await page.getByRole('region', { name: 'Liste des réunions' }).getByRole('link', { name: /Daily ORION/ }).click();
+    await page.getByRole('region', { name: 'Liste des réunions' }).getByRole('link', { name: /Daily CYGNE/ }).click();
     await page.getByRole('tab', { name: /Transcription/ }).click();
     await expect(detail.locator('.toolbar').getByRole('button', { name: /Paul/ })).toBeVisible();
   });
@@ -300,7 +300,7 @@ test.describe('réunions', () => {
     await page.setViewportSize({ width: 1280, height: 560 });
     const sentence = (p: Page) => p.locator('.seg', { hasText: 'sauf blocage' });
     // Opened from the top, the late sentence is below the fold.
-    await open(page, '/meetings/daily-orion?tab=transcript');
+    await open(page, '/meetings/daily-cygne?tab=transcript');
     await expect(sentence(page)).toBeAttached();
     await expect(sentence(page)).not.toBeInViewport();
 
@@ -314,7 +314,7 @@ test.describe('réunions', () => {
   });
 
   test('correct a sentence by hand, find it, then restore the transcribed text (issue #1025)', async ({ page }) => {
-    await open(page, '/meetings/daily-orion?tab=transcript');
+    await open(page, '/meetings/daily-cygne?tab=transcript');
     // Pinned by its id: while it is edited, its text is in the field, no longer in the row.
     const id = await main(page).locator('.seg', { hasText: 'sauf blocage' }).getAttribute('data-segment');
     const row = main(page).locator(`.seg[data-segment="${id}"]`);
@@ -333,7 +333,7 @@ test.describe('réunions', () => {
     await page.getByLabel('Rechercher dans toutes les réunions').fill('Zéphyrine');
     await expect(main(page).locator('a.hit').filter({ hasText: 'Zéphyrine' }).first()).toBeVisible();
 
-    await open(page, '/meetings/daily-orion?tab=transcript');
+    await open(page, '/meetings/daily-cygne?tab=transcript');
     const again = main(page).locator(`.seg[data-segment="${id}"]`);
     await again.getByRole('button', { name: 'Rétablir le texte transcrit' }).click();
     await expect(again.getByText('Corrigée', { exact: true })).toHaveCount(0);
@@ -361,14 +361,14 @@ test.describe('écoute', () => {
     const live = main(page);
     // Appel Teams simulé : simple proposition.
     await expect(live.getByText('Appel Teams détecté :')).toBeVisible();
-    await expect(live.getByText('Refinement ORION — sprint 48')).toBeVisible();
+    await expect(live.getByText('Refinement CYGNE — sprint 48')).toBeVisible();
     await expect(nav(page).getByText('Appel Teams détecté')).toBeVisible();
     await page.waitForTimeout(3500);
     await expect(live.getByText('Appel Teams détecté :')).toBeVisible();
     await expect(live.getByRole('region', { name: 'Transcription en direct' })).toHaveCount(0);
 
     await live.getByRole('button', { name: 'Démarrer l’écoute' }).click();
-    await expect(live.getByRole('heading', { name: 'Refinement ORION — sprint 48' })).toBeVisible();
+    await expect(live.getByRole('heading', { name: 'Refinement CYGNE — sprint 48' })).toBeVisible();
     await expect(live.getByText('Pour arrêter : bouton, ⌃⌥S, ou dites « Sténo, arrête l’écoute »')).toBeVisible();
     await expect(nav(page).getByRole('button', { name: 'Arrêter l’écoute' })).toBeVisible();
     await expect(live.getByText('On attaque le ticket APP-1260')).toBeVisible({ timeout: 8000 });
@@ -876,7 +876,7 @@ test.describe('apps de visio', () => {
   test('un appel Slack simulé est proposé, jamais démarré seul', async ({ page }) => {
     await open(page, '/live');
     const live = main(page);
-    await expect(live.getByText('Appel Teams détecté : Refinement ORION — sprint 48')).toBeVisible();
+    await expect(live.getByText('Appel Teams détecté : Refinement CYGNE — sprint 48')).toBeVisible();
     await page.evaluate(() => (window as unknown as { __stenoMock: { call(a: string, t: string): boolean } }).__stenoMock.call('slack', 'Huddle dans #equipe-flotte'));
     await expect(live.getByText('Appel Slack détecté : Huddle dans #equipe-flotte')).toBeVisible();
     await expect(live.getByRole('button', { name: 'Démarrer l’écoute' })).toBeVisible();
@@ -986,7 +986,7 @@ test.describe('panneau de barre de menu', () => {
     await page.goto('/#/tray');
     await expect(page.getByText('N’écoute pas', { exact: true })).toBeVisible();
     await expect(page.getByText('Appel Teams détecté :')).toBeVisible();
-    await expect(page.getByText('Refinement ORION — sprint 48')).toBeVisible();
+    await expect(page.getByText('Refinement CYGNE — sprint 48')).toBeVisible();
     await expect(page.getByText('Dernières réponses')).toBeVisible();
     await page.getByRole('button', { name: 'Démarrer l’écoute' }).click();
     await expect(page.getByRole('button', { name: 'Arrêter l’écoute' })).toBeVisible();
@@ -1042,7 +1042,7 @@ test.describe('thème sombre', () => {
   test.use({ colorScheme: 'dark' });
 
   test('suit le réglage du système', async ({ page }) => {
-    await open(page, '/meetings/daily-orion');
+    await open(page, '/meetings/daily-cygne');
     const bg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
     expect(bg).toBe('rgb(23, 25, 31)');
     const text = await page.evaluate(() => getComputedStyle(document.body).color);
@@ -1449,11 +1449,11 @@ test.describe('projets', () => {
   test('page du projet, création, contexte de base et filtres', async ({ page }) => {
     await open(page, '/projects');
     const list = page.getByRole('region', { name: 'Liste des projets' });
-    await list.getByRole('link', { name: /ORION/ }).click();
+    await list.getByRole('link', { name: /CYGNE/ }).click();
     await expect(page).toHaveURL(/#\/projects\/1/);
     const detail = page.getByRole('region', { name: 'Détail du projet' });
-    await expect(detail.getByRole('heading', { name: 'ORION', exact: true })).toBeVisible();
-    await expect(detail.getByRole('link', { name: /Daily ORION/ })).toBeVisible();
+    await expect(detail.getByRole('heading', { name: 'CYGNE', exact: true })).toBeVisible();
+    await expect(detail.getByRole('link', { name: /Daily CYGNE/ })).toBeVisible();
     await detail.getByRole('tab', { name: /Comptes rendus/ }).click();
     await expect(detail.locator('article').first()).toBeVisible();
     await detail.getByRole('tab', { name: /Actions/ }).click();
@@ -1536,13 +1536,13 @@ test.describe('projet au démarrage', () => {
     await page.evaluate(() => (window as unknown as { __stenoMock: { teams(active: boolean): boolean } }).__stenoMock.teams(false));
     const live = main(page);
     const picker = live.getByLabel('Projet de la réunion', { exact: true });
-    await live.getByLabel('Titre de la réunion').fill('Daily ORION');
+    await live.getByLabel('Titre de la réunion').fill('Daily CYGNE');
     await expect(picker).toHaveValue('1');
     await expect(live.getByText('suggéré', { exact: true })).toBeVisible();
     // Choix à la main : sans projet ; la suggestion revient pendant l'écoute.
     await picker.selectOption('');
     await live.getByRole('button', { name: 'Démarrer l’écoute' }).first().click();
-    await expect(live.getByText('Cette réunion fait-elle partie du projet « ORION » ?')).toBeVisible();
+    await expect(live.getByText('Cette réunion fait-elle partie du projet « CYGNE » ?')).toBeVisible();
     await live.getByRole('button', { name: 'Ajouter au projet' }).click();
     await expect(live.getByLabel('Projet de la réunion', { exact: true })).toHaveValue('1');
     await expect(live.getByText('Cette réunion fait-elle partie du projet')).toHaveCount(0);
@@ -1608,7 +1608,7 @@ test.describe('réglages d’un projet', () => {
     await expect(detail.getByLabel('Conservation des transcriptions')).toHaveValue('30');
     await expect(detail.getByLabel('Corrélation', { exact: true })).toHaveValue('off');
     await expect(detail.getByRole('checkbox', { name: 'ms-pricing' })).not.toBeChecked();
-    await open(page, '/meetings/daily-orion');
+    await open(page, '/meetings/daily-cygne');
     await expect(page.getByRole('region', { name: 'Détail de la réunion' }).getByText('Confidentielle', { exact: true })).toBeVisible();
   });
 
@@ -1656,12 +1656,12 @@ test.describe('modèles de projet', () => {
   });
 
   test('brief avant la prochaine réunion du projet', async ({ page }) => {
-    // The demo "Daily ORION" is seeded at 09:30 today: in the afternoon it is the last meeting
+    // The demo "Daily CYGNE" is seeded at 09:30 today: in the afternoon it is the last meeting
     // of the project, whatever the hour the suite runs at (#440).
     await page.clock.install({ time: new Date('2026-11-26T15:00:00+01:00') });
     await open(page, '/projects/1?tab=status');
     const brief = page.getByRole('region', { name: 'Brief avant la réunion' });
-    await expect(brief.getByRole('link', { name: 'Daily ORION' })).toBeVisible();
+    await expect(brief.getByRole('link', { name: 'Daily CYGNE' })).toBeVisible();
     // Échéances de démonstration à venir : rien en retard.
     await expect(brief.getByRole('heading', { name: /Actions ouvertes/ })).not.toContainText('en retard');
     await expect(brief.getByRole('listitem').filter({ hasText: 'Ajouter la reprise sur erreur dans ms-booking' })).toContainText('Moi');
@@ -1672,16 +1672,16 @@ test.describe('modèles de projet', () => {
   });
 
   test('rattacher la série du calendrier d’une réunion à son projet', async ({ page }) => {
-    await open(page, '/meetings/daily-orion');
+    await open(page, '/meetings/daily-cygne');
     const head = page.getByRole('region', { name: 'Détail de la réunion' });
     await head.getByRole('button', { name: 'Rattacher toute la série' }).click();
     await expect(page.getByText('Série rattachée : les prochaines réunions rejoindront le projet.')).toBeVisible();
     await expect(head.getByText('Série rattachée', { exact: true })).toBeVisible();
     await open(page, '/projects/1?tab=settings');
     const detail = page.getByRole('region', { name: 'Détail du projet' });
-    await detail.getByRole('button', { name: 'Détacher la série « Daily ORION » du projet' }).click();
+    await detail.getByRole('button', { name: 'Détacher la série « Daily CYGNE » du projet' }).click();
     await expect(detail.getByText(/^Aucune\. Depuis une réunion issue/)).toBeVisible();
-    await open(page, '/meetings/daily-orion');
+    await open(page, '/meetings/daily-cygne');
     await expect(head.getByRole('button', { name: 'Rattacher toute la série' })).toBeVisible();
   });
 
@@ -1737,14 +1737,14 @@ test.describe('modèles de projet', () => {
 
   test('recherche limitée à un projet', async ({ page }) => {
     await open(page, '/search');
-    // « reprise » : dans la daily ORION et dans la revue Brindille.
+    // « reprise » : dans la daily CYGNE et dans la revue Brindille.
     await page.getByLabel('Rechercher dans toutes les réunions').fill('reprise');
     const results = main(page);
-    await expect(results.getByRole('link', { name: /Daily ORION/ }).first()).toBeVisible();
+    await expect(results.getByRole('link', { name: /Daily CYGNE/ }).first()).toBeVisible();
     await expect(results.getByRole('link', { name: /Revue d'architecture — export Brindille/ }).first()).toBeVisible();
     await page.getByLabel('Projet', { exact: true }).selectOption({ label: 'Brindille' });
     await expect(results.getByRole('link', { name: /Revue d'architecture — export Brindille/ }).first()).toBeVisible();
-    await expect(results.getByRole('link', { name: /Daily ORION/ })).toHaveCount(0);
+    await expect(results.getByRole('link', { name: /Daily CYGNE/ })).toHaveCount(0);
     await expect(page).toHaveURL(/project=2/);
   });
 
@@ -1753,11 +1753,11 @@ test.describe('modèles de projet', () => {
     const detail = page.getByRole('region', { name: 'Détail du projet' });
     await detail.getByRole('button', { name: 'Actions du projet' }).click();
     await page.getByRole('menuitem', { name: 'Fusionner dans un autre projet…' }).click();
-    await detail.getByLabel('Projet dans lequel fusionner').selectOption({ label: 'ORION' });
+    await detail.getByLabel('Projet dans lequel fusionner').selectOption({ label: 'CYGNE' });
     await detail.getByRole('button', { name: 'Fusionner', exact: true }).click();
     await page.getByRole('dialog').getByRole('button', { name: 'Fusionner', exact: true }).click();
     await expect(page).toHaveURL(/#\/projects\/1/);
-    await expect(detail.getByRole('heading', { name: 'ORION', exact: true })).toBeVisible();
+    await expect(detail.getByRole('heading', { name: 'CYGNE', exact: true })).toBeVisible();
     await expect(detail.getByRole('link', { name: /Revue d'architecture — export Brindille/ })).toBeVisible();
     await expect(page.getByRole('region', { name: 'Liste des projets' }).getByRole('link', { name: /Brindille/ })).toHaveCount(0);
   });
@@ -1767,12 +1767,12 @@ test.describe('modèles de projet', () => {
     const detail = page.getByRole('region', { name: 'Détail du projet' });
     await detail.getByRole('button', { name: 'Actions du projet' }).click();
     const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('menuitem', { name: 'Exporter en Markdown' }).click()]);
-    expect(download.suggestedFilename()).toBe('orion.md');
+    expect(download.suggestedFilename()).toBe('cygne.md');
     const md = await (await download.createReadStream()).toArray().then((c) => Buffer.concat(c).toString('utf8'));
-    expect(md).toMatch(/^# ORION\n/);
+    expect(md).toMatch(/^# CYGNE\n/);
     expect(md).toContain('## Actions en attente');
     expect(md).toContain('- **Moi** — Ajouter la reprise sur erreur dans ms-booking');
-    expect(md).toMatch(/### Daily ORION — \d{4}-\d{2}-\d{2}/);
+    expect(md).toMatch(/### Daily CYGNE — \d{4}-\d{2}-\d{2}/);
     expect(md).not.toContain('pagination par 1 000');
   });
 
@@ -1842,7 +1842,7 @@ test.describe('IA locale (comptes rendus seulement)', () => {
     await expect(page.getByText('Réglages enregistrés.')).toBeVisible();
 
     // Correlation: greyed out, the reason on hover and on keyboard focus (read by screen readers).
-    await page.goto('/#/meetings/daily-orion');
+    await page.goto('/#/meetings/daily-cygne');
     const correlate = page.getByRole('button', { name: 'Corréler' });
     await expect(correlate).toBeDisabled();
     const gate = page.locator('[data-unavailable="local-ai"]').filter({ has: correlate });
@@ -1869,7 +1869,7 @@ test.describe('IA locale (comptes rendus seulement)', () => {
 
   test('réunion confidentielle : compte rendu par l’IA locale seulement (D-001)', async ({ page }) => {
     // Without a local model: no summary for a confidential meeting.
-    await open(page, '/meetings/daily-orion');
+    await open(page, '/meetings/daily-cygne');
     const detail = page.getByRole('region', { name: 'Détail de la réunion' });
     await detail.getByRole('button', { name: 'Réunion confidentielle' }).click();
     const dialog = page.getByRole('dialog');
@@ -1885,7 +1885,7 @@ test.describe('IA locale (comptes rendus seulement)', () => {
     const balanced = page.locator('[data-model="moyen-8b"]');
     await balanced.getByRole('button', { name: 'Télécharger (5,2 Go)' }).click();
     await expect(balanced.getByText('Téléchargé', { exact: true })).toBeVisible();
-    await page.goto('/#/meetings/daily-orion');
+    await page.goto('/#/meetings/daily-cygne');
     await detail.getByRole('button', { name: 'Réunion confidentielle' }).click();
     // Its summary was written by the cloud agent before: said so; a new version is the local AI's.
     await expect(dialog).toContainText('déjà rédigé par votre agent IA, reste consultable');
@@ -1944,10 +1944,10 @@ test.describe('quota de l’agent épuisé', () => {
   });
 
   test('une nouvelle version en attente du quota garde l’ancienne lisible', async ({ page }) => {
-    await open(page, '/meetings/daily-orion');
+    await open(page, '/meetings/daily-cygne');
     const detail = page.getByRole('region', { name: 'Détail de la réunion' });
     await expect(detail.getByRole('region', { name: 'En bref' })).toContainText('APP-1251 bloqué');
-    await page.evaluate(() => (window as unknown as Mock).__stenoMock.quota('daily-orion', 90, 'Codex'));
+    await page.evaluate(() => (window as unknown as Mock).__stenoMock.quota('daily-cygne', 90, 'Codex'));
     const waiting = detail.getByRole('status').filter({ hasText: 'Quota de Codex épuisé' });
     await expect(waiting).toContainText(/Nouvelle version en attente\. Quota de Codex épuisé : nouvel essai automatique (à|le) /);
     await expect(detail.getByRole('region', { name: 'En bref' })).toContainText('APP-1251 bloqué');
@@ -1957,10 +1957,10 @@ test.describe('quota de l’agent épuisé', () => {
   });
 
   test('un autre agent seulement au choix de l’utilisateur ; agent de secours dans les réglages', async ({ page }) => {
-    await open(page, '/meetings/daily-orion');
+    await open(page, '/meetings/daily-cygne');
     const detail = page.getByRole('region', { name: 'Détail de la réunion' });
     await expect(detail.getByRole('region', { name: 'En bref' })).toBeVisible();
-    await page.evaluate(() => (window as unknown as Mock).__stenoMock.quota('daily-orion', 90, 'Claude Code'));
+    await page.evaluate(() => (window as unknown as Mock).__stenoMock.quota('daily-cygne', 90, 'Claude Code'));
     const waiting = detail.getByRole('status').filter({ hasText: 'Quota de Claude Code épuisé' });
     const useCodex = waiting.getByRole('button', { name: 'Utiliser Codex pour ce compte rendu', exact: true });
     await expect(useCodex).toBeVisible();

@@ -33,9 +33,9 @@ const summary = (id: string, title: string, status: MeetingSummary['status'] = '
 });
 const MEETINGS = [
   summary('synthetic-a', 'Revue Nova'),
-  summary('synthetic-b', 'Point Orion'),
+  summary('synthetic-b', 'Point Cygne'),
   summary('synthetic-live', 'Comité Nova', 'live'),
-  summary('synthetic-c', 'Atelier Orion'),
+  summary('synthetic-c', 'Atelier Cygne'),
   summary('synthetic-planned', 'Plan Nova', 'planned'),
 ];
 const project = (id: number, name: string): ProjectSummary =>
@@ -96,7 +96,7 @@ describe('several meetings selected and deleted at once', () => {
     // A planned meeting is not a row of the list: it cannot be checked.
     expect(box('Sélectionner « Plan Nova »')).toBeNull();
 
-    box('Sélectionner « Point Orion »')!.click();
+    box('Sélectionner « Point Cygne »')!.click();
     await settle();
     expect(bar()?.textContent).toContain('1 réunion sélectionnée');
 
@@ -106,7 +106,7 @@ describe('several meetings selected and deleted at once', () => {
     search.dispatchEvent(new Event('input', { bubbles: true }));
     await settle(250);
     expect(mocks.listMeetings).toHaveBeenLastCalledWith(expect.objectContaining({ query: 'Nova' }));
-    expect(box('Sélectionner « Point Orion »')).toBeNull();
+    expect(box('Sélectionner « Point Cygne »')).toBeNull();
     expect(bar()).toBeNull();
 
     box('Sélectionner « Revue Nova »')!.click();
@@ -188,7 +188,7 @@ describe('several meetings selected and deleted at once', () => {
 describe('several projects selected and deleted at once', () => {
   it('asks whether their meetings are detached or deleted (then typed: how many), and sends that choice', async () => {
     router.route = { path: '/projects', parts: ['projects'], query: {} };
-    projects.list = [project(1, 'Nova'), project(2, 'Orion'), project(3, 'Lyra')];
+    projects.list = [project(1, 'Nova'), project(2, 'Cygne'), project(3, 'Lyra')];
     mocks.listProjects.mockResolvedValue([project(1, 'Nova'), project(3, 'Lyra')]);
     mocks.previewDeleteProjects.mockImplementation(async (ids: number[], withMeetings: boolean) =>
       withMeetings
@@ -199,7 +199,7 @@ describe('several projects selected and deleted at once', () => {
     components.push(mount(Projects, { target }));
     await settle();
     box('Sélectionner « Nova »')!.click();
-    box('Sélectionner « Orion »')!.click();
+    box('Sélectionner « Cygne »')!.click();
     await settle();
     expect(bar()?.textContent).toContain('2 projets sélectionnés');
 

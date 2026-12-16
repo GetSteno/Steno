@@ -425,8 +425,8 @@ mod tests {
     #[test]
     fn titres() {
         assert_eq!(
-            teams_title(&[w("Chat | Microsoft Teams", true, false), w("Daily ORION | Microsoft Teams", false, false)]),
-            Some("Daily ORION".into())
+            teams_title(&[w("Chat | Microsoft Teams", true, false), w("Daily CYGNE | Microsoft Teams", false, false)]),
+            Some("Daily CYGNE".into())
         );
         assert_eq!(
             slack_huddle_title(&[w("Huddle : #equipe-flotte - Acme - Slack", false, false)]),

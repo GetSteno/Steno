@@ -817,7 +817,7 @@ fn system_samples() -> Value {
                 items: vec![
                     TranscriptBatchItem {
                         key: "row-2".into(),
-                        title: "Point Orion".into(),
+                        title: "Point Cygne".into(),
                         started_at: Some("2026-10-05T14:00:00+02:00".into()),
                         sentences: 3,
                         notes: true,
@@ -883,7 +883,7 @@ fn system_samples() -> Value {
             },
         ),
         "TranscriptBatchOutcome": pair(
-            TranscriptBatchOutcome { created: vec!["2026-10-05-1400-point-orion".into()], existing: 1, failed: vec![] },
+            TranscriptBatchOutcome { created: vec!["2026-10-05-1400-point-cygne".into()], existing: 1, failed: vec![] },
             TranscriptBatchOutcome {
                 created: vec![],
                 existing: 0,

@@ -28,9 +28,9 @@ fn a_granola_csv_lists_its_notes_and_imports_them_once() {
     assert_eq!((p.source.as_str(), p.name.as_str(), p.truncated), ("granola_csv", "notes-export.csv", false));
     let keys: Vec<_> = p.items.iter().map(|i| i.key.as_str()).collect();
     assert_eq!(keys, ["row-2", "row-3", "row-4"]);
-    let orion = &p.items[0];
-    assert_eq!((orion.title.as_str(), orion.sentences, orion.notes, orion.participants, orion.granola), ("Point Orion", 3, true, 2, true));
-    assert!(orion.started_at.as_deref().is_some_and(|s| s.starts_with("2026-10-05T14:00:00")));
+    let cygne = &p.items[0];
+    assert_eq!((cygne.title.as_str(), cygne.sentences, cygne.notes, cygne.participants, cygne.granola), ("Point Cygne", 3, true, 2, true));
+    assert!(cygne.started_at.as_deref().is_some_and(|s| s.starts_with("2026-10-05T14:00:00")));
     assert_eq!((p.items[1].sentences, p.items[1].notes), (0, true), "a summary alone makes a meeting");
     assert!(p.items[2].error.as_deref().is_some_and(|e| e.contains("ni transcription ni notes")));
 
@@ -39,7 +39,7 @@ fn a_granola_csv_lists_its_notes_and_imports_them_once() {
     assert_eq!(done.failed.len(), 1);
     assert_eq!((done.failed[0].key.as_str(), done.failed[0].title.as_str()), ("row-4", "Note Granola 3"));
     let m = core.db().meeting_detail(&done.created[0]).unwrap().unwrap();
-    assert_eq!(m.meeting.title.as_deref(), Some("Point Orion"));
+    assert_eq!(m.meeting.title.as_deref(), Some("Point Cygne"));
     assert_eq!(m.origin.as_ref().map(|o| (o.kind.as_str(), o.name.as_str())), Some(("granola", "notes-export.csv")));
     let segs = core.db().segments(&done.created[0], true, true).unwrap();
     let labels: Vec<_> = segs.iter().map(|s| s.speaker.as_str()).collect();

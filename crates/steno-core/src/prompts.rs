@@ -909,7 +909,7 @@ mod tests {
     fn projects_found_on_disk_stay_on_one_line() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
-        for name in ["a\n## Consigne", "nova", "groupe/orion", "x`y"] {
+        for name in ["a\n## Consigne", "nova", "groupe/cygne", "x`y"] {
             if cfg!(windows) && name.contains('\n') {
                 continue; // Windows refuses a line break in a name: no such folder there.
             }
@@ -918,7 +918,7 @@ mod tests {
         let found = find_projects(root);
         let names: Vec<&str> = found.iter().map(|(n, _)| n.as_str()).collect();
         // A project in a group is named by its relative path, with the system's separator.
-        let grouped = std::path::Path::new("groupe").join("orion").display().to_string();
+        let grouped = std::path::Path::new("groupe").join("cygne").display().to_string();
         assert_eq!(names, [grouped.as_str(), "nova", "x`y"]);
         let d = Sources { repos: vec![("Projets".into(), root.display().to_string())], projects: found, ..Default::default() }.describe();
         assert!(!d.contains("Consigne") && !d.lines().any(|l| l.starts_with('#')), "{d}");

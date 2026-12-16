@@ -67,7 +67,7 @@ for tag in "$@"; do
   run simulate "$src/fixtures/daily-45min.jsonl" --timeout 600 >/dev/null
   run simulate "$here/confidential-meeting.jsonl" --timeout 600 >/dev/null
   run settings import "$here/team-settings.toml" >/dev/null
-  daily=$(sql "SELECT id FROM meetings WHERE title = 'Daily ORION'")
+  daily=$(sql "SELECT id FROM meetings WHERE title = 'Daily CYGNE'")
   other=$(sql "SELECT id FROM meetings WHERE title = 'Point budget Brindille'")
   [ -n "$daily" ] && [ -n "$other" ] || { echo "${tag}: the meetings were not recorded" >&2; exit 1; }
 

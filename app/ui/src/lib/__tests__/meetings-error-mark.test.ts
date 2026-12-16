@@ -48,8 +48,8 @@ beforeEach(() => {
   mocks.listMeetings.mockReset();
   mocks.listMeetings.mockResolvedValue([
     summary('synthetic-failed', 'Revue Nova', 'error'),
-    summary('synthetic-ok', 'Point Orion', 'done'),
-    summary('synthetic-busy', 'Atelier Orion', 'processing'),
+    summary('synthetic-ok', 'Point Cygne', 'done'),
+    summary('synthetic-busy', 'Atelier Cygne', 'processing'),
   ]);
   mocks.listProjects.mockResolvedValue([]);
   projects.list = [];
@@ -72,9 +72,9 @@ describe('a meeting whose summary failed, in the Meetings list', () => {
     expect(mark?.textContent?.trim()).toBe('Erreur');
     expect(mark?.title).toBe('Le compte rendu n’a pas pu être rédigé');
 
-    expect(row('Point Orion')?.querySelector('.pill.err')).toBeNull();
-    expect(row('Atelier Orion')?.querySelector('.pill.err')).toBeNull();
-    expect(row('Atelier Orion')?.textContent).toContain('Traitement…');
+    expect(row('Point Cygne')?.querySelector('.pill.err')).toBeNull();
+    expect(row('Atelier Cygne')?.querySelector('.pill.err')).toBeNull();
+    expect(row('Atelier Cygne')?.textContent).toContain('Traitement…');
   });
 
   it('is translated in English', async () => {
