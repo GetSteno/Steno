@@ -6,7 +6,7 @@
 //! Privacy: key codes and keysyms stay in this module. Only the binding ids leave it, and the
 //! log holds nothing but `hotkey <id> pressed`.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -16,7 +16,7 @@ use x11rb::protocol::xinput::{self, ConnectionExt as _, XIEventMask};
 use x11rb::protocol::xproto::ConnectionExt as _;
 use x11rb::rust_connection::RustConnection;
 
-use steno_audio_common::hotkeys::{HotkeyBinding, KeyInput, Matcher, Mod};
+use steno_audio_common::hotkeys::{self, HotkeyBinding, KeyInput, Matcher, Mod};
 use steno_audio_common::log;
 use steno_audio_common::protocol::Outgoing;
 
@@ -36,45 +36,24 @@ pub(crate) fn modifier_for_keysym(keysym: u32) -> Option<Mod> {
     }
 }
 
-/// Turns raw key events into [`KeyInput`]s: left and right modifiers are one modifier (down while
-/// either side is down), and the auto-repeat of a key already down is ignored (R7).
+/// The shared key tracker (left and right as one modifier, auto-repeat ignored: R7), with the
+/// server's keycode → modifier map.
 #[derive(Default)]
 struct KeyTracker {
     modifiers: HashMap<u8, Mod>,
-    down: HashSet<u8>,
-    counts: BTreeMap<Mod, u32>,
+    keys: hotkeys::KeyTracker<u8>,
 }
 
 impl KeyTracker {
     /// Replaces the keycode → modifier map (the keyboard layout changed). Returns the modifiers
     /// that were down: the caller releases them in the matcher, which would keep them down.
     fn set_map(&mut self, modifiers: HashMap<u8, Mod>) -> Vec<Mod> {
-        let held = self.counts.iter().filter(|&(_, &n)| n > 0).map(|(&m, _)| m).collect();
         self.modifiers = modifiers;
-        self.down.clear();
-        self.counts.clear();
-        held
+        self.keys.clear()
     }
 
     fn input(&mut self, keycode: u8, pressed: bool) -> Option<KeyInput> {
-        let modifier = self.modifiers.get(&keycode).copied();
-        if pressed {
-            if !self.down.insert(keycode) {
-                return None;
-            }
-            let Some(m) = modifier else { return Some(KeyInput::Other) };
-            let n = self.counts.entry(m).or_insert(0);
-            *n += 1;
-            (*n == 1).then_some(KeyInput::Down(m))
-        } else {
-            if !self.down.remove(&keycode) {
-                return None;
-            }
-            let m = modifier?;
-            let n = self.counts.entry(m).or_insert(1);
-            *n = n.saturating_sub(1);
-            (*n == 0).then_some(KeyInput::Up(m))
-        }
+        self.keys.input(keycode, self.modifiers.get(&keycode).copied(), pressed)
     }
 }
 
@@ -273,17 +252,6 @@ mod tests {
     }
 
     #[test]
-    fn left_and_right_are_one_modifier_and_repeat_is_ignored() {
-        let mut t = tracker();
-        assert_eq!(t.input(50, true), Some(KeyInput::Down(Mod::Shift)));
-        assert_eq!(t.input(50, true), None);
-        assert_eq!(t.input(62, true), None);
-        assert_eq!(t.input(50, false), None);
-        assert_eq!(t.input(62, false), Some(KeyInput::Up(Mod::Shift)));
-        assert_eq!(t.input(62, false), None);
-    }
-
-    #[test]
     fn a_wayland_session_is_not_watched() {
         assert!(wayland_session(Some("wayland-0"), None));
         assert!(wayland_session(None, Some("wayland")));
@@ -314,14 +282,5 @@ mod tests {
         assert_eq!(held, vec![Mod::Alt, Mod::Shift]);
         assert_eq!(t.set_map(HashMap::new()), vec![]);
         assert_eq!(t.input(50, true), Some(KeyInput::Other));
-    }
-
-    #[test]
-    fn other_keys_are_other_once_per_press() {
-        let mut t = tracker();
-        assert_eq!(t.input(38, true), Some(KeyInput::Other));
-        assert_eq!(t.input(38, true), None);
-        assert_eq!(t.input(38, false), None);
-        assert_eq!(t.input(38, true), Some(KeyInput::Other));
     }
 }

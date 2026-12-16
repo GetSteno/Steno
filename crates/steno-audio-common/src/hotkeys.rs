@@ -2,7 +2,7 @@
 //! press of one modifier, written `"Alt+Alt"`. Any other form stays with the app and is skipped
 //! here. The module has no dependency on the core: it parses the wire text itself.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// A modifier key. Left and right are the same modifier.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -79,6 +79,65 @@ pub enum KeyInput {
     Up(Mod),
     /// Any non-modifier key went down.
     Other,
+}
+
+/// Turns a sidecar's raw key events into [`KeyInput`]s (R7): left and right modifiers are one
+/// modifier, down while either side is down, and the auto-repeat of a key already down is ignored.
+/// `K` is the sidecar's key code; the sidecar says which modifier, if any, a key is when it goes
+/// down, and its release counts that same modifier.
+#[derive(Debug, Clone)]
+pub struct KeyTracker<K> {
+    /// The keys down, with the modifier each went down as.
+    down: BTreeMap<K, Option<Mod>>,
+    /// How many keys of each modifier are down.
+    counts: BTreeMap<Mod, u32>,
+}
+
+impl<K> Default for KeyTracker<K> {
+    fn default() -> Self {
+        KeyTracker { down: BTreeMap::new(), counts: BTreeMap::new() }
+    }
+}
+
+impl<K: Ord + Copy> KeyTracker<K> {
+    /// One key event; `None` when the [`Matcher`] has nothing to learn from it (a repeat, the
+    /// other side of a modifier already down, the release of a key never seen going down).
+    /// `modifier` is only read when the key goes down.
+    pub fn input(&mut self, key: K, modifier: Option<Mod>, pressed: bool) -> Option<KeyInput> {
+        if pressed {
+            if self.down.contains_key(&key) {
+                return None;
+            }
+            self.down.insert(key, modifier);
+            let Some(m) = modifier else { return Some(KeyInput::Other) };
+            let n = self.counts.entry(m).or_insert(0);
+            *n += 1;
+            (*n == 1).then_some(KeyInput::Down(m))
+        } else {
+            let m = self.down.remove(&key)??;
+            let n = self.counts.entry(m).or_insert(1);
+            *n = n.saturating_sub(1);
+            (*n == 0).then_some(KeyInput::Up(m))
+        }
+    }
+
+    pub fn is_down(&self, key: K) -> bool {
+        self.down.contains_key(&key)
+    }
+
+    /// The keys down, in key order.
+    pub fn keys_down(&self) -> Vec<K> {
+        self.down.keys().copied().collect()
+    }
+
+    /// Forgets every key. Returns the modifiers that were down: the caller releases them in the
+    /// matcher, which would keep them down.
+    pub fn clear(&mut self) -> Vec<Mod> {
+        let held = self.counts.iter().filter(|&(_, &n)| n > 0).map(|(&m, _)| m).collect();
+        self.down.clear();
+        self.counts.clear();
+        held
+    }
 }
 
 /// Two presses count when the second comes within this many milliseconds of the first press.
@@ -294,5 +353,66 @@ mod tests {
         assert_eq!(m.release_all(), vec![("aside".to_string(), false)]);
         assert_eq!(m.release_all(), vec![]);
         assert_eq!(m.feed(KeyInput::Up(Mod::Alt), 200), vec![]);
+    }
+
+    const L_SHIFT: u32 = 50;
+    const R_SHIFT: u32 = 62;
+    const L_ALT: u32 = 64;
+    const KEY_A: u32 = 38;
+
+    /// The sidecar's keymap in these tests.
+    fn modifier(key: u32) -> Option<Mod> {
+        match key {
+            L_SHIFT | R_SHIFT => Some(Mod::Shift),
+            L_ALT => Some(Mod::Alt),
+            _ => None,
+        }
+    }
+
+    fn input(t: &mut KeyTracker<u32>, key: u32, pressed: bool) -> Option<KeyInput> {
+        t.input(key, modifier(key), pressed)
+    }
+
+    #[test]
+    fn left_and_right_are_one_modifier_and_repeat_is_ignored() {
+        let mut t = KeyTracker::default();
+        assert_eq!(input(&mut t, L_SHIFT, true), Some(KeyInput::Down(Mod::Shift)));
+        assert_eq!(input(&mut t, L_SHIFT, true), None);
+        assert_eq!(input(&mut t, R_SHIFT, true), None);
+        assert_eq!(input(&mut t, L_SHIFT, false), None);
+        assert_eq!(input(&mut t, R_SHIFT, false), Some(KeyInput::Up(Mod::Shift)));
+        assert_eq!(input(&mut t, R_SHIFT, false), None);
+    }
+
+    #[test]
+    fn other_keys_are_other_once_per_press() {
+        let mut t = KeyTracker::default();
+        assert_eq!(input(&mut t, KEY_A, true), Some(KeyInput::Other));
+        assert_eq!(input(&mut t, KEY_A, true), None);
+        assert_eq!(input(&mut t, KEY_A, false), None);
+        assert_eq!(input(&mut t, KEY_A, true), Some(KeyInput::Other));
+    }
+
+    #[test]
+    fn a_release_counts_the_modifier_the_key_went_down_with() {
+        let mut t = KeyTracker::default();
+        assert_eq!(t.input(L_ALT, Some(Mod::Alt), true), Some(KeyInput::Down(Mod::Alt)));
+        assert_eq!(t.input(L_ALT, None, false), Some(KeyInput::Up(Mod::Alt)));
+    }
+
+    #[test]
+    fn the_tracker_lists_and_forgets_the_keys_down() {
+        let mut t = KeyTracker::default();
+        for key in [R_SHIFT, L_ALT, KEY_A, L_SHIFT] {
+            input(&mut t, key, true);
+        }
+        assert!(t.is_down(KEY_A));
+        assert!(!t.is_down(99));
+        assert_eq!(t.keys_down(), vec![KEY_A, L_SHIFT, R_SHIFT, L_ALT]);
+        assert_eq!(t.clear(), vec![Mod::Alt, Mod::Shift]);
+        assert_eq!(t.keys_down(), Vec::<u32>::new());
+        assert_eq!(t.clear(), vec![]);
+        assert_eq!(input(&mut t, L_SHIFT, false), None);
+        assert_eq!(input(&mut t, L_SHIFT, true), Some(KeyInput::Down(Mod::Shift)));
     }
 }
