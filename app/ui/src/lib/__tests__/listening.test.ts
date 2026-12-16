@@ -231,6 +231,18 @@ describe('formatShortcut', () => {
     expect(formatShortcut('Cmd+Shift+N', 'windows')).toBe('Maj+Win+N');
     expect(formatShortcut('CmdOrCtrl+Enter', 'windows')).toBe('Ctrl+Entrée');
   });
+  it('shows a double press as the key twice, never as a single key', () => {
+    expect(formatShortcut('Alt+Alt', 'macos')).toBe('⌥ ⌥');
+    expect(formatShortcut('shift+shift', 'macos')).toBe('⇧ ⇧');
+    expect(formatShortcut('Cmd+Cmd', 'macos')).toBe('⌘ ⌘');
+    expect(formatShortcut('Fn+Fn', 'macos')).toBe('Fn Fn');
+    expect(formatShortcut('Alt+Alt', 'linux')).toBe('Alt Alt');
+    expect(formatShortcut('Ctrl+Ctrl', 'linux')).toBe('Ctrl Ctrl');
+    expect(formatShortcut('Shift+Shift', 'linux')).toBe('Maj Maj');
+    expect(formatShortcut('Super+Super', 'linux')).toBe('Super Super');
+    expect(formatShortcut('Alt+Alt', 'windows')).toBe('Alt Alt');
+    expect(formatShortcut('Cmd+Cmd', 'windows')).toBe('Win Win');
+  });
   it('vide si rien n’est configuré', () => {
     expect(formatShortcut('')).toBe('');
     expect(formatShortcut(null)).toBe('');

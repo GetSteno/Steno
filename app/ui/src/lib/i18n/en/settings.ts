@@ -506,5 +506,6 @@ const en: Record<string, string> = {
   'Effacer': 'Clear',
   'Autorisation Accessibilité nécessaire': 'Accessibility permission needed',
   'Sous Windows, un appui seul sur Alt ou sur Windows ouvre le menu de l’app ou le menu Démarrer.': 'On Windows, a lone press of Alt or Windows opens the app’s menu bar or the Start menu.',
+  'Fn deux fois ne marche que sur Mac.': 'Fn twice only works on a Mac.',
 };
 export default en;

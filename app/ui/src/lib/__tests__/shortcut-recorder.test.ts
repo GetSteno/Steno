@@ -100,6 +100,43 @@ describe('ShortcutRecording', () => {
     }
   });
 
+  const record = (mac: boolean, key: string, code: string) => {
+    const r = new ShortcutRecording(mac);
+    r.keydown(k('Control', 'ControlLeft'));
+    r.keydown(k('Alt', 'AltLeft'));
+    return r.keydown(k(key, code));
+  };
+
+  it('on Windows and Linux, records the letter of the keyboard layout (AZERTY: A on the Q position)', () => {
+    // Windows and X11 look the key up by its letter in the user's layout.
+    expect(record(false, 'a', 'KeyQ')).toEqual({ text: 'Ctrl+Alt+A' });
+    expect(record(false, 'Z', 'KeyW')).toEqual({ text: 'Ctrl+Alt+Z' });
+    expect(record(false, 'q', 'KeyA')).toEqual({ text: 'Ctrl+Alt+Q' });
+  });
+
+  it('on macOS, records the key position (the plugin registers positions)', () => {
+    expect(record(true, 'a', 'KeyQ')).toEqual({ text: 'Ctrl+Alt+Q' });
+  });
+
+  it('keeps the position when the layout gives no letter a–z (AltGr characters, digits, accents)', () => {
+    expect(record(false, '€', 'KeyE')).toEqual({ text: 'Ctrl+Alt+E' });
+    expect(record(false, 'é', 'Digit2')).toEqual({ text: 'Ctrl+Alt+2' });
+    expect(record(false, 'Enter', 'Enter')).toEqual({ text: 'Ctrl+Alt+Enter' });
+    expect(record(false, ' ', 'Space')).toEqual({ text: 'Ctrl+Alt+Space' });
+  });
+
+  it('takes Super, OS and Hyper as the Cmd / Super modifier (WebKitGTK names)', () => {
+    for (const name of ['Super', 'OS', 'Hyper']) {
+      const r = new ShortcutRecording(false);
+      r.keydown(k(name, 'MetaLeft'));
+      expect(r.keydown(k('d', 'KeyD'))).toEqual({ text: 'Super+D' });
+      const twice = new ShortcutRecording(false);
+      twice.keydown(k(name, 'MetaLeft', 0));
+      twice.keyup(k(name, 'MetaLeft', 50));
+      expect(twice.keydown(k(name, 'MetaLeft', 150))).toEqual({ text: 'Super+Super' });
+    }
+  });
+
   it('refuses Fn with a key', () => {
     const r = new ShortcutRecording(true);
     r.keydown(k('Fn', 'Fn'));
@@ -144,6 +181,11 @@ describe('ShortcutRecorder', () => {
   it('shows no hint for a key combination', async () => {
     await render('Ctrl+Alt+Space');
     expect(target.textContent).not.toContain('Accessibilité');
+  });
+
+  it('shows no Fn note on a Mac', async () => {
+    await render('Fn+Fn');
+    expect(target.textContent).not.toContain('Fn deux fois');
   });
 
   it('shows Désactivé for an empty value', async () => {

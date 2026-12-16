@@ -41,6 +41,11 @@
     const c = checkShortcut(value);
     return isWindows && 'canonical' in c && (c.canonical === 'Alt+Alt' || c.canonical === 'Cmd+Cmd');
   });
+  // The Linux and Windows sidecars cannot see Fn (the keyboard handles it): they skip it.
+  const fnNote = $derived.by(() => {
+    const c = checkShortcut(value);
+    return !isMac && 'canonical' in c && c.canonical === 'Fn+Fn';
+  });
 
   // The permission is read again when the window gets the focus back (after granting it).
   $effect(() => {
@@ -144,6 +149,7 @@
     </p>
   {/if}
   {#if windowsNote}<p class="hint small">{t('Sous Windows, un appui seul sur Alt ou sur Windows ouvre le menu de l’app ou le menu Démarrer.')}</p>{/if}
+  {#if fnNote}<p class="hint small">{t('Fn deux fois ne marche que sur Mac.')}</p>{/if}
 </div>
 
 <style>

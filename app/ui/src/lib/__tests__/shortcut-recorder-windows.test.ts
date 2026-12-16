@@ -40,3 +40,15 @@ describe('Windows note for double presses', () => {
     expect(await render(value)).not.toContain(NOTE);
   });
 });
+
+const FN_NOTE = 'Fn deux fois ne marche que sur Mac.';
+
+describe('Fn note', () => {
+  it.each(['Fn+Fn', 'fn+fn'])('is shown for %s', async (value) => {
+    expect(await render(value)).toContain(FN_NOTE);
+  });
+
+  it.each(['Alt+Alt', 'Ctrl+Alt+Space', ''])('is not shown for "%s"', async (value) => {
+    expect(await render(value)).not.toContain(FN_NOTE);
+  });
+});

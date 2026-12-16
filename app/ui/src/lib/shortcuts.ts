@@ -82,12 +82,22 @@ export function shortcutTakenBy(text: string, id: ShortcutId, all: Record<Shortc
 export type RecordingResult = { text: string } | { error: string } | { cancelled: true };
 type KeyEvent = { key: string; code: string; timeStamp: number };
 
-const MODIFIER_KEYS: Record<string, Modifier> = { Control: 'Ctrl', Alt: 'Alt', Shift: 'Shift', Meta: 'Cmd', Fn: 'Fn' };
+/** `KeyboardEvent.key` of the modifiers. WebKitGTK may name the Super key `Super`, `OS` or `Hyper`. */
+const MODIFIER_KEYS: Record<string, Modifier> = {
+  Control: 'Ctrl', Alt: 'Alt', Shift: 'Shift', Meta: 'Cmd', Super: 'Cmd', OS: 'Cmd', Hyper: 'Cmd', Fn: 'Fn',
+};
 /** Two presses count when the second comes within this delay of the first. */
 export const DOUBLE_PRESS_MS = 400;
 
-/** The name of a non-modifier key, as the global shortcut plugin writes it. */
-export function keyName(code: string, key: string): string {
+/**
+ * The name of a non-modifier key, as the global shortcut plugin writes it. On macOS the plugin
+ * registers key positions, so the position (`code`) is named. On Windows and Linux it looks the
+ * letter up in the user's layout: a letter a–z typed (`key`, A on the Q position of an AZERTY
+ * keyboard) is named as typed; anything else (AltGr characters such as €, digits, named keys)
+ * keeps the position.
+ */
+export function keyName(code: string, key: string, mac: boolean): string {
+  if (!mac && /^[a-z]$/i.test(key)) return key.toUpperCase();
   let m: RegExpMatchArray | null;
   if ((m = code.match(/^Key([A-Z])$/))) return m[1];
   if ((m = code.match(/^Digit(\d)$/))) return m[1];
@@ -159,7 +169,7 @@ export class ShortcutRecording {
     if (e.key === 'Escape' && this.down.size === 0) return this.settle({ cancelled: true });
     const mods = TOKENS.filter((m) => this.down.has(m));
     if (mods.length === 0) return this.refuse();
-    return this.validated(mods, keyName(e.code, e.key));
+    return this.validated(mods, keyName(e.code, e.key, this.mac));
   }
 
   keyup(e: KeyEvent): RecordingResult | null {

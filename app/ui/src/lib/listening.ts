@@ -5,6 +5,7 @@ import type { CallApp, LiveCall, LiveState, Permissions, Settings, VoiceVerbs } 
 import { normalizeAgentSettings } from './agents';
 import { i18n, t, tk, type Lang } from './i18n.svelte';
 import { platform as currentPlatform, type Platform } from './platform';
+import { checkShortcut } from './shortcuts';
 
 /** Built-in stop verbs of each interface language (the core recognises both by default). */
 const STOP_VERBS: Record<Lang, string[]> = {
@@ -374,6 +375,12 @@ export function globalShortcutsUsable(p: Pick<Permissions, 'session' | 'global_s
  */
 export function formatShortcut(accel: string | null | undefined, p: Platform = currentPlatform): string {
   if (!accel?.trim()) return '';
+  // A double press (`Alt+Alt`): the key twice, « ⌥ ⌥ » / « Alt Alt », as in the settings hint.
+  const c = checkShortcut(accel);
+  if ('kind' in c && c.kind === 'double') {
+    const one = formatShortcut(c.canonical.split('+')[0], p);
+    return `${one} ${one}`;
+  }
   const parts = accel.split('+').map((x) => x.trim()).filter(Boolean);
   if (p === 'linux' || p === 'windows') {
     const mods: string[] = [];
