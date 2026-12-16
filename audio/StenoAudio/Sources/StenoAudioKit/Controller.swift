@@ -642,6 +642,8 @@ actor Controller {
         shuttingDown = true
         Log.info("arrêt (\(reason))")
         monitor.stop()
+        // The release events hop to the main queue and may not go out before the process exits;
+        // the core releases held hotkeys itself when the sidecar goes away (R6).
         hotkeyMonitor.update([])
         deviceWatcher.stop()
         feedback.stop()

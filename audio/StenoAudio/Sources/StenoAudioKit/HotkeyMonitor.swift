@@ -4,7 +4,12 @@
 // - The tap is listen-only: the callback returns the event unchanged, so no key is swallowed.
 // - It needs the Accessibility permission (no entitlement). Without it `CGEvent.tapCreate`
 //   returns nil: the monitor logs it and tries again on the next `hotkeys` or `permissions`
-//   command.
+//   command. `tapCreate` is only called when the process is Accessibility-trusted: a listen-only
+//   keyboard tap is governed by Input Monitoring, and calling it untrusted could raise that
+//   prompt, which Sténo never asks for and which does not match the UI's Accessibility hint.
+// - Secure keyboard entry (password fields): macOS stops delivering keyDown but still delivers
+//   flagsChanged, so typing capitals would look like a double Shift. While secure input is on,
+//   every event is fed to the matcher as `.other`, so no pair can complete.
 // - Privacy: only modifier changes and "some other key went down" reach the matcher. Key codes
 //   of regular keys and characters are never read, stored, logged or sent. The log never holds
 //   more than `hotkey <id> pressed`.
@@ -13,6 +18,7 @@
 //   (the `Controller` actor calls them): they hop to the main queue first.
 
 import ApplicationServices
+import Carbon.HIToolbox
 import CoreGraphics
 import Foundation
 
@@ -25,13 +31,26 @@ final class HotkeyMonitor {
     /// The missing-permission warning was already logged since the last `update`.
     private var unavailableLogged = false
 
-    init(send: @escaping (OutgoingMessage) -> Void) {
+    private let isTrusted: () -> Bool
+    private let isSecureInput: () -> Bool
+
+    /// The monitor lives as long as the process (the `Controller` owns it): there is no `deinit`,
+    /// so the tap, which holds an unretained pointer to `self`, can never outlive it.
+    init(isTrusted: @escaping () -> Bool = { AXIsProcessTrusted() },
+         isSecureInput: @escaping () -> Bool = { IsSecureEventInputEnabled() },
+         send: @escaping (OutgoingMessage) -> Void)
+    {
+        self.isTrusted = isTrusted
+        self.isSecureInput = isSecureInput
         self.send = send
     }
 
-    deinit {
-        // Only the main thread touches the tap; deinit of a process-long object is a formality.
-        removeTap()
+    /// Whether a live tap exists (main thread only; for tests).
+    var hasTap: Bool { tap != nil }
+
+    /// The input the matcher gets: while secure input is on, every event counts as another key.
+    static func effectiveInput(_ input: KeyInput, secureInput: Bool) -> KeyInput {
+        secureInput ? .other : input
     }
 
     /// Replaces the watched bindings: ends any held hotkey, then creates, keeps or removes the tap.
@@ -45,11 +64,12 @@ final class HotkeyMonitor {
         }
     }
 
-    /// Tries again to create the tap when bindings exist but the Accessibility permission was
-    /// missing; does nothing otherwise. Called when permissions are re-checked.
+    /// Creates the tap again when bindings exist but there is no live tap (the Accessibility
+    /// permission was missing, or was revoked and granted again); does nothing when the tap is
+    /// healthy. Called when permissions are re-checked.
     func retryIfNeeded() {
         onMain { [self] in
-            if !bindings.isEmpty, tap == nil { reconcileTap() }
+            if !bindings.isEmpty { reconcileTap() }
         }
     }
 
@@ -92,11 +112,21 @@ final class HotkeyMonitor {
             removeTap()
             return
         }
-        if tap != nil { return }
+        if let port = tap {
+            if CFMachPortIsValid(port), CGEvent.tapIsEnabled(tap: port) { return }
+            // A dead tap (permission revoked, then granted again) is never revived: start over.
+            removeTap()
+        }
+        guard isTrusted() else {
+            if !unavailableLogged {
+                Log.warn("hotkeys unavailable: accessibility permission missing")
+                unavailableLogged = true
+            }
+            return
+        }
         let mask: CGEventMask = (1 << CGEventType.flagsChanged.rawValue) | (1 << CGEventType.keyDown.rawValue)
         // `userInfo` is an unretained pointer to `self`: the tap is removed before `self` goes
-        // away (`removeTap` in `deinit`), so the callback never sees a dangling pointer, and
-        // the tap does not retain the monitor (no cycle).
+        // away (the monitor is never deallocated), and the tap does not retain it (no cycle).
         guard let port = CGEvent.tapCreate(
             tap: .cgSessionEventTap, place: .headInsertEventTap, options: .listenOnly,
             eventsOfInterest: mask, callback: hotkeyTapCallback,
@@ -144,6 +174,7 @@ final class HotkeyMonitor {
     }
 
     private func feed(_ input: KeyInput) {
+        let input = Self.effectiveInput(input, secureInput: isSecureInput())
         emit(matcher.feed(input, atMs: DispatchTime.now().uptimeNanoseconds / 1_000_000))
     }
 

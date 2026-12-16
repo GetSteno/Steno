@@ -29,3 +29,34 @@ final class HotkeyMonitorTests: XCTestCase {
         XCTAssertFalse(HotkeyMonitor.isDown(keyCode: 0, flags: .maskShift))
     }
 }
+
+extension HotkeyMonitorTests {
+    func testSecureInputTurnsEveryEventIntoAnotherKey() {
+        XCTAssertEqual(HotkeyMonitor.effectiveInput(.down(.shift), secureInput: true), .other)
+        XCTAssertEqual(HotkeyMonitor.effectiveInput(.up(.shift), secureInput: true), .other)
+        XCTAssertEqual(HotkeyMonitor.effectiveInput(.down(.shift), secureInput: false), .down(.shift))
+        // Capitals typed in a password field (Shift, B, Shift, Shift, B...) never complete a pair.
+        var matcher = HotkeyMatcher(bindings: [HotkeyBinding(id: "x", modifier: .shift, hold: false)])
+        let events: [KeyInput] = [.down(.shift), .up(.shift), .down(.shift), .up(.shift)]
+        var out: [(id: String, pressed: Bool)] = []
+        for (i, e) in events.enumerated() {
+            out += matcher.feed(HotkeyMonitor.effectiveInput(e, secureInput: true), atMs: UInt64(i * 50))
+        }
+        XCTAssertTrue(out.isEmpty)
+    }
+
+    func testNoTapWithoutAccessibility() {
+        let monitor = HotkeyMonitor(isTrusted: { false }, isSecureInput: { false }, send: { _ in })
+        monitor.update([HotkeyBinding(id: "x", modifier: .alt, hold: true)])
+        let flushed = expectation(description: "main queue flushed")
+        DispatchQueue.main.async {
+            XCTAssertFalse(monitor.hasTap)
+            monitor.retryIfNeeded()
+            DispatchQueue.main.async {
+                XCTAssertFalse(monitor.hasTap)
+                flushed.fulfill()
+            }
+        }
+        wait(for: [flushed], timeout: 2)
+    }
+}
