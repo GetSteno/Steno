@@ -103,7 +103,8 @@
 
   function onvisibilitychange() {
     // Closing the window only hides it, and a hidden window is destroyed later without its
-    // components being: what is typed is saved now.
+    // components being: what is typed is saved now. Hiding is not leaving the note (it may still
+    // be open when the window comes back): an emptied note is not deleted here.
     if (document.visibilityState === 'hidden') void saver.save();
   }
 

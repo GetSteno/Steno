@@ -57,6 +57,11 @@ function typeIn(el: HTMLInputElement | HTMLTextAreaElement, text: string) {
   el.dispatchEvent(new Event('input', { bubbles: true }));
   flushSync();
 }
+/** The window is closed: the app only hides it (the document's `visibilityState` turns `hidden`). */
+function hideWindow() {
+  Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+  document.dispatchEvent(new Event('visibilitychange'));
+}
 const emit = (name: string) => {
   for (const f of mocks.handlers.get(name) ?? []) f(null);
 };
@@ -73,7 +78,7 @@ async function leave(c: ReturnType<typeof mount>) {
 }
 
 beforeEach(() => {
-  vi.useFakeTimers({ shouldAdvanceTime: true });
+  vi.useFakeTimers();
   target = document.createElement('div');
   document.body.appendChild(target);
   mocks.handlers.clear();
@@ -101,6 +106,8 @@ beforeEach(() => {
   dialogs.current = null;
 });
 afterEach(async () => {
+  // Restores the document's own `visibilityState` (the window-close tests hide it).
+  delete (document as unknown as Record<string, unknown>).visibilityState;
   for (const c of components) await unmount(c);
   components = [];
   target.remove();
@@ -167,6 +174,26 @@ describe('Note editor', () => {
     await leave(c);
     expect(mocks.updateMemo).toHaveBeenCalledWith(1, expect.objectContaining({ title: 'Atelier du jeudi matin' }));
     expect(mocks.deleteMemo).not.toHaveBeenCalled();
+  });
+
+  it('closing the window within 400 ms saves the note', async () => {
+    await edit(1);
+    typeIn(bodyField(), 'Un atelier court, salle Nova');
+    hideWindow();
+    await settle();
+    expect(mocks.updateMemo).toHaveBeenCalledWith(1, { body: 'Un atelier court, salle Nova' });
+  });
+
+  it('closing the window right after typing a new note saves what follows its first character', async () => {
+    await edit(null);
+    typeIn(bodyField(), 'I');
+    await settle();
+    expect(mocks.createMemo).toHaveBeenCalledWith(expect.objectContaining({ body: 'I' }));
+    typeIn(bodyField(), 'Idée onboarding');
+    hideWindow();
+    await settle();
+    expect(mocks.createMemo).toHaveBeenCalledTimes(1);
+    expect(mocks.updateMemo).toHaveBeenCalledWith(7, { body: 'Idée onboarding' });
   });
 
   it('a new note is created on the first character and not before', async () => {

@@ -38,21 +38,19 @@
   // One editor per note: another note gets a new one (the old one saves, or deletes an emptied
   // note, as it goes). A new note keeps its editor when its route becomes `/notes/<id>`, so the
   // focus, the caret and what is typed meanwhile stay.
+  let editor = $state<{ key: string; id: number | null } | null>(null);
+  /** The note the new note's editor just created: its route keeps that editor. */
   let adoptedId: number | null = null;
   let newVisits = 0;
-  let editorKey = '';
-  const editor = $derived.by(() => {
-    if (selected === 'new') {
+  $effect.pre(() => {
+    const part = selected;
+    const id = selectedId;
+    untrack(() => {
+      if (id !== null && id === adoptedId) return;
       adoptedId = null;
-      editorKey = `new-${++newVisits}`;
-      return { key: editorKey, id: null };
-    }
-    if (selectedId === null) return null;
-    if (selectedId !== adoptedId) {
-      adoptedId = null;
-      editorKey = `memo-${selectedId}`;
-    }
-    return { key: editorKey, id: selectedId };
+      if (part === 'new') editor = { key: `new-${++newVisits}`, id: null };
+      else editor = id === null ? null : { key: `memo-${id}`, id };
+    });
   });
   function created(id: number) {
     adoptedId = id;
