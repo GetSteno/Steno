@@ -1803,6 +1803,33 @@ async fn hotkey_event_becomes_core_event() {
     }
 }
 
+/// The binding of a held shortcut changes (or is removed): its key up is no longer reported, so the
+/// core releases it itself, and the aside never stays on.
+#[cfg(unix)]
+#[tokio::test]
+async fn settings_change_releases_a_held_hotkey_that_left_the_list() {
+    let dir = tempfile::tempdir().unwrap();
+    let core = logging_sidecar_core(dir.path());
+    let mut s = core.settings();
+    s.audio.shortcuts.aside = "Alt+Alt".into();
+    core.save_settings(s).unwrap();
+    let mut session = Session::new(core.inner.clone(), false);
+    session.start_sidecar().await;
+    let mut events = core.subscribe();
+    session.on_event(SidecarEvent::Hotkey { id: "aside".into(), state: "pressed".into() }).await;
+    let mut s = core.settings();
+    s.audio.shortcuts.aside = "Ctrl+Alt+B".into();
+    core.save_settings(s).unwrap();
+    session.on_cmd(LiveCmd::SettingsChanged).await;
+    assert_eq!(hotkeys_emitted(&mut events), vec![("aside".to_string(), true), ("aside".to_string(), false)]);
+    // The late key up of the old binding changes nothing.
+    session.on_event(SidecarEvent::Hotkey { id: "aside".into(), state: "released".into() }).await;
+    assert_eq!(hotkeys_emitted(&mut events), vec![]);
+    if let Some(sc) = session.sidecar.take() {
+        sc.shutdown().await;
+    }
+}
+
 #[cfg(unix)]
 #[tokio::test]
 async fn ready_releases_held_hotkeys() {

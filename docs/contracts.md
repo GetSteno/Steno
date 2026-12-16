@@ -2552,6 +2552,9 @@ kinds). Unknown fields and event types are ignored. Then, per event:
 - `error`: `code` on a single line, at most 64 characters; `message` on a single line, at most 300
   characters, before it reaches steno.log, the live state or a notification.
 - `ready`: `version` and `asr` on a single line, at most 64 characters each.
+- `hotkey`: `state` is `pressed` or `released`, otherwise the event is dropped; `id` on a single line,
+  at most 32 characters. The core then keeps the event only for an id it sent in its last `hotkeys`
+  command.
 
 The sidecar's standard error is its log: each of its lines is copied to steno.log on a single line,
 at most 2,000 characters, bytes that are not UTF-8 replaced by U+FFFD; an empty line is left out. A read error on either

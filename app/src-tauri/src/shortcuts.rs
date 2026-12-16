@@ -309,22 +309,39 @@ fn newly_refused(previous: &[Refused], current: &[Refused]) -> Vec<Refused> {
     current.iter().filter(|r| !previous.contains(r)).cloned().collect()
 }
 
-/// Notification (title, body) naming the refused shortcuts and pointing to Settings.
+/// The rule every shortcut follows, as the settings screen words it.
+fn rule_text(lang: &str) -> String {
+    tr(
+        lang,
+        "Un raccourci doit combiner une ou deux touches comme ⌃ ⌥ ⇧ ⌘ avec une autre touche, ou appuyer deux fois sur une touche comme ⌥ ou ⇧",
+        "A shortcut must combine one or two keys such as ⌃ ⌥ ⇧ ⌘ with another key, or press a key such as ⌥ or ⇧ twice",
+    )
+}
+
+/// Notification (title, body) naming the refused shortcuts and pointing to Settings. A value the
+/// rules refuse (saved by an older version) gets the rule; one the plugin refused (taken by
+/// another app) keeps its own explanation.
 fn refusal_notice(lang: &str, refused: &[Refused]) -> Option<(String, String)> {
-    let (last, rest) = refused.split_last()?;
+    if refused.is_empty() {
+        return None;
+    }
     let en = lang == "en";
     let name = |r: &Refused| {
         if en { format!("“{}” ({})", r.which.label(lang), r.text) } else { format!("« {} » ({})", r.which.label(lang), r.text) }
     };
-    let names = if rest.is_empty() {
-        name(last)
-    } else {
-        let head = rest.iter().map(name).collect::<Vec<_>>().join(", ");
-        format!("{head} {} {}", tr(lang, "et", "and"), name(last))
+    let list = |group: &[&Refused]| {
+        let (last, rest) = group.split_last()?;
+        Some(if rest.is_empty() {
+            name(last)
+        } else {
+            let head = rest.iter().map(|r| name(r)).collect::<Vec<_>>().join(", ");
+            format!("{head} {} {}", tr(lang, "et", "and"), name(last))
+        })
     };
-    Some(if rest.is_empty() {
-        (
-            tr(lang, "Raccourci indisponible", "Shortcut unavailable"),
+    let (invalid, plugin): (Vec<&Refused>, Vec<&Refused>) = refused.iter().partition(|r| parse_shortcut(&r.text).is_err());
+    let mut parts = Vec::new();
+    if let Some(names) = list(&plugin) {
+        parts.push(if plugin.len() == 1 {
             format!(
                 "{names} {}",
                 tr(
@@ -332,11 +349,8 @@ fn refusal_notice(lang: &str, refused: &[Refused]) -> Option<(String, String)> {
                     "n’a pas pu être activé : il est déjà pris par une autre app, ou mal écrit. Choisissez-en un autre dans Réglages › Audio & transcription.",
                     "could not be turned on: another app already uses it, or it is misspelled. Pick another one in Settings › Audio & transcription."
                 )
-            ),
-        )
-    } else {
-        (
-            tr(lang, "Raccourcis indisponibles", "Shortcuts unavailable"),
+            )
+        } else {
             format!(
                 "{names} {}",
                 tr(
@@ -344,9 +358,28 @@ fn refusal_notice(lang: &str, refused: &[Refused]) -> Option<(String, String)> {
                     "n’ont pas pu être activés : ils sont déjà pris par une autre app, ou mal écrits. Choisissez-en d’autres dans Réglages › Audio & transcription.",
                     "could not be turned on: another app already uses them, or they are misspelled. Pick others in Settings › Audio & transcription."
                 )
-            ),
-        )
-    })
+            )
+        });
+    }
+    if let Some(names) = list(&invalid) {
+        let colon = if en { ":" } else { " :" };
+        let pick = if invalid.len() == 1 {
+            tr(lang, "Choisissez-en un autre", "Pick another one")
+        } else {
+            tr(lang, "Choisissez-en d’autres", "Pick others")
+        };
+        parts.push(format!(
+            "{names}{colon} {}. {pick} {} Audio & transcription.",
+            rule_text(lang),
+            tr(lang, "dans Réglages ›", "in Settings ›")
+        ));
+    }
+    let title = if refused.len() == 1 {
+        tr(lang, "Raccourci indisponible", "Shortcut unavailable")
+    } else {
+        tr(lang, "Raccourcis indisponibles", "Shortcuts unavailable")
+    };
+    Some((title, parts.join(" ")))
 }
 
 /// Shortcuts of the last registration (`None` before the first one).
@@ -522,6 +555,24 @@ mod tests {
             body.starts_with("« Démarrer / arrêter l’écoute » (Cmd+Shift+L) et « Aparté (maintenir) » (Ctrl+Alt+Espacee) n’ont pas"),
             "{body}"
         );
+    }
+
+    #[test]
+    fn a_value_the_rules_refuse_gets_its_own_notice() {
+        let rule_fr = "Un raccourci doit combiner une ou deux touches comme ⌃ ⌥ ⇧ ⌘ avec une autre touche, ou appuyer deux fois sur une touche comme ⌥ ou ⇧";
+        let rule_en = "A shortcut must combine one or two keys such as ⌃ ⌥ ⇧ ⌘ with another key, or press a key such as ⌥ or ⇧ twice";
+        let legacy = Refused { which: Which::QuickNote, text: "F5".into() };
+        let (title, body) = refusal_notice("en", std::slice::from_ref(&legacy)).unwrap();
+        assert_eq!(title, "Shortcut unavailable");
+        assert_eq!(body, format!("“Quick note” (F5): {rule_en}. Pick another one in Settings › Audio & transcription."));
+        let (_, body) = refusal_notice("fr", std::slice::from_ref(&legacy)).unwrap();
+        assert_eq!(body, format!("« Note rapide » (F5) : {rule_fr}. Choisissez-en un autre dans Réglages › Audio & transcription."));
+        assert!(!body.contains("déjà pris"));
+        // Mixed with a plugin refusal: both explanations, plural title.
+        let taken = Refused { which: Which::Toggle, text: "Cmd+Shift+L".into() };
+        let (title, body) = refusal_notice("en", &[taken, legacy]).unwrap();
+        assert_eq!(title, "Shortcuts unavailable");
+        assert!(body.contains("another app already uses it") && body.contains(rule_en), "{body}");
     }
 
     #[test]

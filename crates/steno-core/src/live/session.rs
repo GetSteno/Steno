@@ -184,6 +184,12 @@ impl Session {
         let keys = crate::settings::sidecar_bindings(&self.inner.settings().audio.shortcuts);
         if self.send(SidecarCommand::Hotkeys { keys: keys.clone() }) {
             self.hotkey_ids = keys.into_iter().map(|k| k.id).collect();
+            // A binding that left the list reports no key up any more: end it here.
+            let gone: Vec<String> = self.held_hotkeys.iter().filter(|id| !self.hotkey_ids.contains(*id)).cloned().collect();
+            for id in gone {
+                self.held_hotkeys.remove(&id);
+                self.inner.emit(CoreEvent::Hotkey { id, pressed: false });
+            }
         }
     }
 

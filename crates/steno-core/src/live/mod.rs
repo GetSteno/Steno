@@ -176,7 +176,8 @@ struct Session {
     capture_failure: Option<String>,
     /// Ids of the double-press shortcuts last sent to the sidecar: it is trusted for these only.
     hotkey_ids: BTreeSet<String>,
-    /// Hold shortcuts reported `pressed` and not yet `released`: released when the sidecar goes.
+    /// Shortcuts reported `pressed` and not yet `released`: released when the sidecar goes or their
+    /// binding leaves the list.
     held_hotkeys: BTreeSet<String>,
 }
 
