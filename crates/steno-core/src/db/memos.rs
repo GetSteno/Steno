@@ -2,6 +2,8 @@
 
 use super::Db;
 use super::search::fts_query;
+use super::tags::{memo_has_tag, memo_tags};
+use crate::inbound::tags::filter_key;
 use crate::model::*;
 use crate::now_iso;
 use anyhow::{Result, anyhow};
@@ -49,7 +51,10 @@ impl Db {
     }
 
     pub fn memo(&self, id: i64) -> Result<Option<Memo>> {
-        self.with(|c| c.query_row(&format!("SELECT {MEMO_COLS} FROM memos m WHERE m.id=?1"), [id], memo_row).optional())
+        self.with(|c| {
+            let found = c.query_row(&format!("SELECT {MEMO_COLS} FROM memos m WHERE m.id=?1"), [id], memo_row).optional()?;
+            found.map(|m| Ok(Memo { tags: memo_tags(c, id)?, ..m })).transpose()
+        })
     }
 
     /// Replaces the title and/or the body (`None` keeps it) and moves `updated_at`. Fails with
@@ -91,6 +96,10 @@ impl Db {
         if f.no_project {
             sql.push_str(" AND m.project_id IS NULL");
         }
+        if let Some(key) = f.tag.as_deref().and_then(filter_key) {
+            args.push(Value::Text(key));
+            sql.push_str(&format!(" AND {}", memo_has_tag(args.len())));
+        }
         if f.public_only {
             sql.push_str(" AND m.confidential=0");
         }
@@ -101,7 +110,11 @@ impl Db {
         self.with(|c| {
             let mut st = c.prepare(&sql)?;
             let rows = st.query_map(params_from_iter(args.iter()), memo_row)?;
-            rows.collect()
+            let mut list = rows.collect::<rusqlite::Result<Vec<Memo>>>()?;
+            for m in &mut list {
+                m.tags = memo_tags(c, m.id)?;
+            }
+            Ok(list)
         })
     }
 }

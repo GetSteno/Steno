@@ -166,6 +166,8 @@ pub struct TagCount {
     /// As shown (the spelling every meeting with it shares).
     pub tag: String,
     pub meetings: i64,
+    #[serde(default)]
+    pub memos: i64,
 }
 
 /// A person met in meetings (#1035), as a link: the page `get_person` opens with `key`.

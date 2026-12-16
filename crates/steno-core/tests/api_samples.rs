@@ -1099,7 +1099,7 @@ fn samples() -> Value {
         "MeetingAudio": pair(audio, audio_failed),
         "Meeting": pair(meeting(true), meeting(false)),
         "MeetingSummary": pair(summary(true), summary(false)),
-        "TagCount": json!([TagCount { tag: "recrutement".into(), meetings: 3 }]),
+        "TagCount": json!([TagCount { tag: "recrutement".into(), meetings: 3, memos: 0 }]),
         "PersonRef": json!([PersonRef { key: "lea martin".into(), name: "Léa Martin".into() }]),
         "PersonSummary": json!([PersonSummary { key: "lea martin".into(), name: "Léa Martin".into(), meetings: 3, last_met: AT.into() }]),
         "PersonSpelling": json!([PersonSpelling { name: "L. Martin".into(), key: "l martin".into(), merged: true }]),

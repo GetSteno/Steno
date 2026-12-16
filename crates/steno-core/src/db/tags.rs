@@ -5,7 +5,7 @@ use super::Db;
 use crate::inbound::tags::{self, MAX_MEETING_TAGS};
 use crate::model::TagCount;
 use anyhow::{Result, bail};
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, ToSql, params};
 
 /// The tags of the meeting `m.id` as one text, separated by `char(31)`
 /// (a tag holds no control character): a column of a query on `meetings m`, read by [`split`].
@@ -38,21 +38,42 @@ pub(super) fn meeting_tags(c: &Connection, meeting_id: &str) -> rusqlite::Result
     Ok(list)
 }
 
-/// Adds `tags` (cleaned) to the meeting, those it has (whatever their case) left as they are. A
-/// tag already used on another meeting takes the spelling it has there, so that one tag reads the
-/// same everywhere. Past [`MAX_MEETING_TAGS`] tags on the meeting: with `strict` (the user's own
-/// action) the whole change is refused, otherwise (a `.steno` file) the rest is left out. Returns
-/// whether a tag was added.
-pub(super) fn add_tags(c: &Connection, meeting_id: &str, tags: &[String], strict: bool) -> Result<bool> {
-    let count: i64 = c.query_row("SELECT COUNT(*) FROM meeting_tags WHERE meeting_id=?1", [meeting_id], |r| r.get(0))?;
+/// The spelling a tag already has somewhere (a meeting, else a memo), so that one tag reads the
+/// same everywhere.
+fn spelling(c: &Connection, key: &str) -> rusqlite::Result<Option<String>> {
+    for table in ["meeting_tags", "memo_tags"] {
+        let found: Option<String> =
+            c.query_row(&format!("SELECT tag FROM {table} WHERE tag_key=?1 LIMIT 1"), [key], |r| r.get(0)).optional()?;
+        if found.is_some() {
+            return Ok(found);
+        }
+    }
+    Ok(None)
+}
+
+/// Where the tags of one kind of owner live: the table and its column naming the owner.
+struct TagTable {
+    table: &'static str,
+    owner: &'static str,
+}
+
+const MEETING_TAGS: TagTable = TagTable { table: "meeting_tags", owner: "meeting_id" };
+const MEMO_TAGS: TagTable = TagTable { table: "memo_tags", owner: "memo_id" };
+
+/// Adds `tags` (cleaned) to the owner, those it has (whatever their case) left as they are. A
+/// tag already used elsewhere (meeting or memo) takes the spelling it has there, so that one tag
+/// reads the same everywhere. Past [`MAX_MEETING_TAGS`] tags on the owner: with `strict` (the
+/// user's own action) the whole change is refused, otherwise (a `.steno` file) the rest is left
+/// out. Returns whether a tag was added.
+fn add_tags_to(c: &Connection, t: &TagTable, id: &dyn ToSql, tags: &[String], strict: bool) -> Result<bool> {
+    let TagTable { table, owner } = t;
+    let count: i64 = c.query_row(&format!("SELECT COUNT(*) FROM {table} WHERE {owner}=?1"), [id], |r| r.get(0))?;
     let mut count = usize::try_from(count)?;
     let mut added = false;
     for tag in tags {
         let key = tags::key(tag);
         let has: bool =
-            c.query_row("SELECT EXISTS (SELECT 1 FROM meeting_tags WHERE meeting_id=?1 AND tag_key=?2)", params![meeting_id, key], |r| {
-                r.get(0)
-            })?;
+            c.query_row(&format!("SELECT EXISTS (SELECT 1 FROM {table} WHERE {owner}=?1 AND tag_key=?2)"), params![id, key], |r| r.get(0))?;
         if has {
             continue;
         }
@@ -62,16 +83,34 @@ pub(super) fn add_tags(c: &Connection, meeting_id: &str, tags: &[String], strict
             }
             break;
         }
-        let spelled: Option<String> =
-            c.query_row("SELECT tag FROM meeting_tags WHERE tag_key=?1 LIMIT 1", [&key], |r| r.get(0)).optional()?;
+        let spelled = spelling(c, &key)?;
         c.execute(
-            "INSERT INTO meeting_tags (meeting_id, tag, tag_key) VALUES (?1,?2,?3)",
-            params![meeting_id, spelled.as_deref().unwrap_or(tag), key],
+            &format!("INSERT INTO {table} ({owner}, tag, tag_key) VALUES (?1,?2,?3)"),
+            params![id, spelled.as_deref().unwrap_or(tag), key],
         )?;
         count += 1;
         added = true;
     }
     Ok(added)
+}
+
+/// [`add_tags_to`] for a meeting.
+pub(super) fn add_tags(c: &Connection, meeting_id: &str, tags: &[String], strict: bool) -> Result<bool> {
+    add_tags_to(c, &MEETING_TAGS, &meeting_id, tags, strict)
+}
+
+/// The memo's tags, in reading order.
+pub(super) fn memo_tags(c: &Connection, memo_id: i64) -> rusqlite::Result<Vec<String>> {
+    let mut st = c.prepare("SELECT tag FROM memo_tags WHERE memo_id=?1")?;
+    let rows = st.query_map([memo_id], |r| r.get(0))?;
+    let mut list = rows.collect::<rusqlite::Result<Vec<String>>>()?;
+    sort(&mut list);
+    Ok(list)
+}
+
+/// The condition "the memo `m.id` has the tag whose key is parameter `?{n}`".
+pub(super) fn memo_has_tag(n: usize) -> String {
+    format!("EXISTS (SELECT 1 FROM memo_tags g WHERE g.memo_id = m.id AND g.tag_key = ?{n})")
 }
 
 /// Removes the tags whose key is one of `keys` from the meeting. Returns whether one was removed.
@@ -106,6 +145,24 @@ impl Db {
         })
     }
 
+    /// Gives the memo exactly these tags (cleaned, without repeats), and returns them as saved
+    /// (a tag already used elsewhere takes its spelling there).
+    ///
+    /// # Errors
+    ///
+    /// Refused for an unknown memo (« note introuvable ») and past [`MAX_MEETING_TAGS`] tags.
+    #[cfg_attr(not(test), expect(dead_code, reason = "used by the core's memo methods, added after the storage"))]
+    pub(crate) fn set_memo_tags(&self, memo_id: i64, tags: &[String]) -> Result<Vec<String>> {
+        self.try_tx(|t| {
+            if t.query_row("SELECT 1 FROM memos WHERE id=?1", [memo_id], |_| Ok(())).optional()?.is_none() {
+                bail!("note introuvable");
+            }
+            t.execute("DELETE FROM memo_tags WHERE memo_id=?1", [memo_id])?;
+            add_tags_to(t, &MEMO_TAGS, &memo_id, tags, true)?;
+            Ok(memo_tags(t, memo_id)?)
+        })
+    }
+
     /// Adds `add` to each meeting of `ids` and removes `remove` from it (tags cleaned; a tag in
     /// both is removed). Unknown meetings are left out. Returns the meetings whose tags changed.
     ///
@@ -131,15 +188,21 @@ impl Db {
         })
     }
 
-    /// The tags used on meetings, each with its number of meetings, in reading order. `include_confidential`: the user's own lists; `false` counts only the
-    /// meetings that are not confidential, and leaves out a tag only they have.
+    /// The tags used on meetings and memos, each with its numbers of meetings and of memos, in
+    /// reading order. `include_confidential`: the user's own lists; `false` counts only what is
+    /// not confidential, and leaves out a tag only confidential items have.
     pub fn list_tags(&self, include_confidential: bool) -> Result<Vec<TagCount>> {
         self.with(|c| {
             let mut st = c.prepare(
-                "SELECT MIN(g.tag), COUNT(*) FROM meeting_tags g JOIN meetings m ON m.id = g.meeting_id \
-                 WHERE (?1 OR m.confidential = 0) GROUP BY g.tag_key",
+                "SELECT MIN(tag), SUM(is_meeting), SUM(1 - is_meeting) FROM ( \
+                   SELECT g.tag_key, g.tag, 1 AS is_meeting FROM meeting_tags g JOIN meetings m ON m.id = g.meeting_id \
+                     WHERE (?1 OR m.confidential = 0) \
+                   UNION ALL \
+                   SELECT g.tag_key, g.tag, 0 FROM memo_tags g JOIN memos m ON m.id = g.memo_id \
+                     WHERE (?1 OR m.confidential = 0)) \
+                 GROUP BY tag_key",
             )?;
-            let rows = st.query_map([include_confidential], |r| Ok(TagCount { tag: r.get(0)?, meetings: r.get(1)? }))?;
+            let rows = st.query_map([include_confidential], |r| Ok(TagCount { tag: r.get(0)?, meetings: r.get(1)?, memos: r.get(2)? }))?;
             let mut list = rows.collect::<rusqlite::Result<Vec<TagCount>>>()?;
             list.sort_by_cached_key(|t| (crate::text::normalize(&t.tag), tags::key(&t.tag)));
             Ok(list)

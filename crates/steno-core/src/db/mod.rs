@@ -9,7 +9,7 @@ mod jobs;
 mod maintenance;
 mod meeting_audio;
 mod meetings;
-mod memos;
+pub(crate) mod memos;
 mod merges;
 mod people;
 mod privacy;
