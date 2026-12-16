@@ -1781,6 +1781,46 @@ async fn hotkeys_sent_when_ready_and_on_settings_change() {
     }
 }
 
+/// Any save sends `SettingsChanged`: the list goes again only when it differs, since each sidecar
+/// ends a held shortcut when it gets one. A new process and `ready` always get it.
+#[cfg(unix)]
+#[tokio::test]
+async fn hotkeys_sent_again_only_when_the_list_changes() {
+    let dir = tempfile::tempdir().unwrap();
+    let core = logging_sidecar_core(dir.path());
+    let mut s = core.settings();
+    s.audio.shortcuts.aside = "Alt+Alt".into();
+    core.save_settings(s).unwrap();
+    let mut session = Session::new(core.inner.clone(), false);
+    session.start_sidecar().await;
+    session.on_event(SidecarEvent::Ready { version: "t".into(), asr: "t".into() }).await;
+    let aside = r#"{"cmd":"hotkeys","keys":[{"id":"aside","keys":"Alt+Alt","hold":true}]}"#;
+    assert_eq!(hotkey_lines(dir.path(), 2).await, vec![aside, aside], "on spawn and on ready");
+    let mut events = core.subscribe();
+    session.on_event(SidecarEvent::Hotkey { id: "aside".into(), state: "pressed".into() }).await;
+    // Another setting is saved while the aside is held: nothing is sent, nothing is released.
+    let mut s = core.settings();
+    s.audio.silence_ms += 100;
+    core.save_settings(s).unwrap();
+    session.on_cmd(LiveCmd::SettingsChanged).await;
+    session.on_cmd(LiveCmd::SettingsChanged).await;
+    assert_eq!(hotkeys_emitted(&mut events), vec![("aside".to_string(), true)]);
+    let mut s = core.settings();
+    s.audio.shortcuts.mark = "Shift+Shift".into();
+    core.save_settings(s).unwrap();
+    session.on_cmd(LiveCmd::SettingsChanged).await;
+    let lines = hotkey_lines(dir.path(), 3).await;
+    assert_eq!(lines.len(), 3, "the unchanged list was not sent: {lines:?}");
+    assert!(lines[2].contains(r#""id":"mark""#), "{}", lines[2]);
+    // A new `ready` (the same process after a restart of its own) gets the list, unchanged.
+    session.on_event(SidecarEvent::Ready { version: "t".into(), asr: "t".into() }).await;
+    let lines = hotkey_lines(dir.path(), 4).await;
+    assert_eq!(lines[3], lines[2]);
+    if let Some(sc) = session.sidecar.take() {
+        sc.shutdown().await;
+    }
+}
+
 #[cfg(unix)]
 #[tokio::test]
 async fn hotkey_event_becomes_core_event() {

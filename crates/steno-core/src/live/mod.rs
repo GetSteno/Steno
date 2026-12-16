@@ -176,6 +176,8 @@ struct Session {
     capture_failure: Option<String>,
     /// Ids of the double-press shortcuts last sent to the sidecar: it is trusted for these only.
     hotkey_ids: BTreeSet<String>,
+    /// The double-press shortcuts last sent to the sidecar (`None` before the first time).
+    sent_hotkeys: Option<Vec<steno_protocol::HotkeyBinding>>,
     /// Shortcuts reported `pressed` and not yet `released`: released when the sidecar goes or their
     /// binding leaves the list.
     held_hotkeys: BTreeSet<String>,
@@ -231,6 +233,7 @@ impl Session {
             model_notice: None,
             capture_failure: None,
             hotkey_ids: BTreeSet::new(),
+            sent_hotkeys: None,
             held_hotkeys: BTreeSet::new(),
         }
     }

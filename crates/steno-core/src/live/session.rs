@@ -78,7 +78,7 @@ impl Session {
                     s.last_error = failure;
                 });
                 self.send_watch();
-                self.send_hotkeys();
+                self.send_hotkeys(true);
                 self.input_device = self.inner.settings().audio.input_device;
                 // Reprise d'une capture interrompue.
                 if self.capturing
@@ -178,12 +178,18 @@ impl Session {
         self.send(SidecarCommand::Watch { apps: watch_list(&self.inner.settings().audio) });
     }
 
-    /// Sends the double-press shortcuts (the others stay with the app). Without a sidecar the
-    /// ids stay as they were: the next start sends the list again.
-    pub(super) fn send_hotkeys(&mut self) {
+    /// Sends the double-press shortcuts (the others stay with the app). With `always` false (a
+    /// settings change) the list goes only when it differs from the last one sent: each sidecar
+    /// ends a held shortcut when it gets a list. Without a sidecar the ids stay as they were: the
+    /// next start sends the list again.
+    pub(super) fn send_hotkeys(&mut self, always: bool) {
         let keys = crate::settings::sidecar_bindings(&self.inner.settings().audio.shortcuts);
+        if !always && self.sent_hotkeys.as_ref() == Some(&keys) {
+            return;
+        }
         if self.send(SidecarCommand::Hotkeys { keys: keys.clone() }) {
-            self.hotkey_ids = keys.into_iter().map(|k| k.id).collect();
+            self.hotkey_ids = keys.iter().map(|k| k.id.clone()).collect();
+            self.sent_hotkeys = Some(keys);
             // A binding that left the list reports no key up any more: end it here.
             let gone: Vec<String> = self.held_hotkeys.iter().filter(|id| !self.hotkey_ids.contains(*id)).cloned().collect();
             for id in gone {

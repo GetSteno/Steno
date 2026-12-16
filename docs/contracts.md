@@ -493,14 +493,16 @@ it. How the core reads the sidecar's lines and log
   core right after `ready`, then on every settings change. Before the first `watch`, the
   sidecar watches Teams only.
 - `hotkeys`: the global shortcuts the sidecar watches, as a list of `{id, keys, hold}`; each
-  command replaces the previous list, and an empty list means none. Sent by the core when the
-  sidecar is ready, then on every settings change. Only double presses are sent: `keys` is the
+  command replaces the previous list (a hold shortcut still held is released first), and an
+  empty list means none. Sent by the core when the sidecar starts and when it is ready, then on a
+  settings change that changes the list. Only double presses are sent: `keys` is the
   same modifier twice (`"Alt+Alt"`; modifier names `Ctrl`, `Alt`, `Shift`, `Cmd`, `Fn`, case
   ignored, with the usual aliases such as `Option`, `Command`, `Super`). A binding of any other
   form is skipped (the app keeps it), the others are kept, and an empty `id` is skipped. A
   missing `keys` array is a `bad_command`. `hold` keeps the shortcut active while the second
   press is held. The Linux and Windows sidecars skip an `Fn` binding (`Fn` exists on the Mac
-  keyboard only) and log `hotkey <id> skipped: Fn`. The sidecar answers with `hotkey` events.
+  keyboard only) and log `hotkey <id> skipped: Fn`. The sidecar answers with `hotkey` events. It
+  watches the keyboard only while the list holds a binding it can watch.
 - `start.silence_ms`: silence, in milliseconds, that ends an utterance. Both sidecars clamp it
   to 300–3000 (`SILENCE_RANGE` in `steno-protocol`); the core sends `audio.silence_ms`, itself
   kept within 500–3000.

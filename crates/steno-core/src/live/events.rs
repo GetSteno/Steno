@@ -10,7 +10,7 @@ impl Session {
                 tracing::info!("sidecar prêt (v{version}, {asr})");
                 self.backoff = Duration::from_secs(2);
                 self.send_watch();
-                self.send_hotkeys();
+                self.send_hotkeys(true);
                 // A new process knows nothing of a key the old one saw go down.
                 self.release_hotkeys();
             }
@@ -165,7 +165,8 @@ impl Session {
                     });
                 }
             }
-            // Not handled yet: the core turns it into a shortcut event in a later change.
+            // A double-press shortcut: a `Hotkey` core event for an id the core sent; a hold is
+            // remembered so that it can be released if the sidecar goes away (R6).
             SidecarEvent::Hotkey { id, state } => {
                 let pressed = state == "pressed";
                 if self.hotkey_ids.contains(&id) {
