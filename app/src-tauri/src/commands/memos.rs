@@ -74,11 +74,7 @@ pub(crate) fn set_memo_tags(window: tauri::WebviewWindow, st: State<'_, AppState
 /// `Some(Some(p))`: file in `p`; `Some(None)`: no project; `None`: leave it. `clearProject` wins
 /// over a `projectId`, as in the HTTP dispatcher.
 fn project_patch(project_id: Option<i64>, clear_project: Option<bool>) -> Option<Option<i64>> {
-    if clear_project == Some(true) {
-        Some(None)
-    } else {
-        project_id.map(Some)
-    }
+    if clear_project == Some(true) { Some(None) } else { project_id.map(Some) }
 }
 
 #[cfg(test)]

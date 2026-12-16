@@ -1,8 +1,8 @@
 //! Notes outside meetings ("memos", issue #1081).
 
 use super::Db;
-use super::search::fts_query;
 use super::privacy::{attach_memo, project_flags, set_memo_confidential};
+use super::search::fts_query;
 use super::tags::{memo_has_tag, memo_tags};
 use crate::inbound::tags::filter_key;
 use crate::model::*;
@@ -98,7 +98,9 @@ impl Db {
                 rusqlite::params![id, change.title, change.body],
             )?;
             let after = t.query_row(&format!("SELECT {MEMO_COLS} FROM memos m WHERE m.id=?1"), [id], memo_row)?;
-            if (&before.title, &before.body, before.project_id, before.confidential) != (&after.title, &after.body, after.project_id, after.confidential) {
+            if (&before.title, &before.body, before.project_id, before.confidential)
+                != (&after.title, &after.body, after.project_id, after.confidential)
+            {
                 t.execute("UPDATE memos SET updated_at=?2 WHERE id=?1", rusqlite::params![id, now_iso()])?;
             }
             Ok(())

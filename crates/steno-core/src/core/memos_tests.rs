@@ -142,12 +142,16 @@ fn a_change_refused_half_way_changes_nothing() {
     assert!(m.confidential);
     // Out of the secret project while staying confidential, together with a new title: all applied.
     let moved = core
-        .update_memo(m.id, MemoInput { title: Some("Autre".into()), project_id: Some(Some(public)), confidential: Some(true), ..Default::default() })
+        .update_memo(
+            m.id,
+            MemoInput { title: Some("Autre".into()), project_id: Some(Some(public)), confidential: Some(true), ..Default::default() },
+        )
         .unwrap();
     assert_eq!((moved.title.as_str(), moved.project_id, moved.confidential), ("Autre", Some(public), true));
     // Public inside a secret project is refused, and the new title is not kept.
     let m2 = core.create_memo(MemoInput { project_id: Some(Some(secret)), ..input("Idée 2", "x") }).unwrap();
-    let err = core.update_memo(m2.id, MemoInput { title: Some("Nouveau".into()), confidential: Some(false), ..Default::default() }).unwrap_err();
+    let err =
+        core.update_memo(m2.id, MemoInput { title: Some("Nouveau".into()), confidential: Some(false), ..Default::default() }).unwrap_err();
     assert_eq!(err.to_string(), "le projet de cette note est confidentiel");
     assert_eq!(core.memo(m2.id).unwrap().title, "Idée 2");
 }
@@ -199,7 +203,10 @@ fn a_change_moves_updated_at_and_a_non_change_does_not() {
     set_updated(&core, m.id, old);
     let same = core.memo(m.id).unwrap();
     let after = core
-        .update_memo(m.id, MemoInput { title: Some(same.title.clone()), body: Some(same.body.clone()), confidential: Some(true), ..Default::default() })
+        .update_memo(
+            m.id,
+            MemoInput { title: Some(same.title.clone()), body: Some(same.body.clone()), confidential: Some(true), ..Default::default() },
+        )
         .unwrap();
     assert_eq!(after.updated_at, old);
     // Tags move it too.
@@ -264,7 +271,10 @@ fn the_search_finds_memos_by_title_and_body() {
     let memos: Vec<_> = hits.iter().filter(|h| h.kind == "memo").collect();
     assert_eq!(memos.len(), 2, "{hits:?}");
     let by_title = memos.iter().find(|h| h.memo_id == Some(a.id)).unwrap();
-    assert_eq!((by_title.meeting_id.as_str(), by_title.title.as_deref(), by_title.ts.clone(), by_title.segment_id), ("", Some("Budget Nova"), None, None));
+    assert_eq!(
+        (by_title.meeting_id.as_str(), by_title.title.as_deref(), by_title.ts.clone(), by_title.segment_id),
+        ("", Some("Budget Nova"), None, None)
+    );
     assert_eq!(by_title.started_at, "2026-12-01T10:00:00+01:00");
     // Confidential memos are the user's own: found. An empty title is `None`.
     let by_body = memos.iter().find(|h| h.memo_id == Some(b.id)).unwrap();
