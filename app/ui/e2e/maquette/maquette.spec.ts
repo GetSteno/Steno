@@ -99,73 +99,109 @@ test.describe('navigation', () => {
   });
 });
 
-test.describe('barre latérale façon Arc', () => {
-  const width = async (page: Page) => (await main(page).boundingBox())!.width;
+test.describe('sidebar icon rail', () => {
+  const box = async (loc: ReturnType<Page['locator']>) => (await loc.boundingBox())!;
 
-  test('réduire (⌘\\ et bouton), aperçu au survol, état mémorisé', async ({ page }) => {
+  test('collapsing leaves an icon rail', async ({ page }) => {
     await open(page);
-    await page.mouse.move(800, 450);
-    const w0 = await width(page);
     await expect(page.getByRole('button', { name: 'Replier la barre latérale' })).toHaveAttribute('aria-expanded', 'true');
-
-    // ⌘\ : la barre disparaît complètement (pas de bande d'icônes), le contenu prend toute la largeur.
-    await page.locator('body').press('ControlOrMeta+Backslash');
-    await expect(nav(page)).toBeHidden();
-    await expect.poll(() => width(page)).toBeGreaterThan(w0 + 200);
-    const show = page.getByRole('button', { name: 'Afficher la barre latérale' });
-    await expect(show).toHaveAttribute('aria-expanded', 'false');
-
-    // Bouton flottant : redéploie ; bouton de la barre : réduit.
-    await show.click();
-    await expect(nav(page)).toBeVisible();
-    await expect.poll(() => width(page)).toBeLessThan(w0 + 1);
     await page.getByRole('button', { name: 'Replier la barre latérale' }).click();
-    await expect(nav(page)).toBeHidden();
-    const wide = await width(page);
+    const rail = page.locator('#sidebar');
+    await expect(rail).toBeVisible();
+    await expect.poll(async () => (await box(rail)).width).toBeLessThanOrEqual(64);
+    await expect.poll(async () => (await box(main(page))).x).toBeGreaterThanOrEqual(56);
+    await expect(page.getByRole('button', { name: 'Afficher la barre latérale' })).toHaveAttribute('aria-expanded', 'false');
+    await expect(nav(page).getByRole('link', { name: 'Réunions', exact: true })).toBeVisible();
+    await expect(nav(page).getByRole('link', { name: 'Notes', exact: true })).toBeVisible();
+    await expect(nav(page).getByRole('link', { name: 'Notes', exact: true })).toHaveAttribute('title', /^Notes \(.+2\)$/);
+    await expect(nav(page).getByText('Récents', { exact: true })).toBeHidden();
+    // No horizontal scroll: the content fits next to the rail.
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
 
-    // Survol du bord gauche : la barre glisse par-dessus le contenu, sans le rétrécir.
-    await page.mouse.move(400, 450);
-    await page.mouse.move(3, 450);
-    await expect(nav(page)).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Épingler la barre latérale' })).toBeVisible();
-    expect(await width(page)).toBe(wide);
-    // Elle se rétracte quand la souris s'en va…
-    await page.mouse.move(900, 450);
-    await expect(nav(page)).toBeHidden();
-
-    // …et cliquer un élément de l'aperçu navigue puis le referme.
-    await page.mouse.move(3, 450);
-    await expect(nav(page)).toBeVisible();
     await nav(page).getByRole('link', { name: 'Notes', exact: true }).click();
-    await expect(page).toHaveURL(/#\/notes/);
-    await expect(nav(page)).toBeHidden();
+    await expect(page).toHaveURL(/#\/notes$/);
+    await nav(page).getByRole('link', { name: 'Réunions', exact: true }).click();
+    await expect(page).toHaveURL(/#\/meetings$/);
+    await expect(nav(page).getByRole('link', { name: 'Réunions', exact: true })).toHaveAttribute('aria-current', 'page');
+    await expect.poll(async () => (await box(rail)).width).toBeLessThanOrEqual(64);
 
-    // Mémorisé au rechargement.
+    // Remembered on reload.
     await page.reload();
     await expect(page.getByRole('button', { name: 'Afficher la barre latérale' })).toBeVisible();
-    await expect(nav(page)).toBeHidden();
-
-    // Épingler depuis l'aperçu : la barre redevient déployée durablement.
-    await page.mouse.move(400, 450);
-    await page.mouse.move(3, 450);
-    await page.getByRole('button', { name: 'Épingler la barre latérale' }).click();
-    await page.mouse.move(900, 450);
-    await expect(page.getByRole('button', { name: 'Replier la barre latérale' })).toHaveAttribute('aria-expanded', 'true');
-    await page.waitForTimeout(400);
-    await expect(nav(page)).toBeVisible();
-    await page.reload();
-    await expect(nav(page)).toBeVisible();
+    await expect.poll(async () => (await box(rail)).width).toBeLessThanOrEqual(64);
+    await expect(nav(page).getByRole('link', { name: 'Réunions', exact: true })).toBeVisible();
   });
 
-  test('au clavier : le bouton flottant reste atteignable', async ({ page }) => {
+  test('a sidebar collapsed by an earlier version opens as the rail', async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem('steno.sidebar.collapsed', '1'));
     await open(page);
-    await page.getByRole('button', { name: 'Replier la barre latérale' }).focus();
-    await page.keyboard.press('Enter');
+    await expect(page.getByRole('button', { name: 'Afficher la barre latérale' })).toBeVisible();
+    await expect.poll(async () => (await box(page.locator('#sidebar'))).width).toBeLessThanOrEqual(64);
+  });
+
+  test('expanding from the rail', async ({ page }) => {
+    await open(page);
+    await page.locator('body').press('ControlOrMeta+Backslash');
     const show = page.getByRole('button', { name: 'Afficher la barre latérale' });
-    await expect(show).toBeFocused();
+    await expect(show).toBeVisible();
+    await show.click();
+    const collapse = page.getByRole('button', { name: 'Replier la barre latérale' });
+    await expect(collapse).toBeFocused();
+    await expect(collapse).toHaveAttribute('aria-expanded', 'true');
+    await expect(nav(page).getByText('Réunions', { exact: true })).toBeVisible();
+    await expect.poll(async () => (await box(page.locator('#sidebar'))).width).toBeGreaterThan(200);
+    // Keyboard: Enter on the button collapses it again, and the focus stays on it.
     await page.keyboard.press('Enter');
-    await expect(page.getByRole('button', { name: 'Replier la barre latérale' })).toBeFocused();
-    await expect(nav(page)).toBeVisible();
+    await expect(show).toBeFocused();
+    expect(await page.evaluate(() => localStorage.getItem('steno.sidebar.collapsed'))).toBe('1');
+  });
+
+  test('collapsing from a link the rail hides moves the focus to the toggle button', async ({ page }) => {
+    await open(page);
+    const recent = nav(page).getByRole('list', { name: 'Récents' }).getByRole('link').first();
+    await recent.focus();
+    await page.keyboard.press('ControlOrMeta+Backslash');
+    await expect(page.getByRole('button', { name: 'Afficher la barre latérale' })).toBeFocused();
+  });
+
+  test('no hover peek', async ({ page }) => {
+    await open(page);
+    await page.getByRole('button', { name: 'Replier la barre latérale' }).click();
+    await page.mouse.move(400, 450);
+    await page.mouse.move(2, 450);
+    await page.waitForTimeout(400);
+    await expect(nav(page).getByText('Récents', { exact: true })).toBeHidden();
+    // The labels stay out of sight (they only name the links for screen readers).
+    const label = nav(page).getByText('Réunions', { exact: true });
+    expect((await box(label)).width).toBeLessThanOrEqual(1);
+    expect((await box(page.locator('#sidebar'))).width).toBeLessThanOrEqual(64);
+  });
+
+  test('rail shows the live state', async ({ page }) => {
+    await open(page);
+    await page.getByRole('button', { name: 'Replier la barre latérale' }).click();
+    await page.evaluate(() => (window as unknown as { __stenoMock: { startListening(): void } }).__stenoMock.startListening());
+    const liveLink = nav(page).getByRole('link', { name: /^En direct/ });
+    await expect(liveLink.locator('.dot.live')).toBeVisible();
+    await expect(liveLink.getByText('Écoute en cours')).toHaveCount(1);
+    const stop = nav(page).getByRole('button', { name: 'Arrêter l’écoute' });
+    await expect(stop).toBeVisible();
+    expect((await box(stop)).width).toBeLessThanOrEqual(48);
+    await stop.click();
+    await expect(nav(page).getByRole('button', { name: 'Démarrer l’écoute' })).toBeVisible();
+  });
+
+  test('keyboard order in the rail', async ({ page }) => {
+    await open(page);
+    await page.getByRole('button', { name: 'Replier la barre latérale' }).click();
+    const show = page.getByRole('button', { name: 'Afficher la barre latérale' });
+    await show.focus();
+    await page.keyboard.press('Tab');
+    await expect(page.locator(':focus')).toHaveAccessibleName('Rechercher');
+    await page.keyboard.press('Tab');
+    await expect(nav(page).getByRole('link', { name: 'Nouvelle note' })).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(nav(page).getByRole('link', { name: 'Aujourd’hui', exact: true })).toBeFocused();
   });
 });
 
