@@ -200,3 +200,200 @@ fn references_on_500_meetings() {
         assert!(d.as_millis() < 50, "autocomplete too slow: {d:?}");
     }
 }
+
+// ------------------------------------------------------------------ notes (#1111)
+
+/// Made-up vocabulary of the notes' text.
+const NOTE_WORDS: [&str; 24] = [
+    "recette",
+    "budget",
+    "nouvelle",
+    "maquette",
+    "relecture",
+    "planning",
+    "Brindille",
+    "Hublot",
+    "Cygne",
+    "livraison",
+    "devis",
+    "atelier",
+    "notre",
+    "chantier",
+    "jalon",
+    "lot",
+    "export",
+    "écran",
+    "palier",
+    "noyau",
+    "suivi",
+    "retour",
+    "nombre",
+    "version",
+];
+
+/// A tiny deterministic generator: the same fixture on every run.
+struct Rng(u64);
+
+impl Rng {
+    fn below(&mut self, n: usize) -> usize {
+        self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        (self.0 >> 33) as usize % n
+    }
+}
+
+/// Lines of made-up words appended to `text` until it holds at least `bytes` bytes.
+fn pad_with_words(text: &mut String, bytes: usize, rng: &mut Rng) {
+    while text.len() < bytes {
+        let line: Vec<&str> = (0..12).map(|_| NOTE_WORDS[rng.below(NOTE_WORDS.len())]).collect();
+        text.push_str(&line.join(" "));
+        text.push_str(".\n");
+    }
+}
+
+/// What [`fill_10k_notes`] made: a 4 KB note, the 1 MiB one and the projects.
+struct NotesFixture {
+    small: i64,
+    big: i64,
+    projects: Vec<i64>,
+    /// The note references of `big`, in text order.
+    big_refs: Vec<i64>,
+}
+
+/// 10,000 notes of about 4 KB (20 % untitled, 30 % in 3 projects), each citing two earlier notes
+/// and a project; 20 of them of 200 KB; then one of 1 MiB with 2,000 references.
+fn fill_10k_notes(core: &steno_core::core::Core) -> NotesFixture {
+    use steno_core::core::MemoInput;
+    let projects: Vec<i64> = ["Cygne", "Hublot", "Brindille"].iter().map(|p| core.create_project(p).unwrap().project.id).collect();
+    let mut rng = Rng(11);
+    let mut ids: Vec<i64> = Vec::with_capacity(10_000);
+    for n in 0..10_000usize {
+        let title = if n % 5 == 0 { String::new() } else { format!("Note {n} {}", NOTE_WORDS[n % NOTE_WORDS.len()]) };
+        let project_id = (n % 10 < 3).then(|| projects[n % 3]);
+        let mut body = format!("Point {n} sur la {}\n", NOTE_WORDS[rng.below(NOTE_WORDS.len())]);
+        if !ids.is_empty() {
+            let (a, b) = (ids[rng.below(ids.len())], ids[rng.below(ids.len())]);
+            let p = projects[rng.below(projects.len())];
+            body.push_str(&format!("Voir [Note {a}](steno:note/{a}) et [Note {b}](steno:note/{b}), projet [P](steno:project/{p}).\n"));
+        }
+        let size = if n % 500 == 250 { 200_000 } else { 4_000 };
+        pad_with_words(&mut body, size, &mut rng);
+        let memo = core.create_memo(MemoInput { title: Some(title), body: Some(body), project_id: Some(project_id), ..Default::default() });
+        ids.push(memo.unwrap().id);
+    }
+    let big_refs: Vec<i64> = (0..2000).map(|k| ids[k * 5 + 1]).collect();
+    let mut body: String = big_refs.iter().enumerate().map(|(k, id)| format!("Ligne {k} : voir [Note {id}](steno:note/{id}).\n")).collect();
+    pad_with_words(&mut body, 1_040_000, &mut rng);
+    let big = core.create_memo(MemoInput { title: Some("Grand cahier".into()), body: Some(body), ..Default::default() }).unwrap().id;
+    NotesFixture { small: ids[5001], big, projects, big_refs }
+}
+
+/// Runs `f`, prints how long it took, and fails when it took `budget_ms` or more.
+fn timed<T>(what: &str, budget_ms: u128, f: impl FnOnce() -> T) -> T {
+    let t = Instant::now();
+    let out = f();
+    let d = t.elapsed();
+    eprintln!("{what}: {d:?} (budget {budget_ms} ms)");
+    assert!(d.as_millis() < budget_ms, "{what} too slow: {d:?}, budget {budget_ms} ms");
+    out
+}
+
+#[test]
+#[ignore]
+fn ten_thousand_notes_stay_fast() {
+    use steno_core::core::{Core, CoreOptions, MemoInput};
+    use steno_core::model::{LinkKind, LinkRef, MemoFilter};
+    let dir = tempfile::tempdir().unwrap();
+    let core = Core::new(Db::open(&dir.path().join("perf.db")).unwrap(), CoreOptions::default()).unwrap();
+    let t = Instant::now();
+    let fx = fill_10k_notes(&core);
+    eprintln!("fill: {:?} (10,000 notes, 20 of 200 KB, one of 1 MiB)", t.elapsed());
+
+    for _ in 0..3 {
+        for (limit, budget) in [(50, 10), (200, 30)] {
+            let page = timed(&format!("list_memo_summaries limit {limit}"), budget, || {
+                core.list_memo_summaries(&MemoFilter { limit: Some(limit), ..Default::default() }).unwrap()
+            });
+            assert_eq!(page.memos.len(), usize::try_from(limit).unwrap());
+            let json = serde_json::to_vec(&page).unwrap().len();
+            eprintln!("  JSON of the page: {json} bytes");
+            assert!(json < 300_000, "page of {limit}: {json} bytes");
+        }
+        for &p in &fx.projects {
+            let page = timed("list_memo_summaries limit 50, one project", 10, || {
+                core.list_memo_summaries(&MemoFilter { project_id: Some(p), limit: Some(50), ..Default::default() }).unwrap()
+            });
+            assert_eq!(page.memos.len(), 50);
+        }
+    }
+    for q in ["recette budget", "no", "n", "point 42"] {
+        for _ in 0..3 {
+            let page = timed(&format!("ranked search « {q} »"), 100, || {
+                core.list_memo_summaries(&MemoFilter { query: Some(q.into()), ranked: true, ..Default::default() }).unwrap()
+            });
+            eprintln!("  {} shown of {}", page.memos.len(), page.total);
+            assert!(!page.memos.is_empty(), "{q}");
+        }
+    }
+
+    let small = core.memo(fx.small).unwrap().body;
+    for i in 0..3 {
+        timed("edit of a 4 KB note", 20, || {
+            core.update_memo(fx.small, MemoInput { body: Some(format!("{small}Retouche {i}.\n")), ..Default::default() }).unwrap()
+        });
+        timed("edit of a 4 KB note adding a reference", 20, || {
+            let body = format!("{small}Retouche {i} [x](steno:note/1).\n");
+            core.update_memo(fx.small, MemoInput { body: Some(body), ..Default::default() }).unwrap()
+        });
+    }
+
+    let big = core.memo(fx.big).unwrap().body;
+    let line = format!("Ligne 1000 : voir [Note {id}](steno:note/{id}).\n", id = fx.big_refs[1000]);
+    assert!(big.contains(&line));
+    for i in 0..3 {
+        let edited = big.replacen(&line, &format!("Ligne 1000 modifiée {i} : voir [Note 1](steno:note/1).\n"), 1);
+        timed("body edit of the 1 MiB note", 300, || {
+            core.update_memo(fx.big, MemoInput { body: Some(edited), ..Default::default() }).unwrap()
+        });
+        timed("title-only edit of the 1 MiB note", 50, || {
+            core.update_memo(fx.big, MemoInput { title: Some(format!("Grand cahier {i}")), ..Default::default() }).unwrap()
+        });
+    }
+
+    let refs: Vec<LinkRef> = fx.big_refs.iter().take(500).map(|id| LinkRef { kind: LinkKind::Note, target: id.to_string() }).collect();
+    for _ in 0..3 {
+        let resolved = timed("resolve_links, 500 references", 30, || core.resolve_links(&refs).unwrap());
+        assert_eq!(resolved.len(), 500);
+        let md = timed("export_memo of the 1 MiB note", 200, || core.export_memo(fx.big).unwrap());
+        assert!(md.len() > 1_000_000);
+        let page = timed("MCP page at offset 5,000 (public only)", 50, || {
+            core.db()
+                .list_memo_summaries(&MemoFilter { public_only: true, offset: Some(5000), limit: Some(51), ..Default::default() })
+                .unwrap()
+        });
+        assert_eq!(page.len(), 51);
+    }
+    timed("reindex_all_memos of the 10,001 notes", 5000, || core.db().reindex_all_memos().unwrap());
+}
+
+#[test]
+#[ignore]
+fn autocomplete_among_2000_untitled_50kb_notes() {
+    use steno_core::core::{Core, CoreOptions, MemoInput};
+    use steno_core::model::LinkKind;
+    let dir = tempfile::tempdir().unwrap();
+    let core = Core::new(Db::open(&dir.path().join("perf.db")).unwrap(), CoreOptions::default()).unwrap();
+    let mut rng = Rng(5);
+    let t = Instant::now();
+    for n in 0..2000 {
+        let mut body = format!("Point {n} du jour sur la {}\n", NOTE_WORDS[rng.below(NOTE_WORDS.len())]);
+        pad_with_words(&mut body, 50_000, &mut rng);
+        core.create_memo(MemoInput { body: Some(body), ..Default::default() }).unwrap();
+    }
+    eprintln!("fill: {:?} (2,000 untitled notes of 50 KB)", t.elapsed());
+    for q in ["", "point", "pont", "point 42"] {
+        for _ in 0..3 {
+            let found = timed(&format!("[[ « {q} »"), 50, || core.find_link_targets(q, Some(&[LinkKind::Note]), None, None).unwrap());
+            assert!(!found.is_empty(), "{q}");
+        }
+    }
+}
