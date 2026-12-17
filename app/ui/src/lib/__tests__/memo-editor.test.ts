@@ -414,6 +414,24 @@ describe('Note editor events', () => {
     expect(mocks.getMemo).toHaveBeenCalledTimes(1);
   });
 
+  it('a body from elsewhere waiting for blur does not revert what the user saved since', async () => {
+    await edit(1);
+    bodyView().focus();
+    stored = { ...stored, body: 'Changé ailleurs', updated_at: 'V' };
+    emitMemo(1, 'body');
+    await settle();
+    expect(bodyText()).toBe('Un atelier court.');
+    nextSaveAt('U');
+    typeInBody('Un atelier court. xyz');
+    await settle(400);
+    expect(mocks.updateMemo).toHaveBeenCalledWith(1, { body: 'Un atelier court. xyz' });
+    // Leaving the body: the user's saved text stays, and is not written over.
+    blurBody();
+    expect(bodyText()).toBe('Un atelier court. xyz');
+    await settle(400);
+    expect(mocks.updateMemo).toHaveBeenCalledTimes(1);
+  });
+
   it('a body change from elsewhere is read and merged when the body is not focused', async () => {
     await edit(1);
     stored = { ...stored, body: 'Changé ailleurs', updated_at: 'V' };

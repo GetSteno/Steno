@@ -284,6 +284,8 @@ export class MemoAutosave {
         this.createFailed = false;
         this.id = m.id;
         this.saved = text;
+        // What the user wrote is now the newest version: nothing from elsewhere waits for a blur.
+        this.later = {};
         this.io.stored(m, true, FIELDS);
         // What was typed while the core was creating it.
         return await this.write();
@@ -294,6 +296,8 @@ export class MemoAutosave {
       for (const f of fields) patch[f] = text[f];
       const m = await this.io.update(this.id, patch);
       Object.assign(this.saved, patch);
+      // A value from elsewhere waiting for these fields to be left is older than this write.
+      for (const f of fields) delete this.later[f];
       this.io.stored(m, false, fields);
     } catch (e) {
       this.io.failed(e);

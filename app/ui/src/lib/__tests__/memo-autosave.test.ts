@@ -133,6 +133,30 @@ describe('MemoAutosave', () => {
     expect(s.blurred('body')).toBe('Autre texte');
   });
 
+  it('a value from elsewhere waiting for blur is dropped once the user saved that field', async () => {
+    const s = saver(memo({ title: 'Atelier', body: 'Texte' }));
+    text = { title: 'Atelier', body: 'Texte' };
+    // Changed elsewhere while the body had focus: waits for the body to be left.
+    expect(s.merge({ title: 'Atelier', body: 'Autre texte' }, { title: false, body: true })).toEqual({});
+    text = { title: 'Atelier', body: 'Texte xyz' };
+    s.typed();
+    await vi.advanceTimersByTimeAsync(400);
+    expect(io.update).toHaveBeenCalledWith(4, { body: 'Texte xyz' });
+    // What the user saved is newer: leaving the body keeps it.
+    expect(s.blurred('body')).toBeUndefined();
+  });
+
+  it('a creation drops any value waiting for blur', async () => {
+    const s = saver(null);
+    text = { title: '', body: '' };
+    s.merge({ title: 'Ailleurs' }, { title: true, body: false });
+    text = { title: 'Courses', body: 'a' };
+    s.typed();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(io.create).toHaveBeenCalledTimes(1);
+    expect(s.blurred('title')).toBeUndefined();
+  });
+
   it('reports which fields each write stored', async () => {
     const s = saver(null);
     text = { title: '', body: 'a' };
