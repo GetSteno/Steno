@@ -574,6 +574,7 @@ pub fn run() {
             commands::rename_meeting,
             commands::set_meeting_tags,
             commands::list_memos,
+            commands::list_memo_summaries,
             commands::get_memo,
             commands::export_memo,
             commands::create_memo,

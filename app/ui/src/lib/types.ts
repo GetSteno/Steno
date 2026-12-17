@@ -49,7 +49,7 @@ export type Memo = {
   updated_at: string;
 };
 
-/** The filter of `list_memos`: everything unset keeps every note; `query` searches the title and the body. */
+/** The filter of `list_memos` and `list_memo_summaries`: everything unset keeps every note; `query` searches the title and the body. */
 export type MemoFilter = {
   query?: string;
   projectId?: number;
@@ -58,7 +58,35 @@ export type MemoFilter = {
   publicOnly?: boolean;
   limit?: number;
   offset?: number;
+  /** Keyset paging: the notes after this one (`updated_at`, then `id`, both descending). */
+  after?: MemoCursor;
+  /** RFC 3339: the notes created at or after this instant. */
+  createdFrom?: string;
+  /** With `query` (`list_memo_summaries` only): best match first, the 200 best at most, no next page. */
+  ranked?: boolean;
 };
+
+/** A note without its body (#1111): what lists show. */
+export type MemoSummary = {
+  id: number;
+  title: string;
+  /** The first line of the body with text, references read as their labels, 200 characters at most. */
+  first_line: string;
+  /** The next line with text, read the same way. */
+  excerpt: string;
+  project_id: number | null;
+  confidential: boolean;
+  source: string;
+  tags: string[];
+  created_at: string;
+  updated_at: string;
+};
+
+/** Where a page of `list_memo_summaries` ends: its last note, given back as `after`. */
+export type MemoCursor = { updated_at: string; id: number };
+
+/** A page of `list_memo_summaries`. `next`: null on the last page and for a ranked search; `total`: all pages together. */
+export type MemoPage = { memos: MemoSummary[]; next: MemoCursor | null; total: number };
 
 /** What a note can cite (#1092): the kind of a `steno:` address. */
 export type LinkKind = 'note' | 'meeting' | 'extract' | 'person' | 'project' | 'action' | 'decision';

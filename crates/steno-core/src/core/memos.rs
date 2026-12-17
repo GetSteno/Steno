@@ -7,13 +7,17 @@ use crate::db::memos::{MemoChange, NewMemo};
 use crate::events::CoreEvent;
 use crate::inbound;
 use crate::inbound::text::{Max, checked_block, checked_line};
-use crate::model::{Memo, MemoFilter};
+use crate::model::{Memo, MemoCursor, MemoFilter, MemoPage};
 use anyhow::{Result, anyhow, bail};
 
 /// Characters of a memo's title.
 const MAX_TITLE_CHARS: usize = 500;
 /// Bytes of a memo's body (1 MiB).
 const MAX_BODY_BYTES: usize = 1_048_576;
+/// Summaries of a page of [`Core::list_memo_summaries`] when `limit` is not given.
+const PAGE_DEFAULT: i64 = 50;
+/// Most summaries of a page, and of a ranked search (which has no next page).
+const PAGE_MAX: i64 = 200;
 
 /// What a memo is made of, as the user gives it. An absent field is left as it is when updating,
 /// and is empty / not filed / not confidential when creating.
@@ -108,6 +112,34 @@ impl Core {
     /// ones included.
     pub fn list_memos(&self, filter: &MemoFilter) -> Result<Vec<Memo>> {
         self.inner.db.list_memos(filter)
+    }
+
+    /// A page of note summaries (no body), confidential ones included (the user's own list):
+    /// most recently changed first, `limit` of them (50 by default, between 1 and 200), with the
+    /// `after` of the next page when there is one. A ranked search (`ranked` and `query`) gives
+    /// the 200 best matches, best first, and no next page: `limit`, `after` and `offset` are not
+    /// used. `total`: how many notes the filter keeps, all pages together.
+    ///
+    /// # Errors
+    ///
+    /// « argument « createdFrom » invalide » for a `createdFrom` that is not an RFC 3339 date.
+    pub fn list_memo_summaries(&self, filter: &MemoFilter) -> Result<MemoPage> {
+        if filter.created_from.as_deref().is_some_and(|d| steno_protocol::parse_rfc3339(d).is_none()) {
+            bail!("argument « createdFrom » invalide : date RFC 3339 attendue");
+        }
+        let db = &self.inner.db;
+        let total = db.count_memos(filter)?;
+        if filter.ranked && filter.query.is_some() {
+            let f = MemoFilter { limit: Some(PAGE_MAX), after: None, offset: None, ..filter.clone() };
+            return Ok(MemoPage { memos: db.list_memo_summaries(&f)?, next: None, total });
+        }
+        let limit = filter.limit.unwrap_or(PAGE_DEFAULT).clamp(1, PAGE_MAX);
+        // One more than the page: whether a next page exists.
+        let mut memos = db.list_memo_summaries(&MemoFilter { limit: Some(limit + 1), ..filter.clone() })?;
+        let more = memos.len() > usize::try_from(limit)?;
+        memos.truncate(usize::try_from(limit)?);
+        let next = memos.last().filter(|_| more).map(|m| MemoCursor { updated_at: m.updated_at.clone(), id: m.id });
+        Ok(MemoPage { memos, next, total })
     }
 
     /// A note.

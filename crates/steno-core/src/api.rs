@@ -32,6 +32,7 @@ pub const COMMANDS: &[&str] = &[
     "tag_meetings",
     "list_tags",
     "list_memos",
+    "list_memo_summaries",
     "get_memo",
     "export_memo",
     "create_memo",
@@ -410,6 +411,7 @@ async fn run(core: &Core, cmd: &str, args: Value) -> Result<Value, ApiError> {
         }
         "list_tags" => ok(db.list_tags(true).map_err(e)?),
         "list_memos" => ok(core.list_memos(&a.opt::<MemoFilter>("filter")?.unwrap_or_default()).map_err(e)?),
+        "list_memo_summaries" => ok(core.list_memo_summaries(&a.opt::<MemoFilter>("filter")?.unwrap_or_default()).map_err(e)?),
         "get_memo" => ok(core.memo(a.get("id")?).map_err(e)?),
         "export_memo" => ok(core.export_memo(a.get("id")?).map_err(e)?),
         "create_memo" => ok(core.create_memo(a.memo_input()?).map_err(e)?),
@@ -975,6 +977,25 @@ mod tests {
         assert_eq!(m["project_id"], Value::Null);
         let listed = dispatch(&core, "list_memos", json!({ "filter": { "noProject": true } })).await.unwrap();
         assert_eq!(listed.as_array().map(Vec::len), Some(1));
+    }
+
+    /// `list_memo_summaries` pages summaries: no body on the wire.
+    #[tokio::test]
+    async fn list_memo_summaries_sends_pages_without_bodies() {
+        let core = Core::new(crate::Db::open_in_memory().unwrap(), Default::default()).unwrap();
+        for title in ["Idée", "Budget"] {
+            dispatch(&core, "create_memo", json!({ "title": title, "body": "Trois écrans" })).await.unwrap();
+        }
+        let page = dispatch(&core, "list_memo_summaries", json!({ "filter": { "limit": 1 } })).await.unwrap();
+        let keys: Vec<&str> = page.as_object().unwrap().keys().map(String::as_str).collect();
+        assert_eq!(keys, ["memos", "next", "total"]);
+        assert_eq!(page["total"], 2);
+        assert!(page["memos"][0].get("body").is_none(), "{page}");
+        assert_eq!(page["memos"][0]["first_line"], "Trois écrans");
+        let next = dispatch(&core, "list_memo_summaries", json!({ "filter": { "limit": 1, "after": page["next"] } })).await.unwrap();
+        assert_ne!(next["memos"][0]["id"], page["memos"][0]["id"]);
+        assert_eq!(next["next"], Value::Null);
+        assert_eq!(dispatch(&core, "list_memo_summaries", json!({})).await.unwrap()["total"], 2);
     }
 
     /// `clearProject: true` takes a note out of its project like `projectId: null`; `false` leaves it.

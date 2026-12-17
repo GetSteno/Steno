@@ -2,6 +2,7 @@
 //! (`docs/contracts.md` §9, Note references).
 
 use super::Db;
+use super::memos::{MemoStore, memo_store};
 use crate::inbound::links::{references, search_text};
 use crate::model::{LinkKind, LinkRef, LinkStatus, ResolvedLink};
 use anyhow::Result;
@@ -386,10 +387,14 @@ fn lookup(c: &Connection, refs: &[LinkRef]) -> rusqlite::Result<Vec<ResolvedLink
 
     let notes = targets_of(refs, LinkKind::Note);
     if !notes.is_empty() {
-        // The body is read only when the title is empty (a title is stored trimmed).
+        // The body is read only when the title is empty (a title is stored trimmed). Before
+        // migration 035 (`steno mcp` does not migrate), it is still a column of `memos`.
+        let body = match memo_store(c)? {
+            MemoStore::Legacy => "body",
+            MemoStore::Current | MemoStore::Unfilled => "(SELECT body FROM memo_bodies WHERE memo_id = memos.id)",
+        };
         let mut st = c.prepare(&format!(
-            "SELECT id, title, CASE WHEN title = '' THEN (SELECT body FROM memo_bodies WHERE memo_id = memos.id) END, \
-               updated_at, {MEMO_CONFIDENTIAL} \
+            "SELECT id, title, CASE WHEN title = '' THEN {body} END, updated_at, {MEMO_CONFIDENTIAL} \
              FROM memos WHERE id IN (SELECT value FROM json_each(?1))"
         ))?;
         let rows = st.query_map([json_of(&ids_of(&notes, false))?], |r| {
@@ -582,7 +587,7 @@ fn sentence_texts(c: &Connection, ids: &[i64]) -> rusqlite::Result<HashMap<i64, 
 
 /// The `runtime` key that says every note has been indexed, its summary columns included
 /// (`reindex_memos_once`, migration 035).
-const INDEXED_KEY: &str = "memo_summaries_indexed";
+pub(super) const INDEXED_KEY: &str = "memo_summaries_indexed";
 
 /// The `runtime` key of migration 034's pass (`search_body` and `memo_links` only): still written
 /// with [`INDEXED_KEY`], no longer read.
@@ -648,7 +653,7 @@ impl Db {
     }
 
     /// Rewrites what the core derives from every note, in one transaction: `search_body`,
-    /// `memo_links`, `first_line`, `excerpt` and `title_key`; then runs [`spread`] once.
+    /// `memo_links`, `first_line`, `excerpt` and `title_key`; then runs `spread` once.
     pub fn reindex_all_memos(&self) -> Result<()> {
         self.tx(reindex_all)
     }

@@ -369,3 +369,60 @@ fn fts_syntax_in_the_query_does_not_fail() {
         assert!(core.db().search(q, 100).unwrap().is_empty(), "{q:?}");
     }
 }
+
+#[test]
+fn summaries_page_by_50_by_default_and_200_at_most() {
+    let core = core();
+    for n in 0..259 {
+        core.create_memo(input(&format!("Note {n}"), "x")).unwrap();
+    }
+    let linked = core.create_memo(input("Suivi", "x\n[Suite](steno:meeting/m1)")).unwrap();
+    let page = core.list_memo_summaries(&MemoFilter::default()).unwrap();
+    assert_eq!(page.memos.len(), 50);
+    assert_eq!(page.total, 260);
+    let last = page.memos.last().unwrap();
+    assert_eq!(page.next, Some(MemoCursor { updated_at: last.updated_at.clone(), id: last.id }));
+    let wide = core.list_memo_summaries(&MemoFilter { limit: Some(500), ..Default::default() }).unwrap();
+    assert_eq!((wide.memos.len(), wide.total), (200, 260));
+    assert!(wide.next.is_some());
+    // Below 1 reads as 1.
+    assert_eq!(core.list_memo_summaries(&MemoFilter { limit: Some(0), ..Default::default() }).unwrap().memos.len(), 1);
+    let s = wide.memos.iter().find(|m| m.id == linked.id).unwrap();
+    assert_eq!((s.first_line.as_str(), s.excerpt.as_str()), ("x", "Suite"));
+    // The last page has no next one.
+    let rest = core.list_memo_summaries(&MemoFilter { limit: Some(200), after: wide.next.clone(), ..Default::default() }).unwrap();
+    assert_eq!((rest.memos.len(), rest.next), (60, None));
+}
+
+#[test]
+fn a_ranked_search_puts_the_best_match_first_and_stops_at_200() {
+    let core = core();
+    let best = core.create_memo(input("Brindille", "brindille, encore brindille")).unwrap();
+    let other = core.create_memo(input("Atelier", "une brindille")).unwrap();
+    let third = core.create_memo(input("Budget", "rien à voir, puis brindille au bout d'une longue phrase sans rapport")).unwrap();
+    set_updated(&core, best.id, "2026-12-01T09:00:00Z");
+    set_updated(&core, other.id, "2026-12-02T09:00:00Z");
+    set_updated(&core, third.id, "2026-12-03T09:00:00Z");
+    let ranked = |f: MemoFilter| core.list_memo_summaries(&MemoFilter { ranked: true, ..f }).unwrap();
+    let page = ranked(MemoFilter { query: Some("brindille".into()), ..Default::default() });
+    assert_eq!(page.memos.first().map(|m| m.id), Some(best.id), "the oldest is the best match");
+    assert_eq!((page.memos.len(), page.total, page.next), (3, 3, None));
+    // Not ranked: most recently changed first.
+    let recent = core.list_memo_summaries(&MemoFilter { query: Some("brindille".into()), ..Default::default() }).unwrap();
+    assert_eq!(recent.memos.iter().map(|m| m.id).collect::<Vec<_>>(), [third.id, other.id, best.id]);
+
+    for n in 0..247 {
+        core.create_memo(input(&format!("Copeau {n}"), "brindille")).unwrap();
+    }
+    let page = ranked(MemoFilter { query: Some("brindille".into()), limit: Some(50), ..Default::default() });
+    assert_eq!((page.memos.len(), page.total, page.next), (200, 250, None));
+}
+
+#[test]
+fn an_invalid_created_from_is_refused() {
+    let core = core();
+    let err = core.list_memo_summaries(&MemoFilter { created_from: Some("hier".into()), ..Default::default() }).unwrap_err().to_string();
+    assert!(err.contains("createdFrom"), "{err}");
+    assert_eq!(crate::i18n_messages::localize("en", &err), "invalid argument “createdFrom”: RFC 3339 date expected");
+    assert!(core.list_memo_summaries(&MemoFilter { created_from: Some("2026-12-17T00:00:00+01:00".into()), ..Default::default() }).is_ok());
+}

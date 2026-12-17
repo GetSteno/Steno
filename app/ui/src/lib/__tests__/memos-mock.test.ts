@@ -1,7 +1,7 @@
 // Notes outside meetings (#1081): the fake backend behaves like the core, and the meetings screens
 // leave out the tags only notes use.
 import { describe, expect, it } from 'vitest';
-import type { Memo, SearchHit, TagCount } from '../types';
+import type { Memo, MemoPage, SearchHit, TagCount } from '../types';
 import { createMockBackend } from '../mock';
 import { api } from '../api';
 import { meetingTags } from '../tags';
@@ -26,6 +26,29 @@ describe('mock memos', () => {
     expect(all.some((m) => m.confidential)).toBe(true);
     const pub = await b.invoke<Memo[]>('list_memos', { filter: { publicOnly: true } });
     expect(pub.every((m) => !m.confidential)).toBe(true);
+  });
+
+  it('pages summaries without bodies, as the core: keyset pages, ranked search, refused createdFrom', async () => {
+    const b = fresh();
+    await b.invoke('create_memo', { title: 'Suivi', body: '\n  Voir [Budget](steno:meeting/m1) mardi\nRelire' });
+    const all = await b.invoke<Memo[]>('list_memos');
+    const first = await b.invoke<MemoPage>('list_memo_summaries', { filter: { limit: 2 } });
+    expect(first.memos).toHaveLength(2);
+    expect(first.total).toBe(all.length);
+    expect(first.memos.every((m) => !('body' in m))).toBe(true);
+    const suivi = (await b.invoke<MemoPage>('list_memo_summaries')).memos.find((m) => m.title === 'Suivi');
+    expect([suivi?.first_line, suivi?.excerpt]).toEqual(['Voir Budget mardi', 'Relire']);
+    const ids: number[] = [];
+    let page = first;
+    for (;;) {
+      ids.push(...page.memos.map((m) => m.id));
+      if (!page.next) break;
+      page = await b.invoke<MemoPage>('list_memo_summaries', { filter: { limit: 2, after: page.next } });
+    }
+    expect(ids).toEqual(all.map((m) => m.id));
+    const ranked = await b.invoke<MemoPage>('list_memo_summaries', { filter: { query: 'budget', ranked: true } });
+    expect(ranked.next).toBeNull();
+    expect(await refuses(b.invoke('list_memo_summaries', { filter: { createdFrom: 'hier' } }))).toMatch(/createdFrom/);
   });
 
   it('refuses an empty note and an unknown id with the core messages, and emits on writes', async () => {

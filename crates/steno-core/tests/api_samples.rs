@@ -70,6 +70,25 @@ fn memo(full: bool) -> Memo {
     }
 }
 
+fn memo_summary(full: bool) -> MemoSummary {
+    MemoSummary {
+        id: 1,
+        title: if full { "Idée Hublot".into() } else { String::new() },
+        first_line: if full { "Trois écrans, deux salles.".into() } else { String::new() },
+        excerpt: if full { "Relire le budget".into() } else { String::new() },
+        project_id: full.then_some(1),
+        confidential: full,
+        source: "typed".into(),
+        tags: if full { vec!["recrutement".into()] } else { vec![] },
+        created_at: AT.into(),
+        updated_at: AT.into(),
+    }
+}
+
+fn memo_cursor() -> MemoCursor {
+    MemoCursor { updated_at: AT.into(), id: 1 }
+}
+
 fn link_target(full: bool) -> LinkTarget {
     LinkTarget {
         kind: LinkKind::Extract,
@@ -1004,6 +1023,9 @@ fn nested_samples() -> Value {
         public_only: true,
         limit: Some(50),
         offset: Some(0),
+        after: Some(memo_cursor()),
+        created_from: some(AT),
+        ranked: true,
     };
     let action_filter = ActionFilter { status: some("open"), owner: some("Eux-2"), from: some(AT), to: some(AT), project_id: Some(1) };
     json!({
@@ -1040,6 +1062,12 @@ fn nested_samples() -> Value {
         "ActionFilter": json!([action_filter]),
         "Memo": pair(memo(true), memo(false)),
         "MemoFilter": json!([memo_filter]),
+        "MemoSummary": pair(memo_summary(true), memo_summary(false)),
+        "MemoCursor": json!([memo_cursor()]),
+        "MemoPage": pair(
+            MemoPage { memos: vec![memo_summary(true)], next: Some(memo_cursor()), total: 2 },
+            MemoPage { memos: vec![], next: None, total: 0 },
+        ),
         "LinkKind": variants!(LinkKind: Note, Meeting, Extract, Person, Project, Action, Decision),
         "LinkRef": json!([LinkRef { kind: LinkKind::Action, target: "m1/7".into() }]),
         "LinkTarget": pair(link_target(true), link_target(false)),

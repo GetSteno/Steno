@@ -1,7 +1,7 @@
 //! Notes outside meetings ("memos", issue #1081).
 
 use super::Db;
-use super::links::{reindex_memo, spread};
+use super::links::{INDEXED_KEY, reindex_memo, spread};
 use super::memo_lines::{memo_lines, memo_title_key};
 use super::privacy::{attach_memo, project_flags, set_memo_confidential};
 use super::search::fts_query;
@@ -13,21 +13,145 @@ use crate::now_iso;
 use anyhow::{Context, Result, anyhow, bail};
 use rusqlite::{Connection, OptionalExtension, Row, params_from_iter, types::Value};
 
-/// The columns [`memo_row`] reads, tags included (one query, no lookup per memo), from
-/// [`MEMO_FROM`].
-fn memo_cols() -> String {
-    format!("m.id, m.title, coalesce(b.body, ''), m.project_id, m.confidential, m.source, m.created_at, m.updated_at, {TAGS_OF_MEMO}")
+/// Where a database keeps the bodies and the summaries of its notes. `steno mcp` opens a database
+/// read-only and without migrating it ([`Db::open_read_only`]): one the app has not opened since an
+/// update may be older than this version (as for `item_sources`, migration 033).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum MemoStore {
+    /// Migration 035 and its one-time fill done: bodies in `memo_bodies`, summaries stored.
+    Current,
+    /// Migration 035 done, its fill not yet (`reindex_memos_once` did not finish): the stored
+    /// summaries may be empty and are read from the bodies.
+    Unfilled,
+    /// Before migration 035: the body is still `memos.body`, no summary column.
+    Legacy,
 }
 
-/// A memo `m` with its body `b` (migration 035). A memo without a body row reads as an empty body.
-const MEMO_FROM: &str = "memos m LEFT JOIN memo_bodies b ON b.memo_id = m.id";
+/// The [`MemoStore`] of the database `c`. A database opened to write is migrated and filled by
+/// [`Db::open`] before anything reads it (and a new in-memory one has nothing to fill), so only a
+/// read-only one is looked at.
+pub(super) fn memo_store(c: &Connection) -> rusqlite::Result<MemoStore> {
+    if !c.is_readonly(rusqlite::MAIN_DB)? {
+        return Ok(MemoStore::Current);
+    }
+    let bodies: bool =
+        c.query_row("SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'memo_bodies')", [], |r| r.get(0))?;
+    if !bodies {
+        return Ok(MemoStore::Legacy);
+    }
+    let filled: bool = c.query_row("SELECT EXISTS (SELECT 1 FROM runtime WHERE key = ?1)", [INDEXED_KEY], |r| r.get(0))?;
+    Ok(if filled { MemoStore::Current } else { MemoStore::Unfilled })
+}
+
+/// `SELECT` of the columns [`memo_row`] reads, tags included (one query, no lookup per memo), from
+/// the memos `m` with their bodies. A memo without a body row reads as an empty body.
+fn select_memos(store: MemoStore) -> String {
+    let (body, from) = match store {
+        MemoStore::Legacy => ("m.body", "memos m"),
+        MemoStore::Current | MemoStore::Unfilled => ("coalesce(b.body, '')", "memos m LEFT JOIN memo_bodies b ON b.memo_id = m.id"),
+    };
+    format!("SELECT m.id, m.title, {body}, m.project_id, m.confidential, m.source, m.created_at, m.updated_at, {TAGS_OF_MEMO} FROM {from}")
+}
+
+/// The columns [`summary_row`] reads, from the memos `m`: never a body, but for a database whose
+/// summaries are not stored yet ([`MemoStore`]).
+fn summary_cols(store: MemoStore) -> String {
+    let lines = match store {
+        MemoStore::Current => "m.first_line, m.excerpt",
+        MemoStore::Unfilled => "coalesce((SELECT body FROM memo_bodies WHERE memo_id = m.id), ''), NULL",
+        MemoStore::Legacy => "m.body, NULL",
+    };
+    format!("m.id, m.title, {lines}, m.project_id, m.confidential, m.source, m.created_at, m.updated_at, {TAGS_OF_MEMO}")
+}
+
+/// A row of [`summary_cols`].
+fn summary_row(store: MemoStore) -> impl Fn(&Row<'_>) -> rusqlite::Result<MemoSummary> {
+    move |r| {
+        let (first_line, excerpt) = match store {
+            MemoStore::Current => (r.get(2)?, r.get(3)?),
+            MemoStore::Unfilled | MemoStore::Legacy => {
+                let lines = memo_lines(&r.get::<_, String>(2)?);
+                (lines.first_line, lines.excerpt)
+            }
+        };
+        Ok(MemoSummary {
+            id: r.get(0)?,
+            title: r.get(1)?,
+            first_line,
+            excerpt,
+            project_id: r.get(4)?,
+            confidential: r.get(5)?,
+            source: r.get(6)?,
+            created_at: r.get(7)?,
+            updated_at: r.get(8)?,
+            tags: split(r.get(9)?),
+        })
+    }
+}
+
+/// The `WHERE` conditions of `f` but its paging (`after`, `offset`, `limit`) and order (`ranked`),
+/// each starting with ` AND`, and their arguments: the one filter of the lists and of the count.
+/// `fts_joined`: the query is a `MATCH` on a `memos_fts` joined to `m` (a ranked list), else a
+/// subquery. `None` when nothing can match (a query with no word to look for).
+fn memo_conditions(f: &MemoFilter, fts_joined: bool) -> Option<(String, Vec<Value>)> {
+    let mut sql = String::new();
+    let mut args: Vec<Value> = Vec::new();
+    if let Some(q) = f.query.as_deref() {
+        // A query with no word to look for matches nothing, not everything.
+        args.push(Value::Text(fts_query(q)?));
+        if fts_joined {
+            sql.push_str(&format!(" AND memos_fts MATCH ?{}", args.len()));
+        } else {
+            sql.push_str(&format!(" AND m.id IN (SELECT rowid FROM memos_fts WHERE memos_fts MATCH ?{})", args.len()));
+        }
+    }
+    if let Some(p) = f.project_id {
+        args.push(Value::Integer(p));
+        sql.push_str(&format!(" AND m.project_id=?{}", args.len()));
+    }
+    if f.no_project {
+        sql.push_str(" AND m.project_id IS NULL");
+    }
+    if let Some(key) = f.tag.as_deref().and_then(filter_key) {
+        args.push(Value::Text(key));
+        sql.push_str(&format!(" AND {}", memo_has_tag(args.len())));
+    }
+    if let Some(from) = f.created_from.as_deref() {
+        // Instants, not strings: dates carry local offsets.
+        args.push(Value::Text(from.to_string()));
+        sql.push_str(&format!(" AND unixepoch(m.created_at) >= unixepoch(?{})", args.len()));
+    }
+    if f.public_only {
+        sql.push_str(&format!(" AND {PUBLIC_MEMO}"));
+    }
+    Some((sql, args))
+}
+
+/// Adds to `sql` the paging of `f` after its conditions: `after` (the notes after that one in the
+/// order `updated_at DESC, id DESC`, ranked or not), then `LIMIT` (none when unset) and `OFFSET`.
+/// `order`: the `ORDER BY` to put between them.
+fn push_paging(f: &MemoFilter, order: &str, sql: &mut String, args: &mut Vec<Value>) {
+    if let Some(after) = &f.after {
+        args.push(Value::Text(after.updated_at.clone()));
+        args.push(Value::Integer(after.id));
+        let (at, id) = (args.len() - 1, args.len());
+        // `updated_at <= ?` bounds the walk of the `memos_updated` index; the rest breaks ties.
+        sql.push_str(&format!(" AND m.updated_at <= ?{at} AND (m.updated_at < ?{at} OR m.id < ?{id})"));
+    }
+    args.push(Value::Integer(f.limit.unwrap_or(-1)));
+    sql.push_str(&format!(" ORDER BY {order} LIMIT ?{}", args.len()));
+    args.push(Value::Integer(f.offset.unwrap_or(0)));
+    sql.push_str(&format!(" OFFSET ?{}", args.len()));
+}
 
 /// The condition "the memo `m` may be read by a third-party tool (`steno mcp`)": not confidential,
 /// and filed in no project or in an existing project that is not confidential (a memo's flag
 /// already follows its project: this is a second lock). The one rule of [`Db::public_memo`] and of
-/// [`MemoFilter::public_only`].
+/// [`MemoFilter::public_only`]. The unary `+` keeps SQLite off the `memos_confidential_project`
+/// index: almost every note is public, so a list walks `memos_updated` in its order and stops at
+/// the page instead of sorting every public note (`steno mcp` pages, #1111).
 const PUBLIC_MEMO: &str =
-    "m.confidential=0 AND (m.project_id IS NULL OR EXISTS (SELECT 1 FROM projects p WHERE p.id = m.project_id AND p.confidential=0))";
+    "+m.confidential=0 AND (m.project_id IS NULL OR EXISTS (SELECT 1 FROM projects p WHERE p.id = m.project_id AND p.confidential=0))";
 
 fn memo_row(r: &Row<'_>) -> rusqlite::Result<Memo> {
     Ok(Memo {
@@ -116,16 +240,14 @@ impl Db {
     }
 
     pub fn memo(&self, id: i64) -> Result<Option<Memo>> {
-        self.with(|c| c.query_row(&format!("SELECT {} FROM {MEMO_FROM} WHERE m.id=?1", memo_cols()), [id], memo_row).optional())
+        self.with(|c| c.query_row(&format!("{} WHERE m.id=?1", select_memos(memo_store(c)?)), [id], memo_row).optional())
     }
 
     /// The memo, if a third-party tool may read it: not confidential, and filed in no project or in
     /// one that is not confidential (the rule of [`MemoFilter::public_only`]). `None` for an
     /// unknown id as for a confidential memo, so that its existence is never revealed.
     pub fn public_memo(&self, id: i64) -> Result<Option<Memo>> {
-        self.with(|c| {
-            c.query_row(&format!("SELECT {} FROM {MEMO_FROM} WHERE m.id=?1 AND {PUBLIC_MEMO}", memo_cols()), [id], memo_row).optional()
-        })
+        self.with(|c| c.query_row(&format!("{} WHERE m.id=?1 AND {PUBLIC_MEMO}", select_memos(memo_store(c)?)), [id], memo_row).optional())
     }
 
     /// Changes a memo, all or nothing: the title and the body (`None` keeps them), the project
@@ -133,7 +255,7 @@ impl Db {
     /// `set_memo_confidential`). `updated_at` moves when something changed. Returns the memo and
     /// whether something changed. Fails with « note introuvable » for an unknown id.
     pub(crate) fn update_memo(&self, id: i64, change: &MemoChange<'_>) -> Result<(Memo, bool)> {
-        let read = format!("SELECT {} FROM {MEMO_FROM} WHERE m.id=?1", memo_cols());
+        let read = format!("{} WHERE m.id=?1", select_memos(MemoStore::Current));
         let changed = self.try_tx(|t| {
             let before = t.query_row(&read, [id], memo_row).optional()?;
             let before = before.context("note introuvable")?;
@@ -209,36 +331,54 @@ impl Db {
 
     /// Memos, most recently updated first, with their tags (one query).
     pub fn list_memos(&self, f: &MemoFilter) -> Result<Vec<Memo>> {
-        let mut sql = format!("SELECT {} FROM {MEMO_FROM} WHERE 1=1", memo_cols());
-        let mut args: Vec<Value> = Vec::new();
-        if let Some(q) = f.query.as_deref() {
-            // A query with no word to look for matches nothing, not everything.
-            let Some(fts) = fts_query(q) else { return Ok(Vec::new()) };
-            args.push(Value::Text(fts));
-            sql.push_str(&format!(" AND m.id IN (SELECT rowid FROM memos_fts WHERE memos_fts MATCH ?{})", args.len()));
-        }
-        if let Some(p) = f.project_id {
-            args.push(Value::Integer(p));
-            sql.push_str(&format!(" AND m.project_id=?{}", args.len()));
-        }
-        if f.no_project {
-            sql.push_str(" AND m.project_id IS NULL");
-        }
-        if let Some(key) = f.tag.as_deref().and_then(filter_key) {
-            args.push(Value::Text(key));
-            sql.push_str(&format!(" AND {}", memo_has_tag(args.len())));
-        }
-        if f.public_only {
-            sql.push_str(&format!(" AND {PUBLIC_MEMO}"));
-        }
-        args.push(Value::Integer(f.limit.unwrap_or(-1)));
-        sql.push_str(&format!(" ORDER BY m.updated_at DESC, m.id DESC LIMIT ?{}", args.len()));
-        args.push(Value::Integer(f.offset.unwrap_or(0)));
-        sql.push_str(&format!(" OFFSET ?{}", args.len()));
+        let Some((conditions, mut args)) = memo_conditions(f, false) else { return Ok(Vec::new()) };
         self.with(|c| {
+            let mut sql = format!("{} WHERE 1=1{conditions}", select_memos(memo_store(c)?));
+            push_paging(f, "m.updated_at DESC, m.id DESC", &mut sql, &mut args);
             let mut st = c.prepare(&sql)?;
             let rows = st.query_map(params_from_iter(args.iter()), memo_row)?;
             rows.collect::<rusqlite::Result<Vec<Memo>>>()
+        })
+    }
+
+    /// The summaries of the memos `f` keeps (one query, no body read): most recently updated first
+    /// (`updated_at`, then `id`, both descending), or best match first when `f.ranked` and
+    /// `f.query`. `after`, `offset` and `limit` (unlimited when unset) applied as given.
+    pub fn list_memo_summaries(&self, f: &MemoFilter) -> Result<Vec<MemoSummary>> {
+        let ranked = f.ranked && f.query.is_some();
+        let Some((conditions, mut args)) = memo_conditions(f, ranked) else { return Ok(Vec::new()) };
+        self.with(|c| {
+            let store = memo_store(c)?;
+            let (from, order) = if ranked {
+                ("memos_fts JOIN memos m ON m.id = memos_fts.rowid", "bm25(memos_fts), m.updated_at DESC, m.id DESC")
+            } else {
+                ("memos m", "m.updated_at DESC, m.id DESC")
+            };
+            let mut sql = format!("SELECT {} FROM {from} WHERE 1=1{conditions}", summary_cols(store));
+            push_paging(f, order, &mut sql, &mut args);
+            let mut st = c.prepare_cached(&sql)?;
+            let rows = st.query_map(params_from_iter(args.iter()), summary_row(store))?;
+            rows.collect::<rusqlite::Result<Vec<MemoSummary>>>()
+        })
+    }
+
+    /// How many memos `f` keeps, all pages together: its `after`, `offset`, `limit` and `ranked`
+    /// are ignored.
+    pub fn count_memos(&self, f: &MemoFilter) -> Result<i64> {
+        let Some((conditions, args)) = memo_conditions(f, false) else { return Ok(0) };
+        self.with(|c| {
+            c.prepare_cached(&format!("SELECT COUNT(*) FROM memos m WHERE 1=1{conditions}"))?
+                .query_row(params_from_iter(args.iter()), |r| r.get(0))
+        })
+    }
+
+    /// The summary of a memo, without its body.
+    pub fn memo_summary(&self, id: i64) -> Result<Option<MemoSummary>> {
+        self.with(|c| {
+            let store = memo_store(c)?;
+            c.prepare_cached(&format!("SELECT {} FROM memos m WHERE m.id=?1", summary_cols(store)))?
+                .query_row([id], summary_row(store))
+                .optional()
         })
     }
 }
@@ -410,6 +550,66 @@ mod tests {
         db.purge_project_transcripts_before(pid, "2026-12-01T00:00:00Z").unwrap();
         assert!(db.segments("old", true, true).unwrap().is_empty());
         assert!(db.memo(m.id).unwrap().is_some());
+    }
+
+    /// Keyset pages (`after`) give every note exactly once, in the order of the whole list, even
+    /// when several notes share one `updated_at` (fast edits, an import).
+    #[test]
+    fn keyset_pages_cover_every_note_once() {
+        let db = Db::open_in_memory().unwrap();
+        for n in 0..25 {
+            let m = db.insert_memo(&new(&format!("Note {n}"), "x")).unwrap();
+            let at = if n % 2 == 0 && n < 20 { "2026-12-10T09:00:00Z".to_string() } else { format!("2026-12-01T{n:02}:00:00Z") };
+            set_updated(&db, m.id, &at);
+        }
+        let same: i64 =
+            db.with(|c| c.query_row("SELECT COUNT(*) FROM memos WHERE updated_at='2026-12-10T09:00:00Z'", [], |r| r.get(0))).unwrap();
+        assert_eq!(same, 10);
+        let whole: Vec<i64> = db.list_memos(&MemoFilter::default()).unwrap().into_iter().map(|m| m.id).collect();
+        let mut paged = Vec::new();
+        let mut after = None;
+        loop {
+            let page = db.list_memo_summaries(&MemoFilter { limit: Some(7), after: after.clone(), ..Default::default() }).unwrap();
+            let Some(last) = page.last() else { break };
+            after = Some(MemoCursor { updated_at: last.updated_at.clone(), id: last.id });
+            paged.extend(page.iter().map(|m| m.id));
+        }
+        assert_eq!(paged, whole);
+        let mut unique = paged.clone();
+        unique.sort_unstable();
+        unique.dedup();
+        assert_eq!(unique.len(), 25, "no repeats");
+    }
+
+    /// `created_from` compares instants: dates carry local offsets, so their strings do not sort.
+    #[test]
+    fn created_from_compares_instants_not_strings() {
+        let db = Db::open_in_memory().unwrap();
+        let kept = db.insert_memo(&new("Après minuit", "x")).unwrap();
+        let left = db.insert_memo(&new("Avant minuit", "x")).unwrap();
+        let created = |id: i64, at: &str| {
+            db.with(|c| c.execute("UPDATE memos SET created_at=?2 WHERE id=?1", rusqlite::params![id, at])).unwrap();
+        };
+        created(kept.id, "2026-12-17T00:30:00+01:00");
+        created(left.id, "2026-12-16T23:59:00+01:00");
+        let f = MemoFilter { created_from: Some("2026-12-16T23:00:00Z".into()), ..Default::default() };
+        let ids: Vec<i64> = db.list_memo_summaries(&f).unwrap().into_iter().map(|m| m.id).collect();
+        assert_eq!(ids, [kept.id]);
+        assert_eq!(db.count_memos(&f).unwrap(), 1);
+    }
+
+    /// A summary is the note without its body: stored lines, tags, flags.
+    #[test]
+    fn a_summary_is_the_note_without_its_body() {
+        let db = Db::open_in_memory().unwrap();
+        let m = db.insert_memo(&new("Comité", "\nPoint budget\nRelire\nfin")).unwrap();
+        db.set_memo_tags(m.id, &["Cygne".to_string()]).unwrap();
+        let s = db.memo_summary(m.id).unwrap().unwrap();
+        assert_eq!((s.title.as_str(), s.first_line.as_str(), s.excerpt.as_str()), ("Comité", "Point budget", "Relire"));
+        assert_eq!((s.tags.as_slice(), s.source.as_str(), s.confidential), (["Cygne".to_string()].as_slice(), "typed", false));
+        assert_eq!((s.created_at.as_str(), s.updated_at.as_str()), (m.created_at.as_str(), m.updated_at.as_str()));
+        assert!(db.memo_summary(m.id + 1).unwrap().is_none());
+        assert_eq!(db.list_memo_summaries(&MemoFilter::default()).unwrap(), [s]);
     }
 
     #[test]

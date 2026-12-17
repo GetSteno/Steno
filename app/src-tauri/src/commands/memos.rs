@@ -3,13 +3,19 @@
 use super::{R, er, main_window_only};
 use crate::AppState;
 use steno_core::core::MemoInput;
-use steno_core::model::{LinkKind, LinkRef, LinkTarget, Memo, MemoFilter, ResolvedLink};
+use steno_core::model::{LinkKind, LinkRef, LinkTarget, Memo, MemoFilter, MemoPage, ResolvedLink};
 use tauri::State;
 
 #[tauri::command(async)]
 pub(crate) fn list_memos(window: tauri::WebviewWindow, st: State<'_, AppState>, filter: Option<MemoFilter>) -> R<Vec<Memo>> {
     main_window_only(&window)?;
     st.core.list_memos(&filter.unwrap_or_default()).map_err(er)
+}
+
+#[tauri::command(async)]
+pub(crate) fn list_memo_summaries(window: tauri::WebviewWindow, st: State<'_, AppState>, filter: Option<MemoFilter>) -> R<MemoPage> {
+    main_window_only(&window)?;
+    st.core.list_memo_summaries(&filter.unwrap_or_default()).map_err(er)
 }
 
 #[tauri::command(async)]
