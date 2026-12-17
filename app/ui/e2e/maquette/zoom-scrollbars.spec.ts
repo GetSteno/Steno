@@ -59,3 +59,21 @@ test('zoomed out: the content clears the window buttons and the list does not sc
   const calBox = (await cal.boundingBox())!;
   expect(calBox.x + calBox.width).toBeLessThanOrEqual(listBox.x + listBox.width);
 });
+
+// Linux and Windows have no window buttons over the page, and Tauri's zoom keys there are not
+// mirrored: whatever `--page-zoom` says, the offsets stay as they were.
+for (const platform of ['linux', 'windows']) {
+  test(`${platform}: the page zoom changes no offset`, async ({ page }) => {
+    await page.setViewportSize({ width: 2000, height: 1300 });
+    await page.addInitScript(() => localStorage.setItem('steno.sidebar.collapsed', '1'));
+    await page.goto(`/?platform=${platform}#/meetings`);
+    await expect(page.getByRole('button', { name: 'Afficher la barre latérale' })).toBeVisible();
+    await page.evaluate(() => document.documentElement.style.setProperty('--page-zoom', '0.6'));
+    const vars = await page.locator('.shell').evaluate((el) => {
+      const s = getComputedStyle(el);
+      return [s.getPropertyValue('--titlebar').trim(), s.getPropertyValue('--rail-top').trim()];
+    });
+    expect(vars).toEqual(['22px', '8px']);
+    await expect.poll(async () => (await page.locator('main.content').boundingBox())!.y).toBe(8);
+  });
+}
