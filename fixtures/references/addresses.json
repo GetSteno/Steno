@@ -1,0 +1,133 @@
+[
+  {
+    "address": "steno:note/12",
+    "ref": {
+      "kind": "note",
+      "target": "12"
+    }
+  },
+  {
+    "address": "steno:meeting/2026-03-12-1000-point-budget-cygne",
+    "ref": {
+      "kind": "meeting",
+      "target": "2026-03-12-1000-point-budget-cygne"
+    }
+  },
+  {
+    "address": "steno:extract/7",
+    "ref": {
+      "kind": "extract",
+      "target": "7"
+    }
+  },
+  {
+    "address": "steno:person/in%C3%A8s%20garnier",
+    "ref": {
+      "kind": "person",
+      "target": "inès garnier"
+    }
+  },
+  {
+    "address": "steno:project/3",
+    "ref": {
+      "kind": "project",
+      "target": "3"
+    }
+  },
+  {
+    "address": "steno:action/2026-03-12-1000-point-budget-cygne/41",
+    "ref": {
+      "kind": "action",
+      "target": "2026-03-12-1000-point-budget-cygne/41"
+    }
+  },
+  {
+    "address": "steno:decision/2026-03-12-1000-point-budget-cygne/5",
+    "ref": {
+      "kind": "decision",
+      "target": "2026-03-12-1000-point-budget-cygne/5"
+    }
+  },
+  {
+    "address": "steno:note/9223372036854775807",
+    "ref": {
+      "kind": "note",
+      "target": "9223372036854775807"
+    }
+  },
+  {
+    "address": "steno:note/0",
+    "ref": null
+  },
+  {
+    "address": "steno:note/012",
+    "ref": null
+  },
+  {
+    "address": "steno:note/-1",
+    "ref": null
+  },
+  {
+    "address": "steno:note/+1",
+    "ref": null
+  },
+  {
+    "address": "steno:note/99999999999999999999",
+    "ref": null
+  },
+  {
+    "address": "steno:meeting/../x",
+    "ref": null
+  },
+  {
+    "address": "steno:meeting/a b",
+    "ref": null
+  },
+  {
+    "address": "steno:action/m",
+    "ref": null
+  },
+  {
+    "address": "steno:action/m/0",
+    "ref": null
+  },
+  {
+    "address": "steno:person/",
+    "ref": null
+  },
+  {
+    "address": "steno:person/%ZZ",
+    "ref": null
+  },
+  {
+    "address": "steno:person/%C3",
+    "ref": null
+  },
+  {
+    "address": "steno:person/a%0Ab",
+    "ref": null
+  },
+  {
+    "address": "steno:place/1",
+    "ref": null
+  },
+  {
+    "address": "steno:NOTE/1",
+    "ref": null
+  },
+  {
+    "address": "https://exemple.org",
+    "ref": null
+  },
+  {
+    "address": "steno:person/%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%ACaaaa",
+    "ref": {
+      "kind": "person",
+      "target": "€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€aaaa"
+    }
+  },
+  {
+    "address": "steno:person/%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%ACaaaaa",
+    "ref": null
+  }
+]

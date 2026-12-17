@@ -23,7 +23,7 @@ pub const MAX_EXTRACT_TITLE: usize = 500;
 
 /// Seconds a sentence may start before an extract's range, or end after it, and still be found
 /// again in it (a retranscription moves the edges of the sentences a little).
-const RANGE_SLACK_S: f64 = 1.0;
+pub(super) const RANGE_SLACK_S: f64 = 1.0;
 
 /// A sentence as an extract checks it: its meeting, whether it is private, an echo, its times.
 type SentenceCheck = (String, bool, bool, Option<f64>, Option<f64>);

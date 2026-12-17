@@ -75,11 +75,11 @@ fn tools() -> Value {
          "inputSchema": s(json!({"project": PROJECT, "from": {"type": "string", "description": "date ISO de la réunion (incluse)"}, "to": {"type": "string", "description": "date ISO de la réunion (incluse)"},
              "offset": OFFSET, "limit": LIMIT}), &[]),
          "annotations": {"readOnlyHint": true}},
-        {"name": "list_notes", "description": "Notes de l'utilisateur hors réunion (écrites à la main, sans les notes confidentielles), la plus récemment modifiée d'abord : identifiant, titre, première ligne, étiquettes, projet, dates. Par pages : tant que next_offset n'est pas null, rappeler avec offset = next_offset pour la suite.",
+        {"name": "list_notes", "description": "Notes de l'utilisateur hors réunion (écrites à la main, sans les notes confidentielles), la plus récemment modifiée d'abord : identifiant, titre, première ligne (les références y sont lues comme leur texte), étiquettes, projet, dates. Par pages : tant que next_offset n'est pas null, rappeler avec offset = next_offset pour la suite.",
          "inputSchema": s(json!({"query": {"type": "string", "description": "mots cherchés dans le titre et le texte"}, "project": PROJECT,
              "tag": {"type": "string", "description": "seulement les notes portant cette étiquette (sans tenir compte de la casse)"}, "offset": OFFSET, "limit": LIMIT}), &[]),
          "annotations": {"readOnlyHint": true}},
-        {"name": "get_note", "description": "Une note hors réunion : titre, texte, étiquettes, projet, source, dates.",
+        {"name": "get_note", "description": "Une note hors réunion : titre, texte, étiquettes, projet, source, dates. Les références à d'autres contenus sont des liens markdown [titre](steno:<type>/<id>) dont le titre est le titre actuel de la cible ; les types sont note, meeting, extract, project, action et decision. steno:meeting/<id> se suit avec get_meeting, steno:note/<id> avec get_note. Le nom d'un interlocuteur ou d'un collègue est écrit en texte simple, sans lien.",
          "inputSchema": s(json!({"id": {"type": "integer", "description": "identifiant de la note (voir list_notes)"}}), &["id"]), "annotations": {"readOnlyHint": true}}
     ])
 }
@@ -396,15 +396,7 @@ pub(crate) fn call_tool(db: &Db, name: &str, a: &Value) -> Result<Value> {
             let projects = note_projects(db, &page)?;
             let mut notes = Vec::with_capacity(page.len());
             for m in page {
-                let first_line = m
-                    .body
-                    .lines()
-                    .map(str::trim)
-                    .find(|l| !l.is_empty())
-                    .unwrap_or_default()
-                    .chars()
-                    .take(FIRST_LINE_CHARS)
-                    .collect::<String>();
+                let first_line = steno_core::export::memo_first_line(&m.body).chars().take(FIRST_LINE_CHARS).collect::<String>();
                 let project = m.project_id.and_then(|p| projects.get(&p));
                 notes.push(json!({
                     "id": m.id, "title": m.title, "first_line": first_line, "tags": m.tags, "project": project,
@@ -416,8 +408,11 @@ pub(crate) fn call_tool(db: &Db, name: &str, a: &Value) -> Result<Value> {
         "get_note" => {
             let m = public_note(db, a)?;
             let project = m.project_id.map(|p| db.get_project(p)).transpose()?.flatten().map(|p| p.name);
+            // The note is public (`public_note`): references read with their current titles, and
+            // the ones to confidential content, or to people, as their typed label.
+            let body = steno_core::export::render_memo_body(db, &m.body, "fr", steno_core::export::LinkRendering::Mcp, true)?;
             json!({
-                "id": m.id, "title": m.title, "body": m.body, "tags": m.tags, "project": project,
+                "id": m.id, "title": m.title, "body": body, "tags": m.tags, "project": project,
                 "source": m.source, "created_at": m.created_at, "updated_at": m.updated_at
             })
         }
@@ -763,6 +758,78 @@ mod tests {
         // Only the user makes it public again.
         core.update_memo(hidden.id, steno_core::core::MemoInput { confidential: Some(false), ..Default::default() }).unwrap();
         assert_eq!(call_tool(&db, "get_note", &json!({"id": hidden.id})).unwrap()["title"], "Plan secret");
+    }
+
+    #[test]
+    fn get_note_keeps_links_with_current_titles_and_people_as_text() {
+        let db = Db::open_in_memory().unwrap();
+        let core = steno_core::core::Core::new(db.clone(), Default::default()).unwrap();
+        db.insert_meeting(&meeting("m1", "Ancien titre")).unwrap();
+        db.replace_decisions_actions("m1", &[], &[NewAction { owner: None, text: "Envoyer le budget".into(), due: None }]).unwrap();
+        let action = db.actions("m1").unwrap()[0].id;
+        let gone = memo(&core, "Ancienne", "x");
+        let body = format!(
+            "[Ancien titre](steno:meeting/m1) avec [Inès](steno:person/in%C3%A8s), [Disparue](steno:note/{}), [Envoi](steno:action/m1/{action}).",
+            gone.id
+        );
+        let note = memo(&core, "Suivi", &body);
+        core.rename_meeting("m1", "Point budget Cygne").unwrap();
+        core.delete_memo(gone.id).unwrap();
+        db.replace_decisions_actions("m1", &[], &[]).unwrap();
+        let got = call_tool(&db, "get_note", &json!({"id": note.id})).unwrap();
+        assert_eq!(got["body"], "[Point budget Cygne](steno:meeting/m1) avec Inès, Disparue, [Envoi](steno:meeting/m1).");
+    }
+
+    /// The second wall: in a public note, an action a new summary replaced, of a meeting made
+    /// confidential behind the core's back, reads as its label only. No `steno:meeting/<id>` (a
+    /// meeting id holds the words of its title).
+    #[test]
+    fn a_replaced_action_of_a_confidential_meeting_is_its_label_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("steno.db");
+        let db = Db::open(&path).unwrap();
+        let core = steno_core::core::Core::new(db.clone(), Default::default()).unwrap();
+        let id = "2026-03-12-1000-point-budget-cygne";
+        db.insert_meeting(&meeting(id, "Point budget Cygne")).unwrap();
+        db.replace_decisions_actions(id, &[], &[NewAction { owner: None, text: "Envoyer le budget".into(), due: None }]).unwrap();
+        let action = db.actions(id).unwrap()[0].id;
+        let note = memo(&core, "Suivi", &format!("[Envoi](steno:action/{id}/{action}), puis [Point](steno:meeting/{id})."));
+        db.replace_decisions_actions(id, &[], &[]).unwrap();
+        let raw = rusqlite::Connection::open(&path).unwrap();
+        raw.execute("UPDATE meetings SET confidential=1 WHERE id=?1", [id]).unwrap();
+        assert!(!db.memo(note.id).unwrap().unwrap().confidential, "the note's own flag was left as it was");
+        let got = call_tool(&db, "get_note", &json!({"id": note.id})).unwrap();
+        assert_eq!(got["body"], "Envoi, puis Point.");
+    }
+
+    #[test]
+    fn list_notes_first_line_has_labels_not_addresses() {
+        let db = Db::open_in_memory().unwrap();
+        let core = steno_core::core::Core::new(db.clone(), Default::default()).unwrap();
+        memo(&core, "Suivi", "\n  Voir [Paul Mercier](steno:person/paul%20mercier) demain\nsuite");
+        let list = call_tool(&db, "list_notes", &json!({})).unwrap();
+        assert_eq!(list["notes"][0]["first_line"], "Voir Paul Mercier demain");
+    }
+
+    #[test]
+    fn a_note_made_confidential_by_a_reference_is_hidden() {
+        let db = Db::open_in_memory().unwrap();
+        let core = steno_core::core::Core::new(db.clone(), Default::default()).unwrap();
+        let mut secret = meeting("m1", "Point budget Cygne");
+        secret.confidential = true;
+        db.insert_meeting(&secret).unwrap();
+        let note = memo(&core, "Suivi", "[Budget](steno:meeting/m1)");
+        assert!(core.memo(note.id).unwrap().confidential);
+        assert_eq!(call_tool(&db, "get_note", &json!({"id": note.id})).unwrap_err().to_string(), "note introuvable");
+        assert!(call_tool(&db, "list_notes", &json!({})).unwrap()["notes"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn note_tool_descriptions_document_steno_addresses() {
+        let tools = tools();
+        let get = tools.as_array().unwrap().iter().find(|t| t["name"] == "get_note").unwrap();
+        let text = get["description"].as_str().unwrap();
+        assert!(text.contains("steno:meeting/") && text.contains("steno:note/") && text.contains("get_meeting"), "{text}");
     }
 
     #[test]

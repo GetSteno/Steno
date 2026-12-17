@@ -89,10 +89,10 @@ fn an_unmigrated_read_only_database_still_lists() {
     {
         let mut conn = rusqlite::Connection::open(&path).unwrap();
         conn.pragma_update(None, "foreign_keys", "ON").unwrap();
-        // Every migration before `033_summary_sources.sql`, the last one, as the database of an app not restarted yet.
-        Migrations::new(crate::db::MIGRATIONS[..crate::db::MIGRATIONS.len() - 1].iter().map(|sql| M::up(sql)).collect())
-            .to_latest(&mut conn)
-            .unwrap();
+        // Every migration before `033_summary_sources.sql` (found by content: later ones follow it), as the database of an
+        // app not restarted yet.
+        let at = crate::db::MIGRATIONS.iter().position(|m| *m == include_str!("../db/migrations/033_summary_sources.sql")).unwrap();
+        Migrations::new(crate::db::MIGRATIONS[..at].iter().map(|sql| M::up(sql)).collect()).to_latest(&mut conn).unwrap();
         conn.execute_batch(
             "INSERT INTO meetings (id, title, started_at, status, confidential) VALUES ('m', 'Daily', '2026-11-02T09:30:00+01:00', 'done', 0);
              INSERT INTO decisions (id, meeting_id, text) VALUES (1, 'm', 'Livrer vendredi');

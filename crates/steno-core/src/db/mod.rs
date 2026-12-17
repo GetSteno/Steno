@@ -7,6 +7,7 @@ mod extracts;
 mod instant_tests;
 mod item_sources;
 mod jobs;
+mod links;
 mod maintenance;
 mod meeting_audio;
 mod meetings;
@@ -32,6 +33,7 @@ pub(crate) use chapters::{NewChapter, NewSuggestion};
 pub(crate) use drain::Drainer;
 pub use extracts::{ExtractFilter, MAX_EXTRACT_SENTENCES, MAX_EXTRACT_TITLE};
 pub(crate) use jobs::{AbandonedJob, RecoveredJobs};
+pub(crate) use links::Candidate;
 pub(crate) use meetings::AgentSession;
 pub(crate) use merges::MergedMeeting;
 pub(crate) use people::{NameSeen, Role};
@@ -86,6 +88,7 @@ pub(crate) const MIGRATIONS: &[&str] = &[
     include_str!("migrations/031_meeting_origins.sql"),
     include_str!("migrations/032_memos.sql"),
     include_str!("migrations/033_summary_sources.sql"),
+    include_str!("migrations/034_memo_links.sql"),
 ];
 
 fn migrations() -> Migrations<'static> {
@@ -155,7 +158,9 @@ impl Db {
             }
         }
         migs.to_latest(&mut conn).context("migration de la base")?;
-        Ok(Db { conn: Arc::new(Mutex::new(conn)), path: Some(path.to_path_buf()) })
+        let db = Db { conn: Arc::new(Mutex::new(conn)), path: Some(path.to_path_buf()) };
+        db.reindex_memos_once().context("indexation des références des notes")?;
+        Ok(db)
     }
 
     /// Opens an existing database read-only, with no migration and no write (MCP server).

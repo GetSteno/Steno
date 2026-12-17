@@ -996,3 +996,99 @@ pub struct MemoFilter {
     #[serde(default)]
     pub offset: Option<i64>,
 }
+
+/// What a `steno:` address in a note points to (`docs/contracts.md` §9, Note references).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LinkKind {
+    Note,
+    Meeting,
+    Extract,
+    Person,
+    Project,
+    Action,
+    Decision,
+}
+
+impl LinkKind {
+    /// Every kind, in the order of the address grammar.
+    pub const ALL: [LinkKind; 7] =
+        [LinkKind::Note, LinkKind::Meeting, LinkKind::Extract, LinkKind::Person, LinkKind::Project, LinkKind::Action, LinkKind::Decision];
+
+    /// The lowercase name used in addresses and in the database.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            LinkKind::Note => "note",
+            LinkKind::Meeting => "meeting",
+            LinkKind::Extract => "extract",
+            LinkKind::Person => "person",
+            LinkKind::Project => "project",
+            LinkKind::Action => "action",
+            LinkKind::Decision => "decision",
+        }
+    }
+}
+
+/// A canonical reference: the kind and its target. `target` is a decimal id (note, extract,
+/// project), the meeting id, the decoded person key, or `<meeting id>/<decimal id>` (action,
+/// decision).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct LinkRef {
+    pub kind: LinkKind,
+    pub target: String,
+}
+
+/// What the reference autocomplete offers (`find_link_targets`): a target and what to show of it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LinkTarget {
+    pub kind: LinkKind,
+    /// As in [`LinkRef::target`]; a person's is the key of the person a spelling was merged into.
+    pub target: String,
+    /// The current title (the label to insert). A note's is cut to 120 characters, as is the first
+    /// sentence an extract without title is shown by.
+    pub title: String,
+    /// RFC 3339: a note's last change, a meeting's start, the start of the meeting of an extract,
+    /// an action or a decision, a person's last meeting; `None` for a project.
+    pub date: Option<String>,
+    /// The title of the meeting of an extract, an action or a decision.
+    pub meeting: Option<String>,
+    /// The project of the note, or of the meeting (of the extract, action or decision).
+    pub project_id: Option<i64>,
+    pub project: Option<String>,
+    /// Always `false` for a person.
+    pub confidential: bool,
+}
+
+/// Whether the target of a reference still exists (`resolve_links`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LinkStatus {
+    Found,
+    /// The target is gone (or the address is not one).
+    Deleted,
+    /// An action or a decision the report no longer holds (a new summary replaced it), whose
+    /// meeting is still there.
+    NotInReport,
+}
+
+/// What a chip shows of a reference (`resolve_links`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ResolvedLink {
+    pub kind: LinkKind,
+    /// As given.
+    pub target: String,
+    pub status: LinkStatus,
+    /// The current title, with the kind's fallback (« Réunion », « Note du … »); `None` when the
+    /// target is not found, and for an action or a decision without text (the label is shown).
+    pub title: Option<String>,
+    /// As in [`LinkTarget::date`].
+    pub date: Option<String>,
+    /// The meeting of a meeting, an extract, an action or a decision (also when `not_in_report`).
+    pub meeting_id: Option<String>,
+    /// The first sentence of an extract.
+    pub segment_id: Option<i64>,
+    /// The key of the person a spelling was merged into.
+    pub person_key: Option<String>,
+    /// The current flag; for a target that is gone, the last one seen. Always `false` for a person.
+    pub confidential: bool,
+}

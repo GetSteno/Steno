@@ -580,6 +580,8 @@ pub fn run() {
             commands::update_memo,
             commands::delete_memo,
             commands::set_memo_tags,
+            commands::find_link_targets,
+            commands::resolve_links,
             commands::tag_meetings,
             commands::list_tags,
             commands::get_person,

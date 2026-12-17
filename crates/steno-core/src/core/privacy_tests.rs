@@ -874,6 +874,28 @@ async fn unreadable_action_check_fails() {
     assert_eq!(notes, [("⚠️ Vérification des actions en échec".to_string(), Some(format!("/projects/{p}")))]);
 }
 
+/// Gives the only action or decision (`table`) of `meeting` the id `id` of a deleted one. Ids are no
+/// longer given again since migration 034, but one freed before it may still be, once: the answers
+/// that name an id must still not land on the row that holds it now.
+/// Its source sentences (`action_sources`, `decision_sources`) follow it: their key has no `ON
+/// UPDATE` action, so they are moved by hand around the id change.
+fn give_id_again(db: &Db, table: &str, meeting: &str, id: i64) {
+    let (sources, item) = if table == "actions" { ("action_sources", "action_id") } else { ("decision_sources", "decision_id") };
+    db.with(|c| {
+        c.execute_batch("CREATE TEMP TABLE IF NOT EXISTS moved_sources (segment_id INTEGER NOT NULL); DELETE FROM moved_sources;")?;
+        c.execute(
+            &format!(
+                "INSERT INTO moved_sources SELECT segment_id FROM {sources} WHERE {item} IN (SELECT id FROM {table} WHERE meeting_id=?1)"
+            ),
+            [meeting],
+        )?;
+        c.execute(&format!("DELETE FROM {sources} WHERE {item} IN (SELECT id FROM {table} WHERE meeting_id=?1)"), [meeting])?;
+        c.execute(&format!("UPDATE {table} SET id=?1 WHERE meeting_id=?2"), rusqlite::params![id, meeting])?;
+        c.execute(&format!("INSERT INTO {sources} ({item}, segment_id) SELECT ?1, segment_id FROM moved_sources"), [id])
+    })
+    .unwrap();
+}
+
 /// The summary written again while the actions are checked gives their ids to other actions: the
 /// answer is about the former ones.
 #[tokio::test]
@@ -889,6 +911,7 @@ async fn action_check_never_lands_on_another_action() {
     let jobs = run_jobs(&core);
     let run = agent.run().await;
     db.replace_decisions_actions("rh", &[], &[NewAction { text: "Préparer la démo".into(), ..Default::default() }]).unwrap();
+    give_id_again(db, "actions", "rh", sent.id);
     let reused = db.actions("rh").unwrap().remove(0);
     assert_eq!(reused.id, sent.id, "the id now names another action");
     run.answer(&format!(
@@ -980,6 +1003,7 @@ async fn carried_actions_are_recognized_by_their_text() {
         &[NewAction { text: "Préparer la démo".into(), due: Some("mardi".into()), ..Default::default() }],
     )
     .unwrap();
+    give_id_again(db, "actions", "rh", reused.id);
     assert_eq!(db.actions("rh").unwrap()[0].id, reused.id);
     run.answer(&format!(
         "# Comité\n\n```json\n{{\"actions\": [{{\"text\": \"Publier la note\", \"continues\": {}}}, \
@@ -1920,6 +1944,7 @@ async fn replaced_decisions_are_recognized_by_their_text() {
     let run = agent.run().await;
     let sent = db.decisions("rh").unwrap().remove(0);
     db.replace_decisions_actions("rh", &["Autre décision".into()], &[]).unwrap();
+    give_id_again(db, "decisions", "rh", sent.id);
     assert_eq!(db.decisions("rh").unwrap()[0].id, sent.id);
     run.answer(&format!("# Comité\n\n```json\n{{\"replaces\": [{{\"id\": {}, \"by\": \"Dégeler\"}}]}}\n```", sent.id));
     ended(jobs).await;

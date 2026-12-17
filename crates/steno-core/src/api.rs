@@ -3,7 +3,7 @@
 //! tests e2e et du développement sans Tauri). L'app Tauri expose les mêmes commandes, typées.
 
 use crate::core::{Core, MemoInput};
-use crate::model::{ActionFilter, MeetingFilter, MemoFilter, Repo, RequestScope, TestAgentResult, WakeDetect, WakeText};
+use crate::model::{ActionFilter, LinkKind, LinkRef, MeetingFilter, MemoFilter, Repo, RequestScope, TestAgentResult, WakeDetect, WakeText};
 use crate::settings::Settings;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -38,6 +38,8 @@ pub const COMMANDS: &[&str] = &[
     "update_memo",
     "delete_memo",
     "set_memo_tags",
+    "find_link_targets",
+    "resolve_links",
     "get_person",
     "find_people",
     "merge_people",
@@ -414,6 +416,17 @@ async fn run(core: &Core, cmd: &str, args: Value) -> Result<Value, ApiError> {
         "update_memo" => ok(core.update_memo(a.get("id")?, a.memo_input()?).map_err(e)?),
         "delete_memo" => ok(core.delete_memo(a.get("id")?).map_err(e)?),
         "set_memo_tags" => ok(core.set_memo_tags(a.get("id")?, &a.get::<Vec<String>>("tags")?).map_err(e)?),
+        "find_link_targets" => {
+            let kinds = a.opt::<Vec<LinkKind>>("kinds")?;
+            ok(core.find_link_targets(&a.s("query")?, kinds.as_deref(), a.opt("projectId")?, a.opt("limit")?).map_err(e)?)
+        }
+        "resolve_links" => {
+            // At most 500 are resolved, and one more is read for `resolve_links` to refuse the list.
+            let v = a.0.get("links").unwrap_or(&Value::Null);
+            let links: Vec<LinkRef> = crate::inbound::list::bounded(v, 500)
+                .map_err(|m: serde_json::Error| ApiError::InvalidArgument(format!("argument « links » invalide : {m}")))?;
+            ok(core.resolve_links(&links).map_err(e)?)
+        }
         "get_person" => ok(core.person(&a.s("key")?).map_err(e)?),
         "find_people" => ok(core.find_people(&a.s("query")?).map_err(e)?),
         "merge_people" => ok(core.merge_people(&a.s("key")?, &a.s("other")?).map_err(e)?),
@@ -901,6 +914,52 @@ mod tests {
         assert_eq!(s["voice"]["wake_word"], "Sténo");
         let d = dispatch(&core, "wake_detect", json!({"text": "Sténo, arrête l'écoute"})).await.unwrap();
         assert_eq!(d["intent"], "stop");
+    }
+
+    /// The two reference commands answer with the model's field names, and an unknown kind or a
+    /// list of 501 references is refused.
+    #[tokio::test]
+    async fn link_commands_answer_with_the_wire_shape_and_refuse_bad_input() {
+        let core = Core::new(crate::Db::open_in_memory().unwrap(), Default::default()).unwrap();
+        core.db()
+            .insert_meeting(&crate::model::Meeting {
+                id: "20260312-1000-budget".into(),
+                title: Some("Point budget Cygne".into()),
+                title_source: Some("user".into()),
+                started_at: "2026-03-12T10:00:00+01:00".into(),
+                ended_at: None,
+                status: "done".into(),
+                confidential: false,
+                agent_provider: None,
+                agent_session_id: None,
+                correlation: None,
+                call_app: None,
+                project_id: None,
+            })
+            .unwrap();
+        let found = dispatch(&core, "find_link_targets", json!({ "query": "budget cyg", "kinds": ["meeting"], "limit": 5 })).await.unwrap();
+        assert_eq!(found[0]["kind"], "meeting");
+        assert_eq!(found[0]["title"], "Point budget Cygne");
+        assert_eq!(found[0]["project_id"], Value::Null);
+        assert_eq!(found[0]["confidential"], false);
+
+        let links = json!([
+            { "kind": "meeting", "target": "20260312-1000-budget" },
+            { "kind": "action", "target": "20260312-1000-budget/7" },
+            { "kind": "meeting", "target": "20260101-0900-absent" },
+        ]);
+        let resolved = dispatch(&core, "resolve_links", json!({ "links": links })).await.unwrap();
+        let status: Vec<&str> = resolved.as_array().unwrap().iter().map(|r| r["status"].as_str().unwrap()).collect();
+        assert_eq!(status, ["found", "not_in_report", "deleted"]);
+        assert_eq!(resolved[0]["meeting_id"], "20260312-1000-budget");
+
+        let err = dispatch(&core, "find_link_targets", json!({ "query": "x", "kinds": ["planet"] })).await.unwrap_err();
+        assert!(err.to_string().contains("argument « kinds » invalide"), "{err}");
+        let many: Vec<Value> = (0..501).map(|i| json!({ "kind": "note", "target": i.to_string() })).collect();
+        let err = dispatch(&core, "resolve_links", json!({ "links": many })).await.unwrap_err();
+        assert!(err.to_string().contains("trop de références à la fois"), "{err}");
+        let ok: Vec<Value> = (0..500).map(|i| json!({ "kind": "note", "target": (i + 1).to_string() })).collect();
+        assert_eq!(dispatch(&core, "resolve_links", json!({ "links": ok })).await.unwrap().as_array().map(Vec::len), Some(500));
     }
 
     /// A note's `projectId`: absent leaves the project, `null` takes the note out of it.

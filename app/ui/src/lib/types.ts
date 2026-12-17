@@ -60,6 +60,46 @@ export type MemoFilter = {
   offset?: number;
 };
 
+/** What a note can cite (#1092): the kind of a `steno:` address. */
+export type LinkKind = 'note' | 'meeting' | 'extract' | 'person' | 'project' | 'action' | 'decision';
+/** A reference: a decimal id (note, extract, project), the meeting id, the person's key, or `<meeting id>/<id>` (action, decision). */
+export type LinkRef = { kind: LinkKind; target: string };
+/** What `find_link_targets` offers (`[[` and `@` autocomplete). */
+export type LinkTarget = {
+  kind: LinkKind;
+  target: string;
+  /** The current title (a note's is cut to 120 characters). */
+  title: string;
+  /** A note's last change, a meeting's start, the start of the meeting of an extract, an action or a decision, a person's last meeting; null for a project. */
+  date: string | null;
+  /** The title of the meeting of an extract, an action or a decision. */
+  meeting: string | null;
+  project_id: number | null;
+  project: string | null;
+  /** Always false for a person. */
+  confidential: boolean;
+};
+/** `deleted`: the target is gone (or the address is not valid); `not_in_report`: an action or a decision a new summary replaced. */
+export type LinkStatus = 'found' | 'deleted' | 'not_in_report';
+/** What a chip shows (`resolve_links`). */
+export type ResolvedLink = {
+  kind: LinkKind;
+  /** As given. */
+  target: string;
+  status: LinkStatus;
+  /** The current title; null when the target is not found, and for an action or a decision without text. */
+  title: string | null;
+  date: string | null;
+  /** The meeting of a meeting, an extract, an action or a decision (also when `not_in_report`). */
+  meeting_id: string | null;
+  /** The first sentence of an extract. */
+  segment_id: number | null;
+  /** The key of the person a spelling was merged into. */
+  person_key: string | null;
+  /** The current flag; the last one seen for a target that is gone. */
+  confidential: boolean;
+};
+
 /** A person met in meetings (#1035), as a link to their page (`#/people/<key>`). */
 export type PersonRef = { key: string; name: string };
 /** A person found by `find_people`. */

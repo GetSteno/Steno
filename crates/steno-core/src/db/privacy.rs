@@ -5,6 +5,7 @@
 
 use super::Db;
 use super::domain::kind_list;
+use super::links::{confidential_labels, mark_extracts_of, reindex_memo, spread};
 use crate::context::{MAX_CONTEXT_CHARS, MAX_PROJECT_CHARS};
 use crate::core::{RunScope, SourcesChanged};
 use crate::model::JobKind;
@@ -28,6 +29,8 @@ pub(crate) struct Withdrawn {
     pub members: Vec<i64>,
     /// Requests cancelled by the change.
     pub requests: Vec<String>,
+    /// Notes made confidential because they cite what became confidential (`links::spread`).
+    pub memos: Vec<i64>,
 }
 
 /// Result of attaching a meeting to a project or detaching it.
@@ -227,7 +230,9 @@ fn make_confidential(t: &Transaction<'_>, meeting_id: &str, w: &mut Withdrawn) -
     cancel_requests(t, "meeting_id=?1", &meeting_id, w)?;
     // Its kept audio goes (D-004): the file is removed once committed (`Inner::settle`).
     t.execute("DELETE FROM meeting_audio WHERE meeting_id=?1", [meeting_id])?;
-    // Its extracts go with it (issue #947): a confidential meeting has none to pass on.
+    // Its extracts go with it (issue #947): a confidential meeting has none to pass on. The notes
+    // that cite one remember it was confidential.
+    mark_extracts_of(t, meeting_id)?;
     t.execute("DELETE FROM extracts WHERE meeting_id=?1", [meeting_id])?;
     // So do its suggested extracts and, when it was not confidential yet, its chapters (issue
     // #1030): a confidential meeting only has those of a summary the local AI writes (D-001).
@@ -315,14 +320,37 @@ pub(super) fn attach_memo(t: &Transaction<'_>, memo_id: i64, project_id: Option<
     Ok(current != project_id)
 }
 
-/// Makes a memo confidential, or not; a memo of a confidential project stays so.
+/// Most labels a refusal names, and characters of each.
+const MAX_REFUSAL_LABELS: usize = 5;
+const MAX_REFUSAL_LABEL_CHARS: usize = 80;
+
+/// Makes a memo confidential, or not. A memo of a confidential project stays so, and so does a
+/// memo that still cites confidential content: its references are checked against their targets
+/// of now first (a meeting made public again no longer blocks; a deleted one blocks as it was last
+/// seen), and the refusal names them. A memo citing itself is never blocked by it.
 pub(super) fn set_memo_confidential(t: &Transaction<'_>, memo_id: i64, on: bool) -> Result<()> {
     let (project, _) = memo_membership(t, memo_id)?.context("note introuvable")?;
-    if !on
-        && let Some(p) = project
-        && project_flags(t, p)?.is_none_or(|(secret, _)| secret)
-    {
-        bail!("le projet de cette note est confidentiel");
+    if !on {
+        if let Some(p) = project
+            && project_flags(t, p)?.is_none_or(|(secret, _)| secret)
+        {
+            bail!("le projet de cette note est confidentiel");
+        }
+        let body: String = t.query_row("SELECT body FROM memos WHERE id=?1", [memo_id], |r| r.get(0))?;
+        reindex_memo(t, memo_id, &body)?;
+        let (labels, unnamed) = confidential_labels(t, memo_id, &body)?;
+        if !labels.is_empty() || unnamed {
+            let mut named: Vec<String> = labels
+                .iter()
+                .take(MAX_REFUSAL_LABELS)
+                .map(|l| format!("« {} »", crate::text::truncate(l, MAX_REFUSAL_LABEL_CHARS)))
+                .collect();
+            // More than can be named, or a reference with neither label nor title.
+            if labels.len() > MAX_REFUSAL_LABELS || unnamed {
+                named.push("…".into());
+            }
+            bail!("cette note cite du contenu confidentiel : {}", named.join(", "));
+        }
     }
     t.execute("UPDATE memos SET confidential=?2 WHERE id=?1", params![memo_id, on])?;
     Ok(())
@@ -353,6 +381,7 @@ impl Db {
             for p in &w.members {
                 drop_derived(t, *p)?;
             }
+            w.memos = spread(t)?;
             Ok((r, w))
         })
     }

@@ -1145,6 +1145,48 @@
       "title": null
     }
   ],
+  "LinkKind": [
+    "note",
+    "meeting",
+    "extract",
+    "person",
+    "project",
+    "action",
+    "decision"
+  ],
+  "LinkRef": [
+    {
+      "kind": "action",
+      "target": "m1/7"
+    }
+  ],
+  "LinkStatus": [
+    "found",
+    "deleted",
+    "not_in_report"
+  ],
+  "LinkTarget": [
+    {
+      "confidential": true,
+      "date": "2026-03-02T09:00:00+01:00",
+      "kind": "extract",
+      "meeting": "Daily CYGNE",
+      "project": "CYGNE",
+      "project_id": 1,
+      "target": "4",
+      "title": "Verrou de créneau"
+    },
+    {
+      "confidential": false,
+      "date": null,
+      "kind": "extract",
+      "meeting": null,
+      "project": null,
+      "project_id": null,
+      "target": "4",
+      "title": "Verrou de créneau"
+    }
+  ],
   "LiveCall": [
     {
       "active": true,
@@ -2756,6 +2798,41 @@
       "summary": null,
       "tier": "search",
       "tools_used": []
+    }
+  ],
+  "ResolvedLink": [
+    {
+      "confidential": true,
+      "date": "2026-03-02T09:00:00+01:00",
+      "kind": "extract",
+      "meeting_id": "m1",
+      "person_key": null,
+      "segment_id": 12,
+      "status": "found",
+      "target": "4",
+      "title": "Verrou de créneau"
+    },
+    {
+      "confidential": false,
+      "date": "2026-03-02T09:00:00+01:00",
+      "kind": "person",
+      "meeting_id": null,
+      "person_key": "ines garnier",
+      "segment_id": null,
+      "status": "found",
+      "target": "ines",
+      "title": "Inès Garnier"
+    },
+    {
+      "confidential": false,
+      "date": null,
+      "kind": "meeting",
+      "meeting_id": null,
+      "person_key": null,
+      "segment_id": null,
+      "status": "deleted",
+      "target": "m2",
+      "title": null
     }
   ],
   "SavedSelectionArchive": [
