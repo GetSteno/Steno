@@ -12,7 +12,11 @@ import { ViewPlugin, type EditorView, type ViewUpdate } from '@codemirror/view';
 export const LONG_BLOCK = 20_000;
 /** Lines a paragraph keeps before one of its lines may start a new block. */
 export const SPLIT_MIN_LINES = 16;
-/** Lines after which a paragraph (or a table) always starts a new block. */
+/**
+ * Lines after which any paragraph line may start a new block, not only one in 16; the line must
+ * still be one `mayCut` accepts. A line holding `|` never is, so a table, whose rows all hold one,
+ * is never cut.
+ */
 export const SPLIT_MAX_LINES = 1_000;
 /** Longest slice of the background parse, in milliseconds: a key typed meanwhile waits at most that. */
 const PARSE_SLICE_MS = 8;

@@ -125,9 +125,19 @@ export function linkScore(query: string, key: string): 0 | 1 | null {
  */
 const hiddenKey = (target: LinkTarget) => target.kind === 'person' || (target.kind === 'note' && /^Note (du|of) /.test(target.title));
 
-/** The options still valid for `query`, in the core's order, or null when only the core can tell:
- *  `prev` was not complete (fewer than its limit), `query` does not extend `prev.query`, the last word of
- *  `prev.query` is shorter than 4 characters and still growing, or nothing would be left. */
+/**
+ * The options still valid for `query`, in the core's order, or null when only the core can tell:
+ * 1. `prev` is incomplete: the core's answer reached its limit, so targets past it are unknown;
+ * 2. `query` does not start with `prev.query`;
+ * 3. `query` does not keep the words of `prev.query`: fewer words, a word before the last one
+ *    changed, or the last one is not the start of the word now in its place;
+ * 4. the last word of `prev.query` was shorter than 4 characters and now reaches 4 (a typo may now
+ *    match);
+ * 5. a target the core may match on more than its title (a person, an untitled note) is no longer
+ *    an exact match on its title;
+ * 6. a target that matched exactly now matches with a typo (the core moves it behind the exact ones);
+ * 7. nothing would be left.
+ */
 export function narrowTargets(
   prev: { query: string; found: readonly LinkTarget[]; complete: boolean },
   query: string,
