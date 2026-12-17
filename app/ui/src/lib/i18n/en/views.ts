@@ -504,6 +504,7 @@ const en: Record<string, string> = {
   'Aujourd’hui': 'Today',
   'Écrire une note…': 'Write a note…',
   'La journée': 'The day',
+  'La journée n’a pas pu être chargée.': 'The day could not be loaded.',
   'Toute la journée': 'All day',
   'maintenant · {time}': 'now · {time}',
   'Rien encore aujourd’hui.': 'Nothing yet today.',

@@ -111,3 +111,22 @@ test('empty day', async ({ page }) => {
   await page.goto('/#/today');
   await expect(main(page).getByText('Rien encore aujourd’hui.', { exact: true })).toBeVisible();
 });
+
+test('a failing source never shows an empty day, and the rest of the screen still renders', async ({ page }) => {
+  await page.addInitScript(() => {
+    // The mock registers itself on `window` once created: fail the meetings list as soon as it exists.
+    const timer = setInterval(() => {
+      const mock = (window as unknown as { __stenoMock?: { fail(c: string): void } }).__stenoMock;
+      if (mock) {
+        mock.fail('list_meetings');
+        clearInterval(timer);
+      }
+    }, 1);
+  });
+  await openToday(page);
+  await expect(main(page).getByText('La journée n’a pas pu être chargée.')).toBeVisible();
+  await expect(main(page).getByText('Rien encore aujourd’hui.')).toHaveCount(0);
+  // The other sources still show.
+  await expect(main(page).getByRole('region', { name: 'Notes récentes' })).toContainText('Préparer mon point individuel');
+  await expect(main(page).getByRole('region', { name: 'Actions ouvertes' })).toContainText('Ajouter la reprise sur erreur dans ms-booking');
+});

@@ -3374,9 +3374,12 @@ export function createMockBackend(): Backend {
     },
   };
 
+  /** Test helper: commands that fail (see `mockApi.fail`). */
+  const failing = new Set<string>();
   const backend: Backend = {
     async invoke<T>(cmd: string, args: Record<string, unknown> = {}): Promise<T> {
       await sleep(25 + Math.random() * 40);
+      if (failing.has(cmd)) throw `Échec simulé : ${cmd}`;
       const h = handlers[cmd];
       if (!h) throw `Commande inconnue du faux backend : ${cmd}`;
       return (await h(args)) as T;
@@ -3437,6 +3440,11 @@ export function createMockBackend(): Backend {
       if (liveStore()) return false;
       handlers.start_meeting({});
       return true;
+    },
+    /** Test helper: makes a command fail (or work again with `false`). */
+    fail(cmd: string, on = true): void {
+      if (on) failing.add(cmd);
+      else failing.delete(cmd);
     },
     /** Test helper: creates a note with the given body (even a very long one) and returns its id. */
     createMemo(title: string, body: string): number {

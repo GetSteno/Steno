@@ -28,30 +28,41 @@
 
   const day = $derived(buildDay({ now, meetings, planned, events, memos: dayMemos }));
 
-  // A newer load replaces an older one still in flight.
+  // A newer load replaces an older one still in flight. Each source keeps what it last loaded when
+  // another fails; the timeline only claims the day is empty once its own sources have loaded.
   let seq = 0;
+  let timelineFailed = $state(false);
+  let toasted = false;
   async function load() {
     const my = ++seq;
     now = new Date();
     const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
-    try {
-      const [m, up, memos, actions] = await Promise.all([
-        api.listMeetings({ from: isoDate(yesterday), planned: false }),
-        api.upcoming(1),
-        api.listMemos({ limit: 200 }),
-        api.listActions({ status: 'open' }),
-      ]);
-      if (my !== seq) return;
-      meetings = m;
-      planned = up.planned;
-      events = up.events;
-      dayMemos = memos;
-      recent = memos.slice(0, RAIL_ITEMS);
-      openActions = actions.slice(0, RAIL_ITEMS);
-    } catch (e) {
-      if (my === seq) toastError(e);
-    } finally {
-      if (my === seq) loaded = true;
+    const results = await Promise.allSettled([
+      api.listMeetings({ from: isoDate(yesterday), planned: false }),
+      api.upcoming(1),
+      api.listMemos({ limit: 200 }),
+      api.listActions({ status: 'open' }),
+    ]);
+    if (my !== seq) return;
+    const [m, up, memos, actions] = results;
+    if (m.status === 'fulfilled') meetings = m.value;
+    if (up.status === 'fulfilled') {
+      planned = up.value.planned;
+      events = up.value.events;
+    }
+    if (memos.status === 'fulfilled') {
+      dayMemos = memos.value;
+      recent = memos.value.slice(0, RAIL_ITEMS);
+    }
+    if (actions.status === 'fulfilled') openActions = actions.value.slice(0, RAIL_ITEMS);
+    const timelineOk = m.status === 'fulfilled' && up.status === 'fulfilled' && memos.status === 'fulfilled';
+    timelineFailed = !timelineOk;
+    if (timelineOk) loaded = true;
+    const failure = results.find((r): r is PromiseRejectedResult => r.status === 'rejected');
+    if (!failure) toasted = false;
+    else if (!toasted) {
+      toasted = true; // once, until a load succeeds: focus and event reloads do not repeat it
+      toastError(failure.reason);
     }
   }
 
@@ -187,7 +198,9 @@
             {#each day.allDay as e (e.id)}<span class="pill">{e.title}</span>{/each}
           </p>
         {/if}
-        {#if loaded && !day.items.length}
+        {#if timelineFailed}
+          <p class="empty faint" role="alert">{t('La journée n’a pas pu être chargée.')}</p>
+        {:else if loaded && !day.items.length}
           <p class="empty faint">{t('Rien encore aujourd’hui.')}</p>
         {/if}
         <ol class="tl" aria-labelledby="day-h">
