@@ -302,8 +302,9 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
   events in time order, with a "now" line, a field to write a note straight away, the open actions
   and the recent notes. "New note" (⌘N) sits at the top of the sidebar, and "Recent" there mixes the
   latest notes and meetings. Nothing starts by itself: the screen never listens, calls the AI or
-  asks for the calendar permission. Collapsing the sidebar (⌘\ or the button) leaves a narrow icon
-  rail (search, new note, the sections, listening) instead of hiding it.
+  asks for the calendar permission. Collapsing the sidebar (⌘\, Ctrl+\ on Linux and Windows, or
+  the button) leaves a narrow icon rail (search, new note, the sections, listening) instead of
+  hiding it.
 - **Notes outside meetings**: the "Notes" section (second in the sidebar, after "Today") keeps what is not a
   meeting: a title, a Markdown text saved as you type and shown formatted in place (live preview), with a
   formatting bar, ⌘B / ⌘I / ⌘K / ⌘E (Ctrl on Linux and Windows), lists that continue on Enter and a `/` menu,
