@@ -80,7 +80,10 @@ test('a draft in the capture field survives starting to listen and coming back',
   await expect(field()).toHaveValue('Idée pour Paul : démo du jalon CYGNE');
   // Kept as a draft only: no note was created.
   await page.goto('/#/notes');
-  await expect(main(page).getByRole('region', { name: 'Liste des notes' }).getByRole('link', { name: /démo du jalon/ })).toHaveCount(0);
+  const notes = main(page).getByRole('region', { name: 'Liste des notes' });
+  // The list has loaded (a demo note), so a missing note is really missing.
+  await expect(notes.getByRole('link', { name: /Idées pour la reprise sur erreur/ })).toBeVisible();
+  await expect(notes.getByRole('link', { name: /démo du jalon/ })).toHaveCount(0);
 });
 
 test('open actions: checking one marks it done', async ({ page }) => {

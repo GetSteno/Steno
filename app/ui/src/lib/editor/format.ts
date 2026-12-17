@@ -159,8 +159,9 @@ function prefixFor(kind: Block, index: number): string {
 
 /**
  * Sets the block kind of every selected line; applying the line's own kind clears it. The cursor
- * keeps its place in the line's text: on or before the old prefix (an empty line, for one), it
- * goes after the new prefix, so typing goes on after the marker.
+ * keeps its place in the line's text: inside the old prefix or at either end of it (an empty line,
+ * for one), it goes after the new prefix, so typing goes on after the marker. In the indentation
+ * before the prefix, it stays where it is.
  */
 export function setBlock(kind: Block): StateCommand {
   return ({ state, dispatch }) => {

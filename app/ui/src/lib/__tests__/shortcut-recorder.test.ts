@@ -6,7 +6,7 @@ import { ShortcutRecording, SHORTCUT_REFUSAL } from '../shortcuts';
 import ShortcutRecorder from '../components/ShortcutRecorder.svelte';
 
 const mocks = vi.hoisted(() => ({ getPermissions: vi.fn(), openPermissionSettings: vi.fn(async () => null) }));
-vi.mock('../platform', async (orig) => ({ ...(await orig<typeof import('../platform')>()), isMac: true, isWindows: false, isLinux: false }));
+vi.mock('../platform', async (orig) => ({ ...(await orig<typeof import('../platform')>()), platform: 'macos', isMac: true, isWindows: false, isLinux: false }));
 vi.mock('../api', () => ({
   isTauri: false,
   api: new Proxy({}, { get: (_, k: string) => (k in mocks ? mocks[k as keyof typeof mocks] : async () => null) }),

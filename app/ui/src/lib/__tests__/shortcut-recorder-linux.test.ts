@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { setLang } from '../i18n.svelte';
 import ShortcutRecorder from '../components/ShortcutRecorder.svelte';
 
-vi.mock('../platform', async (orig) => ({ ...(await orig<typeof import('../platform')>()), isMac: false, isWindows: false, isLinux: true }));
+vi.mock('../platform', async (orig) => ({ ...(await orig<typeof import('../platform')>()), platform: 'linux', isMac: false, isWindows: false, isLinux: true }));
 vi.mock('../api', () => ({
   isTauri: false,
   api: new Proxy({}, { get: () => async () => null }),
@@ -48,12 +48,18 @@ describe('Fn note on Linux', () => {
 });
 
 describe('shortcut label on Linux', () => {
-  it('keeps the key names, not the macOS symbols', async () => {
-    await render('Ctrl+Alt+S');
-    expect(target.querySelector('.val')?.textContent?.trim()).toBe('Ctrl+Alt+S');
-    if (component) await unmount(component);
-    target.remove();
-    await render('Alt+Alt');
-    expect(target.querySelector('.val')?.textContent?.trim()).toBe('Alt Alt');
+  it('keeps the key names, not the macOS symbols, as « En direct » shows them', async () => {
+    for (const [value, shown] of [
+      ['Ctrl+Alt+S', 'Ctrl+Alt+S'],
+      ['Alt+Alt', 'Alt Alt'],
+      ['Ctrl+Alt+Space', 'Ctrl+Alt+Espace'],
+      ['Ctrl+Shift+K', 'Ctrl+Maj+K'],
+    ]) {
+      await render(value);
+      expect(target.querySelector('.val')?.textContent?.trim()).toBe(shown);
+      if (component) await unmount(component);
+      component = null;
+      target.remove();
+    }
   });
 });

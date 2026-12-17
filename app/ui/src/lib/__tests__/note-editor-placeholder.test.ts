@@ -51,7 +51,8 @@ describe('note editor placeholder', () => {
     // What WebKit's accessibility insertion did: the line's text replaced by a plain text node.
     const line = v.contentDOM.querySelector('.cm-line')!;
     line.textContent = 'Essai Marie' + line.textContent;
-    await new Promise((r) => setTimeout(r, 20));
+    // CodeMirror reads the DOM on its MutationObserver's callback (a microtask); flushing reads it now.
+    (v as unknown as { observer: { flush(): void } }).observer.flush();
     expect(v.state.doc.toString()).toBe('Essai Marie');
   });
 });
