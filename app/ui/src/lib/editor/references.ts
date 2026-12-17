@@ -64,9 +64,9 @@ export function referencesChanged(u: ViewUpdate): boolean {
  * tree). Each line goes through the same scanner as the core's, so a chip shows exactly where the
  * core counts a reference. A line of up to `LONG_BLOCK` units is read whole. A longer one is read
  * within `REFERENCE_SCAN` of the ranges only, so a 1 MiB line stays cheap: a reference is shorter
- * than that, so one with any part inside a range is found; and its backticks read as plain text,
- * as the live preview shows the tail of such a line (`LongBlockTail`), since a code span may open
- * before the part read.
+ * than that, so one with any part inside a range is found. Within its first `LONG_BLOCK` units the
+ * reading starts at the line's start, with code spans; past them its backticks read as plain text,
+ * as the live preview shows that tail (`LongBlockTail`), since a code span may open before.
  */
 export function referencesIn(state: EditorState, ranges: readonly { from: number; to: number }[]): ScannedReference[] {
   const doc = state.doc;
@@ -94,9 +94,10 @@ export function referencesIn(state: EditorState, ranges: readonly { from: number
       const line = doc.lineAt(pos);
       pos = line.to + 1;
       if (fences.some((f) => f.from <= line.from && line.from <= f.to)) continue;
-      const whole = line.length <= LONG_BLOCK;
-      const from = whole ? line.from : Math.max(line.from, r.from - REFERENCE_SCAN);
-      const to = whole ? line.to : Math.min(line.to, r.to + REFERENCE_SCAN);
+      // Read from the line's start, with code spans, wherever the live preview shows its markup.
+      const whole = line.length <= LONG_BLOCK || r.from - REFERENCE_SCAN - line.from < LONG_BLOCK;
+      const from = whole ? line.from : r.from - REFERENCE_SCAN;
+      const to = line.length <= LONG_BLOCK ? line.to : Math.min(line.to, r.to + REFERENCE_SCAN);
       // Ranges are sorted: a line shared by two of them comes back right after.
       if (pending && pending.line === line.number && from <= pending.to) {
         pending.to = Math.max(pending.to, to);

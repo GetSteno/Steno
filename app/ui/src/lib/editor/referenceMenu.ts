@@ -18,10 +18,10 @@ import { syntaxTree } from '@codemirror/language';
 import { Prec, StateEffect, StateField, type EditorState, type Extension } from '@codemirror/state';
 import { keymap, showTooltip, type Command, type EditorView, type Tooltip, type TooltipView } from '@codemirror/view';
 import { t } from '../i18n.svelte';
-import { LINK_KINDS, formatAddress, scanLine, titleLabel } from '../references';
+import { LINK_KINDS, formatAddress, titleLabel } from '../references';
 import type { LinkKind, LinkTarget } from '../types';
-import { FIND_LIMIT, REFERENCE_SCAN, TRIGGER_SCAN, narrowTargets } from './linkMatch';
-import { ICONS, dayMonth, icon, kindLabel, type ReferenceHost } from './references';
+import { FIND_LIMIT, TRIGGER_SCAN, narrowTargets } from './linkMatch';
+import { ICONS, dayMonth, icon, kindLabel, referencesIn, type ReferenceHost } from './references';
 
 /** Where a reference is being typed: `[[` or `@`, its position and the text typed after it. */
 export type Trigger = { mark: '[[' | '@'; from: number; query: string };
@@ -45,7 +45,8 @@ function insideNoMenu(state: EditorState, pos: number): boolean {
 
 /**
  * The reference being typed just before `pos`, or `null`. Reads at most `TRIGGER_SCAN` units
- * before `pos` and `REFERENCE_SCAN` around it, never the whole line: a 1 MiB line stays cheap.
+ * before `pos`, and the line around it as the chips read it (`referencesIn`: whole up to
+ * `LONG_BLOCK` units, else `REFERENCE_SCAN` around `pos`): a 1 MiB line stays cheap.
  */
 export function referenceTrigger(state: EditorState, pos: number): Trigger | null {
   const line = state.doc.lineAt(pos);
@@ -63,10 +64,8 @@ export function referenceTrigger(state: EditorState, pos: number): Trigger | nul
     if (mention && !cut) trigger = { mark: '@', from: pos - mention[1].length - 1, query: mention[1] };
   }
   if (!trigger || insideNoMenu(state, pos)) return null;
-  // Editing the label of a reference that is already there (the scanner the chips use).
-  const from = Math.max(line.from, pos - REFERENCE_SCAN);
-  const around = state.sliceDoc(from, Math.min(line.to, pos + REFERENCE_SCAN));
-  if (scanLine(around, from).some((r) => r.from < pos && pos < r.to)) return null;
+  // Editing the label of a reference that is already there (read as the chips read it).
+  if (referencesIn(state, [{ from: pos, to: pos }]).some((r) => r.from < pos && pos < r.to)) return null;
   return trigger;
 }
 

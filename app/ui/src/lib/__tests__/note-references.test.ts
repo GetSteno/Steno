@@ -210,6 +210,18 @@ describe('long lines', () => {
     expect(found.map((r) => [r.from, r.ref])).toEqual([[at, { kind: 'note', target: '2' }]]);
   });
 
+  it('referencesIn reads a huge line from its start, with code spans, within its first LONG_BLOCK units', () => {
+    // A code span from 100 to about 3,000 holds a reference: the core does not count it.
+    const code = '`' + 'c'.repeat(1_400) + ' [Dans le code](steno:note/1) ' + 'c'.repeat(1_400) + '`';
+    const doc = 'a'.repeat(100) + code + ' [Dehors](steno:note/2) ' + 'b'.repeat(50_000);
+    const state = EditorState.create({ doc, extensions: [markdownLanguage] });
+    const inCode = doc.indexOf('[Dans');
+    // The window around 2,600 would start at 600, inside the code span.
+    const found = referencesIn(state, [{ from: 2_600, to: 2_700 }]).map((r) => r.ref.target);
+    expect(found).toEqual(['2']);
+    expect(referencesIn(state, [{ from: inCode + 3, to: inCode + 3 }])).toEqual([expect.objectContaining({ ref: { kind: 'note', target: '2' } })]);
+  });
+
   it('referencesIn finds every reference of a visible part of a huge line, wherever the window starts', () => {
     const sentence =
       'Relevé du **jardin** partagé, voir [Réunion de quartier](steno:meeting/m7) et [Liste](steno:note/12), puis `arroser`. ';

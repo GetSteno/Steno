@@ -23,11 +23,13 @@ const PARSE_PAUSE_MS = 10;
 const DELIMITER_ROW = /^\|?(\s*:?-+:?\s*\|)+(\s*:?-+:?\s*)?$/;
 /**
  * The start of a line (after any `>` or list markers) that could begin a block of its own: HTML,
- * a setext underline, a list item, a rule, a table row, a quote, a heading, a fence or a link
+ * a quote, a setext underline, a list item, a thematic break, a heading, a fence or a link
  * definition. Inside a paragraph CommonMark reads such a line as text (or as the paragraph's
- * underline); cut there, it would start that block. A transcript's `[00:00:01]` stays eligible.
+ * underline); cut there, it would start that block. `**Alice** : …`, `*Note*`, `#tag` or a
+ * transcript's `[00:00:01]` start no block and stay eligible.
  */
-const MAY_START_BLOCK = /^[ \t]*(?:[<=\-+*_|>#`~]|\d{1,9}[.)](?:\s|$)|\[[^\]]*\]:)/;
+const MAY_START_BLOCK =
+  /^[ \t]*(?:[<>]|=+[ \t]*$|-+[ \t]*$|[-+*](?:[ \t]|$)|([-*_])(?:[ \t]*\1){2,}[ \t]*$|#{1,6}(?:[ \t]|$)|`{3,}|~{3,}|\d{1,9}[.)](?:\s|$)|\[[^\]]*\]:)/;
 /** A next line that makes the line before it part of a block: a setext underline or a delimiter row. */
 const UNDERLINE = /^(?:=+|-+)[ \t]*$/;
 
@@ -56,12 +58,15 @@ const leaves = new WeakMap<object, { lines: number; table: boolean }>();
 
 /**
  * Whether the paragraph may end before `line` without changing what the lines are: `line` would
- * not start another block, and the line after it does not make it a heading or a table's header.
+ * not start another block nor hold a pipe, and the line after it does not make it a heading or a
+ * table's header.
  * A lazy continuation line of a quote (one without `>`) may still start the new paragraph outside
  * the quote: the tree changes, but nothing shows, as the quote's look is drawn per `>` line.
  */
 function mayCut(cx: { peekLine(): string }, content: string): boolean {
-  if (MAY_START_BLOCK.test(content.slice(0, 1_100))) return false;
+  // A line with a pipe may be a table's header: a table can follow a paragraph whose first line has
+  // none, so a cut there could hide a table that follows.
+  if (MAY_START_BLOCK.test(content.slice(0, 1_100)) || content.includes('|')) return false;
   const next = cx.peekLine().slice(0, 1_100).replace(/^[ \t>]*/, '').trim();
   return !UNDERLINE.test(next) && !DELIMITER_ROW.test(next);
 }
@@ -86,13 +91,75 @@ const longBlocks: MarkdownExtension = {
   parseInline: [{ name: 'LongBlockTail', before: 'Escape', parse: (cx, _next, pos) => (pos - cx.offset >= LONG_BLOCK ? cx.end : -1) }],
 };
 
+/** The parts of `@lezer/common`'s trees and fragments read below. */
+type SyntaxNode = { name: string; from: number; to: number; prevSibling: SyntaxNode | null };
+type Fragment = {
+  from: number;
+  to: number;
+  offset: number;
+  openStart: boolean;
+  openEnd: boolean;
+  tree: { topNode: { childBefore(pos: number): SyntaxNode | null } };
+};
+type Input = { read(from: number, to: number): string };
+type MarkdownParser = typeof markdownLanguage.parser & { configure(ext: MarkdownExtension): MarkdownParser };
+
+/** Top-level blocks looked at, back from an edit, for a cut to resume reusing the old tree from. */
+const CUT_LOOKBACK = 64;
+
+/** Whether `input` holds two line breaks in `[from, to)`: the line starting at `from` and the next end there. */
+function twoLinesWithin(input: Input, from: number, to: number): boolean {
+  let breaks = 0;
+  for (let pos = from; pos < to; pos += 4_096) {
+    const chunk = input.read(pos, Math.min(pos + 4_096, to));
+    for (let i = chunk.indexOf('\n'); i >= 0; i = chunk.indexOf('\n', i + 1)) if (++breaks === 2) return true;
+  }
+  return false;
+}
+
+/**
+ * Where the parser may stop reusing a fragment of the old tree that ends at an edit: at the start
+ * of the last cut paragraph before it (a top-level paragraph right after another, one line break
+ * between), when that line and the next lie before the edit. Those two lines and the lines before
+ * decided the cut, so a fresh parse cuts there too. `null` when there is no such cut.
+ */
+function cutBefore(f: Fragment, input: Input): number | null {
+  let q = f.tree.topNode.childBefore(f.to + f.offset);
+  for (let i = 0; q && i < CUT_LOOKBACK; i++, q = q.prevSibling) {
+    const p = q.prevSibling;
+    if (!p) return null;
+    const start = q.from - f.offset;
+    if (start <= f.from) return null;
+    if (q.name !== 'Paragraph' || p.name !== 'Paragraph') continue;
+    if (!/^[ \t]*\n[ \t]*$/.test(input.read(p.to - f.offset, start))) continue;
+    if (twoLinesWithin(input, start, f.to)) return start;
+  }
+  return null;
+}
+
+const extended = (markdownLanguage.parser as MarkdownParser).configure(longBlocks);
+/**
+ * `extended`, told that a fragment ending at an edit can be reused up to the last cut before the
+ * edit. `@lezer/markdown` reuses such a fragment only up to its last blank line, as a paragraph
+ * could go on past it: without blank lines, everything before the edit was parsed again on each
+ * key (about 40 ms at 512 KB). A cut paragraph ends where its text says, so it cannot go on.
+ */
+const cutAware: MarkdownParser = Object.create(extended);
+cutAware.createParse = (input, fragments, ranges) =>
+  extended.createParse(
+    input,
+    fragments.map((f) => {
+      const end = f.openEnd ? cutBefore(f, input) : null;
+      if (end === null) return f;
+      // `TreeFragment`, from `@lezer/common`, which the app does not depend on directly.
+      const TreeFragment = f.constructor as new (...a: unknown[]) => typeof f;
+      return new TreeFragment(f.from, end, f.tree, f.offset, f.openStart, false);
+    }),
+    ranges,
+  );
+
 /** `markdownLanguage` with `longBlocks`: same language data, so the markdown commands still apply. */
-export const noteMarkdown = new Language(
-  markdownLanguage.data,
-  (markdownLanguage.parser as typeof markdownLanguage.parser & { configure(ext: MarkdownExtension): typeof markdownLanguage.parser }).configure(longBlocks),
-  [],
-  'markdown',
-);
+export const noteMarkdown = new Language(markdownLanguage.data, cutAware, [], 'markdown');
 
 /**
  * Parses the note to its end, a slice at a time while the page is idle. CodeMirror stops about
