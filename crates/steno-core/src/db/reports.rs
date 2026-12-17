@@ -1,7 +1,7 @@
 //! Reports, references, decisions, actions and drafts.
 
 use super::Db;
-use super::item_sources::{SourceTable, item_sources, replace_item_sources};
+use super::item_sources::{SourceTable, fill_user_action_sources, item_sources, replace_item_sources};
 use super::rows::{action_row, b, report_row};
 use crate::action_check::Check;
 use crate::core::RunScope;
@@ -420,6 +420,7 @@ impl Db {
             }
             let rows = replace_decisions_actions(t, s.meeting_id, s.decisions, s.actions)?;
             save_item_sources(t, s, rows)?;
+            fill_user_action_sources(t, s.meeting_id)?;
             set_replaced_decisions(t, s.meeting_id, s.replaced)?;
             super::chapters::replace_outline(t, s.meeting_id, s.chapters, s.suggestions)?;
             Ok(version)

@@ -432,3 +432,48 @@ async fn a_continued_action_gets_no_source_and_the_others_do_not_shift() {
     let kept = db.actions("earlier").unwrap();
     assert_eq!((kept.len(), kept[0].source.is_none()), (1, true), "the carried action gets none");
 }
+
+// ------------------------------------------------------------------ actions noted while listening
+
+const SUPPLIER: &str = "Appeler le fournisseur";
+
+/// A note of the notepad written at `at_s` seconds, with the action the user noted by the same words.
+fn noted(db: &Db, text: &str, at_s: Option<f64>, private: bool) -> i64 {
+    db.insert_note(&crate::db::NewNote { meeting_id: ID, text, source: "user", kind: NOTE_TEXT, at_s, private, ts: None }).unwrap();
+    db.add_action(ID, Some("Moi"), text, None).unwrap()
+}
+
+#[test]
+fn an_action_noted_while_listening_points_at_the_sentences_around_it() {
+    let core = core();
+    let s = atlas(&core, false);
+    let db = core.db();
+    // 70 s, 30 s either side: 40 to 100 s. The fourth sentence (92 s) is an aside, the last one (140 s) is too far.
+    let id = noted(db, SUPPLIER, Some(70.0), false);
+
+    save(db, &[], &[], &[], &[]);
+    assert_eq!(action_sources(db), [(id, SUPPLIER.to_string(), Some(vec![s[0].id, s[1].id, s[2].id]))]);
+}
+
+#[test]
+fn an_action_typed_after_the_meeting_or_in_an_aside_gets_none() {
+    let core = core();
+    atlas(&core, false);
+    let db = core.db();
+    noted(db, "Écrire le compte rendu", None, false);
+    noted(db, "Prévenir Jade en privé", Some(70.0), true);
+
+    save(db, &[], &[], &[], &[]);
+    assert_eq!(sentences(&action_sources(db)), [None, None]);
+}
+
+#[test]
+fn a_noted_action_keeps_the_summarys_range_when_it_has_one() {
+    let core = core();
+    let s = atlas(&core, false);
+    let db = core.db();
+    let id = noted(db, SUPPLIER, Some(70.0), false);
+
+    save(db, &[], &[], &[action(SUPPLIER)], &[vec![s[4].id]]);
+    assert_eq!(action_sources(db), [(id, SUPPLIER.to_string(), Some(vec![s[4].id]))]);
+}
