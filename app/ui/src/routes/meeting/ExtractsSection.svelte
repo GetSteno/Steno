@@ -15,7 +15,10 @@
   import { extractLabel, extractRouteOf } from '../../lib/extracts';
   import ExtractList from '../../lib/components/ExtractList.svelte';
 
-  let { detail }: { detail: MeetingDetail } = $props();
+  // `settledFor`: the id of the meeting whose extracts have been read once (or failed to be). The
+  // page waits for it before scrolling to a section, or this one would push the sections after it
+  // down when it appears. It is not reset by a refresh: a refresh never scrolls the document.
+  let { detail, settledFor = $bindable(null) }: { detail: MeetingDetail; settledFor?: string | null } = $props();
   const m = $derived(detail.meeting);
   // The id string, not `m.id`: the page replaces `detail` on every reload.
   const meetingId = $derived(detail.meeting.id);
@@ -26,6 +29,7 @@
   let seq = 0;
   async function load() {
     const mine = ++seq;
+    const id = meetingId;
     try {
       const [e, x] = await Promise.all([api.listExtracts({ meetingId }), api.listExtractSuggestions(meetingId)]);
       if (mine !== seq) return;
@@ -33,6 +37,8 @@
       suggestions = x ?? [];
     } catch (err) {
       if (mine === seq) toastError(err);
+    } finally {
+      if (mine === seq) settledFor = id;
     }
   }
   $effect(() => {

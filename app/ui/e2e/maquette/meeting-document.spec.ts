@@ -122,8 +122,10 @@ test.describe('meeting page as one document', () => {
         await elsewhere(page);
         await open(page, `/meetings/daily-cygne?tab=${section}`);
         await expect(heading(page, section)).toBeInViewport();
-        // « Extraits » is read after the page: wait for it, or it would push « Demandes » down once it arrives.
+        // The scroll to the section waits for « Extraits » to be read; scrolling away before it
+        // would be undone by it.
         await expect(heading(page, 'extracts')).toBeAttached();
+        await expect.poll(() => doc(page).evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
         await heading(page, 'requests').scrollIntoViewIfNeeded();
         await expect(heading(page, 'requests')).toBeInViewport();
         // Clicked where it is: a pointer click would first scroll the toggle (top of the page) into view.
@@ -145,6 +147,8 @@ test.describe('meeting page as one document', () => {
   test('a summary source opens the panel at its sentences', async ({ page }) => {
     await page.setViewportSize({ width: 1600, height: 700 });
     await open(page, '/meetings/daily-cygne?tab=report');
+    // The scroll to « Compte rendu » waits for « Extraits » to be read: let it happen first.
+    await expect.poll(() => doc(page).evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
     const source = detail(page).getByRole('button', { name: `Voir dans la transcription : ${DECISION}`, exact: true });
     await source.scrollIntoViewIfNeeded();
     await expect(source).toBeInViewport();
@@ -370,6 +374,20 @@ test.describe('meeting page as one document', () => {
     await expect(detail(page).locator('section > h2[id$="-title"]')).toHaveText(['Mes notes', 'Compte rendu', 'Demandes']);
     await expect(detail(page).locator('#extracts')).toHaveCount(0);
     await expect(detail(page).getByRole('heading', { name: 'Extraits' })).toHaveCount(0);
+  });
+
+  test('a route to « Demandes » is not pushed away by « Extraits » arriving late', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 600 });
+    // Another meeting first, then the Extraits answer slowed down: the section arrives well after the page.
+    await elsewhere(page);
+    await page.evaluate(() => (window as unknown as { __stenoMock: { slow(c: string, ms: number): void } }).__stenoMock.slow('list_extracts', 1200));
+    await open(page, '/meetings/daily-cygne?tab=requests&request=req-daily-1');
+    await expect(detail(page).locator('#extracts')).toBeVisible();
+    const card = detail(page).locator('article.req.focused');
+    await expect(card).toHaveCount(1);
+    await expect(card).toContainText('37 timeouts');
+    await expect(card).toBeInViewport({ ratio: 1 });
+    await expect(heading(page, 'requests')).toBeAttached();
   });
 
   test('planned meeting: no Transcription button', async ({ page }) => {

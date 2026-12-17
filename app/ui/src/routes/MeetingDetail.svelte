@@ -106,6 +106,9 @@
   const section = $derived(meetingTarget(router.route.query).section);
   const panelOpen = $derived(meetingTarget(router.route.query).panel && !!m && m.status !== 'planned');
   const loadedId = $derived(detail?.meeting.id ?? null);
+  // The meeting whose « Extraits » has been read: it appears late and would push the sections
+  // after it down, so the scroll to a section waits for it (and never repeats on a refresh).
+  let extractsFor = $state<string | null>(null);
   let doc: HTMLElement | undefined = $state();
   let toggle: HTMLButtonElement | undefined = $state();
   // The panel has the whole pane, the document is hidden (never unmounted: a note being typed stays).
@@ -114,10 +117,10 @@
   let focusPanelHeading = $state(false);
 
   // Scrolls the asked section to the top of the document once the meeting is shown. A request
-  // asked for (`?request=`) places its card itself.
+  // asked for (`?request=`) places its card itself, once « Extraits » has settled too.
   $effect(() => {
     const id = section;
-    if (!id || !loadedId || !doc) return;
+    if (!id || !loadedId || !doc || extractsFor !== loadedId) return;
     untrack(() => {
       if (id === 'requests' && router.route.query.request) return;
       void tick().then(() => document.getElementById(id)?.scrollIntoView?.({ block: 'start' }));
@@ -391,10 +394,11 @@
           <h2 id="report-title" class="sec-h">{t('Compte rendu')}</h2>
           <ReportTab {detail} reload={load} />
         </section>
-        <ExtractsSection {detail} />
+        <ExtractsSection {detail} bind:settledFor={extractsFor} />
         <section id="requests" class="sec" aria-labelledby="requests-title">
           <h2 id="requests-title" class="sec-h">{t('Demandes')}</h2>
-          <RequestsTab {detail} focusId={router.route.query.request} />
+          <!-- The card scrolls itself into view once focused: only after « Extraits » has settled. -->
+          <RequestsTab {detail} focusId={extractsFor === loadedId ? router.route.query.request : undefined} />
         </section>
       {/if}
     </div>
