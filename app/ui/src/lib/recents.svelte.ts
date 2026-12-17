@@ -1,6 +1,7 @@
 // « Récents » (sidebar): the latest notes and meetings in one list.
 import { api, onEvent } from './api';
-import type { MeetingSummary, MemoSummary } from './types';
+import { applyMemoChange } from './memos';
+import type { MeetingSummary, MemoSummary, MemosChanged } from './types';
 
 export type RecentItem =
   | { kind: 'meeting'; at: string; meeting: MeetingSummary }
@@ -26,18 +27,31 @@ class RecentMemos {
 }
 export const recents = new RecentMemos();
 
+/** Notes shown in Récents: the sidebar never shows more, and never pages. */
+const RECENT_MEMOS = 6;
+
 let started = false;
-/** Loads the latest notes, and reloads them when notes change. */
+/** Loads the latest notes, then patches the changed one on `steno://memos` (reloads only when it must). */
 export function initRecentMemos(): void {
   if (started) return;
   started = true;
-  const load = () =>
+  // A newer load replaces an older one still in flight.
+  let seq = 0;
+  const load = () => {
+    const my = ++seq;
     api
-      .listMemoSummaries({ limit: 6 })
+      .listMemoSummaries({ limit: RECENT_MEMOS })
       .then((p) => {
-        recents.memos = p.memos;
+        if (my === seq) recents.memos = p.memos;
       })
       .catch(() => {});
+  };
   load();
-  onEvent('steno://memos', load);
+  onEvent('steno://memos', (ev: MemosChanged) => {
+    const list = recents.memos;
+    // Fewer rows than the cap: every note is shown, a note sorting last is appended.
+    const patched = applyMemoChange(list, ev, { limit: RECENT_MEMOS, complete: list.length < RECENT_MEMOS });
+    if (patched) recents.memos = patched;
+    else load();
+  });
 }

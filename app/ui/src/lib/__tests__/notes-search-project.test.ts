@@ -8,7 +8,7 @@ import ProjectPage from '../../routes/ProjectDetail.svelte';
 import Notes from '../../routes/Notes.svelte';
 
 // Notes in the Search page (one « Notes » group, links to the note) and in the project page
-// (a Notes tab listing the project's notes only, reloaded on `steno://memos`).
+// (a Notes tab listing the project's notes only, patched or reloaded on `steno://memos`).
 
 const mocks = vi.hoisted(() => ({
   search: vi.fn(),
@@ -190,7 +190,8 @@ describe('Project Notes tab', () => {
     await settle();
     mocks.listMemoSummaries.mockClear();
     mocks.listMemoSummaries.mockResolvedValue(page([memo(3, 'Nouvelle piste')]));
-    for (let i = 0; i < 3; i++) for (const f of mocks.handlers.get('steno://memos') ?? []) f(null);
+    // Several notes changed at once (`id: null`): the tab reads its notes again.
+    for (let i = 0; i < 3; i++) for (const f of mocks.handlers.get('steno://memos') ?? []) f({ id: null, change: 'meta', memo: null });
     await settle(400);
     expect(mocks.listMemoSummaries).toHaveBeenCalledTimes(1);
     expect(target.textContent).toContain('Nouvelle piste');

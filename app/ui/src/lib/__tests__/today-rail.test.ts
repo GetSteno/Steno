@@ -78,7 +78,9 @@ describe('Today: recent notes rail', () => {
 
     railFails = true;
     dayNotes = [memo(3, 'Note de midi'), memo(1, 'Note du matin')];
-    for (const f of mocks.handlers.get('steno://memos') ?? []) f({ id: 3, change: 'body', memo: memo(3, 'Note de midi') });
+    // A full reload (the window gets the focus back): a `steno://memos` event now patches the rail
+    // without calling the core, so it can no longer make the rail's call fail.
+    window.dispatchEvent(new Event('focus'));
     await settle();
 
     expect(mocks.listMemoSummaries).toHaveBeenCalledWith({ limit: 5 });

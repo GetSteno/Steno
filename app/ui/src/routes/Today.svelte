@@ -5,9 +5,9 @@
   import { onMount, tick, untrack } from 'svelte';
   import { api, onEvent } from '../lib/api';
   import { href, navigate } from '../lib/router.svelte';
-  import type { Action, MeetingSummary, MemoSummary, Meeting, UpcomingEvent } from '../lib/types';
-  import { buildDay, msUntilMidnight, type DayItem } from '../lib/today';
-  import { memoExcerpt, memoListLabel } from '../lib/memos';
+  import type { Action, MeetingSummary, MemoSummary, MemosChanged, Meeting, UpcomingEvent } from '../lib/types';
+  import { buildDay, msUntilMidnight, sameLocalDay, type DayItem } from '../lib/today';
+  import { applyMemoChange, memoExcerpt, memoListLabel } from '../lib/memos';
   import { duration, fullDate, isoDate, relDay, shortDate, time } from '../lib/format';
   import { ownerName } from '../lib/components/speakers';
   import { refocusList, toastError } from '../lib/ui.svelte';
@@ -17,6 +17,8 @@
   import { i18n, t, tn } from '../lib/i18n.svelte';
 
   const RAIL_ITEMS = 5;
+  /** The day's notes asked for at most: below it, the day's list holds every note created today. */
+  const DAY_MEMOS = 200;
 
   let now = $state(new Date());
   let meetings = $state<MeetingSummary[]>([]);
@@ -26,44 +28,45 @@
   let dayMemos = $state.raw<MemoSummary[]>([]);
   let recent = $state.raw<MemoSummary[]>([]);
   let openActions = $state<Action[]>([]);
-  let loaded = $state(false);
   let announcement = $state('');
 
   const nowLabel = $derived(t('maintenant · {time}', { time: time(now.toISOString()) }));
   const day = $derived(buildDay({ now, meetings, planned, events, memos: dayMemos }));
 
-  // A newer load replaces an older one still in flight. Each source keeps what it last loaded when
-  // another fails; the timeline only claims the day is empty once its own sources have loaded.
-  let seq = 0;
-  let timelineFailed = $state(false);
+  // A newer load replaces an older one still in flight (meetings and notes each have their own).
+  // Each source keeps what it last loaded when another fails; the timeline only claims the day is
+  // empty once its own sources have loaded (`null`: not loaded yet).
+  let meetingsSeq = 0;
+  let memosSeq = 0;
+  let meetingsOk = $state<boolean | null>(null);
+  let memosOk = $state<boolean | null>(null);
+  const timelineFailed = $derived(meetingsOk === false || memosOk === false);
+  const loaded = $derived(meetingsOk === true && memosOk === true);
   let toasted = false;
+
+  /** Everything: on opening, on focus and at midnight. */
   async function load() {
-    const my = ++seq;
+    await Promise.all([loadMeetings(), loadMemos()]);
+  }
+
+  /** The meetings, the calendar and the open actions: what meetings and reports change. */
+  async function loadMeetings() {
+    const my = ++meetingsSeq;
     now = new Date();
     const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
-    const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-    const results = await Promise.allSettled([
+    const [m, up, actions] = await Promise.allSettled([
       api.listMeetings({ from: isoDate(yesterday), planned: false }),
       api.upcoming(1),
-      // The notes created today (local day), and apart the most recently changed for the rail.
-      api.listMemoSummaries({ createdFrom: midnight.toISOString(), limit: 200 }),
-      api.listMemoSummaries({ limit: RAIL_ITEMS }),
       api.listActions({ status: 'open' }),
     ]);
-    if (my !== seq) return;
-    const [m, up, memos, latest, actions] = results;
+    if (my !== meetingsSeq) return;
     if (m.status === 'fulfilled') meetings = m.value;
     if (up.status === 'fulfilled') {
       planned = up.value.planned;
       events = up.value.events;
     }
-    if (memos.status === 'fulfilled') dayMemos = memos.value.memos;
-    // On purpose, the rail fails silently: it keeps what it last showed, and the timeline does not depend on it.
-    if (latest.status === 'fulfilled') recent = latest.value.memos;
     if (actions.status === 'fulfilled') openActions = actions.value.slice(0, RAIL_ITEMS);
-    const timelineOk = m.status === 'fulfilled' && up.status === 'fulfilled' && memos.status === 'fulfilled';
-    timelineFailed = !timelineOk;
-    if (timelineOk) loaded = true;
+    meetingsOk = m.status === 'fulfilled' && up.status === 'fulfilled';
     // The timeline says by itself (alert) that its sources failed: only the actions rail toasts.
     const failure = actions.status === 'rejected' ? actions.reason : undefined;
     if (!failure) toasted = false;
@@ -73,6 +76,40 @@
     }
   }
 
+  /** The notes created today (local day), and apart the most recently changed for the rail. */
+  async function loadMemos() {
+    clearTimeout(memosTimer);
+    const my = ++memosSeq;
+    now = new Date();
+    const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const [memos, latest] = await Promise.allSettled([
+      api.listMemoSummaries({ createdFrom: midnight.toISOString(), limit: DAY_MEMOS }),
+      api.listMemoSummaries({ limit: RAIL_ITEMS }),
+    ]);
+    if (my !== memosSeq) return;
+    if (memos.status === 'fulfilled') dayMemos = memos.value.memos;
+    // On purpose, the rail fails silently: it keeps what it last showed, and the timeline does not depend on it.
+    if (latest.status === 'fulfilled') recent = latest.value.memos;
+    memosOk = memos.status === 'fulfilled';
+  }
+
+  // Several notes changed at once come in bursts (a project made confidential, an import): one reload.
+  const RELOAD_DELAY_MS = 300;
+  let memosTimer: ReturnType<typeof setTimeout> | undefined;
+  /** One note changed: its row is patched in the day and in the rail, without asking the core. */
+  function memosChanged(ev: MemosChanged) {
+    const inDay = applyMemoChange(dayMemos, ev, { keep: (m) => sameLocalDay(m.created_at, now), complete: dayMemos.length < DAY_MEMOS });
+    // The rail never pages: shorter than its cap, it holds every note.
+    const inRail = applyMemoChange(recent, ev, { limit: RAIL_ITEMS, complete: recent.length < RAIL_ITEMS });
+    if (!inDay || !inRail) {
+      clearTimeout(memosTimer);
+      memosTimer = setTimeout(() => void loadMemos(), RELOAD_DELAY_MS);
+      return;
+    }
+    dayMemos = inDay;
+    recent = inRail;
+  }
+
   // While listening, `steno://live` comes every 250 ms with audio levels: reload only when the
   // live state, the live meeting or its confidentiality changes (what the day shows depends on them).
   let liveKey: string | undefined;
@@ -80,7 +117,7 @@
     const key = `${live.s.state}|${live.s.meeting?.id ?? ''}|${live.s.meeting?.confidential ?? false}`;
     const changed = liveKey !== undefined && key !== liveKey;
     liveKey = key;
-    if (changed) untrack(() => void load());
+    if (changed) untrack(() => void loadMeetings());
   });
   let ticker: ReturnType<typeof setInterval> | undefined;
   let midnight: ReturnType<typeof setTimeout> | undefined;
@@ -93,7 +130,11 @@
   }
   onMount(() => {
     void load();
-    const offs = (['steno://meetings', 'steno://report', 'steno://memos'] as const).map((e) => onEvent(e, () => void load()));
+    const offs = [
+      onEvent('steno://meetings', () => void loadMeetings()),
+      onEvent('steno://report', () => void loadMeetings()),
+      onEvent('steno://memos', memosChanged),
+    ];
     const onFocus = () => void load();
     window.addEventListener('focus', onFocus);
     ticker = setInterval(() => (now = new Date()), 60_000);
@@ -103,6 +144,7 @@
       window.removeEventListener('focus', onFocus);
       clearInterval(ticker);
       clearTimeout(midnight);
+      clearTimeout(memosTimer);
     };
   });
 
@@ -170,7 +212,7 @@
     openActions = openActions.filter((x) => x.id !== a.id);
     void announce(t('Action marquée comme faite.'));
     await refocusList(actionsList, 'input.tick', index, allActionsLink);
-    void load();
+    void loadMeetings();
   }
   const itemKey = (i: DayItem) => (i.kind === 'event' ? `e-${i.event.id}` : i.kind === 'memo' ? `n-${i.memo.id}` : `${i.kind}-${i.meeting.id}`);
 </script>

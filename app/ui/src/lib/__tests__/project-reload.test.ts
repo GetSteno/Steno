@@ -1,6 +1,6 @@
 import { flushSync, mount, tick, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { MeetingSummary, ProjectDetail } from '../types';
+import type { MeetingSummary, MemoPage, MemoSummary, MemosChanged, ProjectDetail } from '../types';
 import { router } from '../router.svelte';
 import { toasts } from '../ui.svelte';
 import ProjectPage from '../../routes/ProjectDetail.svelte';
@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
   listMeetings: vi.fn(),
   listReportTemplates: vi.fn(),
   listActions: vi.fn(),
+  listMemoSummaries: vi.fn(),
   handlers: new Map<string, Set<(p: unknown) => void>>(),
 }));
 vi.mock('../api', () => ({
@@ -47,6 +48,15 @@ const project = {
 } as unknown as ProjectDetail;
 const ours = { id: 'synthetic-ours', title: 'Revue Nova', status: 'done', started_at: '2026-11-24T10:00:00+01:00', project_id: 7 } as unknown as MeetingSummary;
 
+const memo = (id: number, title: string, projectId: number | null, at: string): MemoSummary => ({
+  id, title, first_line: '', excerpt: '', project_id: projectId, confidential: false, source: 'typed', tags: [], created_at: at, updated_at: at,
+});
+/** The project's notes as the core lists them; `next` set when an older page follows. */
+let notes: MemoSummary[] = [];
+let notesNext: MemoPage['next'] = null;
+let notesTotal = 0;
+const notesPage = (): MemoPage => ({ memos: structuredClone(notes), next: notesNext, total: notesTotal });
+
 let components: ReturnType<typeof mount>[] = [];
 let target: HTMLElement;
 
@@ -73,15 +83,19 @@ function emit(name: string, payload: unknown) {
 }
 
 beforeEach(() => {
+  notes = [memo(1, 'Pistes export', 7, '2026-11-24T10:00:00Z')];
+  notesNext = null;
+  notesTotal = 1;
   target = document.createElement('div');
   document.body.appendChild(target);
   mocks.handlers.clear();
   mocks.calls.length = 0;
-  for (const m of [mocks.getProject, mocks.listMeetings, mocks.listReportTemplates, mocks.listActions]) m.mockReset();
+  for (const m of [mocks.getProject, mocks.listMeetings, mocks.listReportTemplates, mocks.listActions, mocks.listMemoSummaries]) m.mockReset();
   mocks.getProject.mockImplementation(async () => structuredClone(project));
   mocks.listMeetings.mockImplementation(async (q: { projectId?: number }) => (q.projectId === 7 ? [structuredClone(ours)] : []));
   mocks.listReportTemplates.mockResolvedValue([]);
   mocks.listActions.mockResolvedValue([]);
+  mocks.listMemoSummaries.mockImplementation(async () => notesPage());
   toasts.list = [];
 });
 
@@ -169,5 +183,61 @@ describe('project page reloads', () => {
     await settle();
     expect(target.querySelector('h2')?.textContent).toBe('projet introuvable');
     expect(target.querySelector('h1')).toBeNull();
+  });
+
+  it('a memos event patches this project\'s notes and ignores another project\'s', async () => {
+    open('notes');
+    await settle();
+    const rows = () => [...target.querySelectorAll('a.nrow')].map((a) => a.getAttribute('href'));
+    const tabCount = () => target.querySelector('#ptab-notes .cnt')?.textContent;
+    expect(rows()).toEqual(['#/notes/1']);
+    expect(tabCount()).toBe('1');
+    mocks.calls.length = 0;
+
+    // A note moved into the project.
+    emit('steno://memos', { id: 5, change: 'meta', memo: memo(5, 'Idée déplacée', 7, '2026-11-25T09:00:00Z') } satisfies MemosChanged);
+    await afterReloadDelay();
+    expect(rows()).toEqual(['#/notes/5', '#/notes/1']);
+    expect(tabCount()).toBe('2');
+    expect(mocks.calls).toEqual([]);
+
+    // Another project's note: nothing changes, nothing is called.
+    emit('steno://memos', { id: 6, change: 'body', memo: memo(6, 'Ailleurs', 4, '2026-11-25T10:00:00Z') } satisfies MemosChanged);
+    emit('steno://memos', { id: 6, change: 'meta', memo: memo(6, 'Ailleurs', 4, '2026-11-25T10:01:00Z') } satisfies MemosChanged);
+    await afterReloadDelay();
+    expect(rows()).toEqual(['#/notes/5', '#/notes/1']);
+    expect(mocks.calls).toEqual([]);
+
+    // Moved out again: it leaves, and the count goes back.
+    emit('steno://memos', { id: 5, change: 'meta', memo: memo(5, 'Idée déplacée', 4, '2026-11-25T11:00:00Z') } satisfies MemosChanged);
+    await afterReloadDelay();
+    expect(rows()).toEqual(['#/notes/1']);
+    expect(tabCount()).toBe('1');
+    expect(mocks.calls).toEqual([]);
+
+    // Several notes changed at once: the notes only, never the project.
+    emit('steno://memos', { id: null, change: 'meta', memo: null } satisfies MemosChanged);
+    await afterReloadDelay();
+    expect(mocks.calls.filter((k) => k === 'listMemoSummaries')).toHaveLength(1);
+    expect(mocks.calls).not.toContain('getProject');
+  });
+
+  it('a note not loaded (older pages unread) leaving the project counts again, without reloading the list', async () => {
+    notes = [memo(9, 'Récente', 7, '2026-11-26T10:00:00Z')];
+    notesNext = { updated_at: '2026-11-26T10:00:00Z', id: 9 };
+    notesTotal = 150;
+    open('notes');
+    await settle();
+    mocks.calls.length = 0;
+    mocks.listMemoSummaries.mockClear();
+
+    notesTotal = 149;
+    emit('steno://memos', { id: 2, change: 'deleted', memo: null } satisfies MemosChanged);
+    await afterReloadDelay();
+    // One call for the count only: one row asked, the list kept.
+    expect(mocks.listMemoSummaries).toHaveBeenCalledTimes(1);
+    expect(mocks.listMemoSummaries).toHaveBeenCalledWith({ projectId: 7, limit: 1 });
+    expect([...target.querySelectorAll('a.nrow')].map((a) => a.getAttribute('href'))).toEqual(['#/notes/9']);
+    expect(mocks.calls).not.toContain('getProject');
   });
 });

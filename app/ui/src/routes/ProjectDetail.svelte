@@ -6,7 +6,7 @@
   import { onDestroy, onMount, tick, untrack } from 'svelte';
   import { api, onEvent, onResync, openExternal } from '../lib/api';
   import { router, setQuery, href, navigate } from '../lib/router.svelte';
-  import type { Request, Action, ActionCheck, AgentInfo, AgentTier, AgentTiers, Connector, Decision, MeetingSummary, MemoSummary, ProjectDetail, ProjectFile, ProjectJob, ProjectReport, ProjectSettings, Repo, ReportTemplate, Settings, Extract, MeetingAudio } from '../lib/types';
+  import type { Request, Action, ActionCheck, AgentInfo, AgentTier, AgentTiers, Connector, Decision, MeetingSummary, MemoCursor, MemoSummary, MemosChanged, ProjectDetail, ProjectFile, ProjectJob, ProjectReport, ProjectSettings, Repo, ReportTemplate, Settings, Extract, MeetingAudio } from '../lib/types';
   import { agentName } from '../lib/agents';
   import { dayLabel, duration, relDay, shortDate, time, upcomingDay } from '../lib/format';
   import { byStart, groupByDay, isOverdue } from '../lib/group';
@@ -27,6 +27,7 @@
   import { SPOKEN_LANGUAGES, cannotRetranscribe, languageName, unlistedLanguage } from '../lib/languages';
   import { isLinux, isWindows } from '../lib/platform';
   import { projectShareItem } from '../lib/stenoFiles.svelte';
+  import { applyMemoChange } from '../lib/memos';
 
   import ProjectNotes from './project/ProjectNotes.svelte';
 
@@ -50,9 +51,12 @@
   let project = $state<ProjectDetail | null>(null);
   let error = $state<string | null>(null);
   let meetings = $state<MeetingSummary[]>([]);
-  /** The project's notes loaded (summaries, the first page); `notesTotal` counts them all. */
+  /** The project's notes loaded (summaries, page after page); `notesTotal` counts them all. */
   let memos = $state.raw<MemoSummary[]>([]);
   let notesTotal = $state(0);
+  /** Where the project's next page of notes starts; `null` once every note is loaded. */
+  let notesNext = $state.raw<MemoCursor | null>(null);
+  let loadingNotes = $state(false);
   let reports = $state<ProjectReport[]>([]);
   let actions = $state<Action[]>([]);
   let decisions = $state<Decision[]>([]);
@@ -126,7 +130,7 @@
     const meetingRows = pages(meetings.length);
     const freeRows = pages(unassignedRows);
     try {
-      const [p, ms, rs, acts, decs, free, exs, notes] = await Promise.all([
+      const [p, ms, rs, acts, decs, free, exs] = await Promise.all([
         api.getProject(id),
         api.listMeetings({ projectId: id, limit: meetingRows }),
         api.listProjectReports(id),
@@ -134,7 +138,6 @@
         api.listDecisions(undefined, id),
         api.listMeetings({ noProject: true, limit: freeRows }),
         api.listExtracts({ projectId: id }),
-        api.listMemoSummaries({ projectId: id, limit: PAGE }),
       ]);
       // Le texte en cours de saisie n'est pas écrasé par un rechargement.
       if (!project || (!contextDirty && document.activeElement?.id !== `pctx-${id}`)) contextText = p.context;
@@ -146,8 +149,6 @@
       actions = acts;
       decisions = decs;
       extracts = exs ?? [];
-      memos = notes?.memos ?? [];
-      notesTotal = notes?.total ?? 0;
       void loadExtractAudio(extracts, mine);
       unassigned = free.filter((m) => m.status !== 'live');
       unassignedRows = free.length;
@@ -221,6 +222,89 @@
     }
   }
 
+  // --- The project's notes: loaded apart, patched from `steno://memos` (never the whole page). ---
+  let notesSeq = 0;
+  /** The first page of the project's notes. */
+  async function loadNotes() {
+    clearTimeout(notesTimer);
+    const mine = ++notesSeq;
+    try {
+      const page = await api.listMemoSummaries({ projectId: id, limit: PAGE });
+      if (mine !== notesSeq) return;
+      memos = page?.memos ?? [];
+      notesNext = page?.next ?? null;
+      notesTotal = page?.total ?? 0;
+    } catch (e) {
+      if (mine === notesSeq) toastError(e);
+    }
+  }
+
+  /** Appends the next page of older notes. A reload that starts meanwhile wins. */
+  async function loadOlderNotes() {
+    const last = memos.at(-1);
+    if (!notesNext || !last || loadingNotes) return;
+    const mine = notesSeq;
+    loadingNotes = true;
+    try {
+      // After the last row shown rather than the core's cursor: a patch may have moved that row up,
+      // and a note between the two would then never be shown.
+      const page = await api.listMemoSummaries({ projectId: id, limit: PAGE, after: { updated_at: last.updated_at, id: last.id } });
+      if (mine !== notesSeq) return;
+      const shown = new Set(memos.map((m) => m.id));
+      memos = [...memos, ...page.memos.filter((m) => !shown.has(m.id))];
+      notesNext = page.next;
+    } catch (e) {
+      toastError(e);
+    } finally {
+      loadingNotes = false;
+    }
+  }
+
+  /** How one change moves `notesTotal`, or `null` when only the core knows: the note may have been
+   * on a page not loaded yet. */
+  function notesTotalDelta(before: readonly MemoSummary[], after: readonly MemoSummary[], ev: MemosChanged): number | null {
+    const was = before.some((m) => m.id === ev.id);
+    const is = after.some((m) => m.id === ev.id);
+    if (was) return is ? 0 : -1;
+    // Every note of the project was loaded: one that was not shown was not in it.
+    if (notesNext === null) return is ? 1 : 0;
+    const last = before.at(-1);
+    // Created after the last row loaded was changed: it was never on an older page.
+    if (is && ev.memo && last && ev.memo.created_at > last.updated_at) return 1;
+    // A body change never moves a note to or from a project.
+    return ev.change === 'body' ? 0 : null;
+  }
+
+  // Several notes changed at once come in bursts: one reload of the notes.
+  let notesTimer: ReturnType<typeof setTimeout> | undefined;
+  let countTimer: ReturnType<typeof setTimeout> | undefined;
+  /** One note changed: its row is patched, and the count follows, without reading the project. */
+  function memosChanged(ev: MemosChanged) {
+    const patched = applyMemoChange(memos, ev, { keep: (m) => m.project_id === id, complete: notesNext === null });
+    if (!patched) {
+      clearTimeout(notesTimer);
+      notesTimer = setTimeout(() => void loadNotes(), RELOAD_DELAY_MS);
+      return;
+    }
+    const delta = notesTotalDelta(memos, patched, ev);
+    memos = patched;
+    if (delta !== null) {
+      notesTotal = Math.max(0, notesTotal + delta);
+      return;
+    }
+    // Only the count is asked for again (one row), the list shown stays.
+    clearTimeout(countTimer);
+    countTimer = setTimeout(async () => {
+      const mine = notesSeq;
+      try {
+        const page = await api.listMemoSummaries({ projectId: id, limit: 1 });
+        if (mine === notesSeq) notesTotal = page.total;
+      } catch {
+        // The next change or reload counts again.
+      }
+    }, RELOAD_DELAY_MS);
+  }
+
   // Core events come in bursts (a summary written, a job ended, several meetings changed): they
   // are coalesced into one reload.
   const RELOAD_DELAY_MS = 300;
@@ -261,9 +345,10 @@
 
   onMount(() => {
     load();
+    void loadNotes();
     const uns = [
       onEvent('steno://meetings', scheduleReload),
-      onEvent('steno://memos', scheduleReload),
+      onEvent('steno://memos', memosChanged),
       // A report of another project's meeting changes nothing here.
       onEvent('steno://report', (r) => {
         if (meetings.some((m) => m.id === r.meeting_id)) scheduleReload();
@@ -276,6 +361,8 @@
     ];
     return () => {
       clearTimeout(reloadTimer);
+      clearTimeout(notesTimer);
+      clearTimeout(countTimer);
       uns.forEach((u) => u());
     };
   });
@@ -871,7 +958,7 @@
             <p class="small faint">{t('Choisissez le projet en démarrant l’écoute, ou depuis la page d’une réunion.')}</p></div>
         {/if}
       {:else if tab === 'notes'}
-        <ProjectNotes {id} notes={memos} archived={project.archived} />
+        <ProjectNotes {id} notes={memos} archived={project.archived} more={notesNext !== null} loading={loadingNotes} onmore={loadOlderNotes} />
       {:else if tab === 'status'}
         {#if !project.confidential}
           <form class="row ask" onsubmit={(e) => { e.preventDefault(); askProject(); }}>
