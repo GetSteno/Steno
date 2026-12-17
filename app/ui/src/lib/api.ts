@@ -237,7 +237,9 @@ async function tauriBackend(): Promise<Backend> {
   const win = await import('@tauri-apps/api/window');
   return {
     invoke: (cmd, args) => core.invoke(cmd, args),
-    listen: (name, cb) => ev.listen(name, (e) => cb(e.payload as never)),
+    // Listens as this window. Without a target, Tauri also delivers the events the core addresses to
+    // another window: the island would follow the main window's `steno://navigate`.
+    listen: (name, cb) => ev.listen(name, (e) => cb(e.payload as never), { target: win.getCurrentWindow().label }),
     async openMain(route) {
       // Rust side: the main window is shown with the Dock icon and the ⌘Tab entry
       // ("Regular" activation policy), which the WebView window API cannot do.
