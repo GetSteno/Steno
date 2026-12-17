@@ -1,7 +1,7 @@
 // Données d'exemple du faux backend (mode navigateur). Fictives, en français.
 
 import type {
-  Action, AgentInfo, AudioDevices, Connector, Decision, Draft, Meeting, ModelInfo, Note, Repo, Report, ReportRef,
+  Action, AgentInfo, AudioDevices, Connector, Decision, Draft, ItemSource, Meeting, ModelInfo, Note, Repo, Report, ReportRef,
   LocalModelEntry, Memo, Request, Segment, Settings, Speaker,
 } from './types';
 import { DEFAULT_CONSENT_MESSAGE, defaultCallApps } from './listening';
@@ -191,6 +191,12 @@ function daily(): MeetingStore {
 - ⚠ Le délai de 2 s (\`StationClient.java:48\`) est inférieur au p99 de \`ms-stations\` observé hier soir (2,7 s).
 - APP-1234 est en revue (MR !482), 2 approbations sur 2 : rien ne bloque la mise en production de mardi.`;
 
+  // The sentences a decision or an action of the summary comes from (#1099), by position in `segments`.
+  const sourceOf = (at: number[]): ItemSource => {
+    const picked = at.map((i) => segments[i]);
+    return { segment_ids: picked.map((x) => x.id), t0: picked[0].t0, t1: picked[picked.length - 1].t1 };
+  };
+
   const reports: Report[] = [
     { meeting_id: id, markdown: base, generated_at: iso(plus(start, 19 * 60)), provider: 'claude-code', model: null, correlated: false, edited: false, version: 1 },
     { meeting_id: id, markdown: correlatedMd, generated_at: iso(plus(start, 26 * 60)), provider: 'claude-code', model: null, correlated: true, edited: false, version: 2 },
@@ -217,11 +223,11 @@ function daily(): MeetingStore {
     ],
     requests, reports, refs,
     decisions: [
-      { id: nextIds.decision(), meeting_id: id, text: "Le batch de stations (APP-1251) passe en pagination par 500, avec reprise sur erreur.", created_at: iso(plus(start, 19 * 60)) },
+      { id: nextIds.decision(), meeting_id: id, text: "Le batch de stations (APP-1251) passe en pagination par 500, avec reprise sur erreur.", created_at: iso(plus(start, 19 * 60)), source: sourceOf([8, 9, 10]) },
     ],
     actions: [
-      { id: nextIds.action(), meeting_id: id, owner: 'Moi', text: 'Ajouter la reprise sur erreur dans ms-booking', due: iso(dayAt(-2, 18, 0)).slice(0, 10), status: 'open' },
-      { id: nextIds.action(), meeting_id: id, owner: 'Eux-2', text: 'Mettre à jour APP-1251 avec les résultats Datadog', due: iso(dayAt(0, 18, 0)).slice(0, 10), status: 'done' },
+      { id: nextIds.action(), meeting_id: id, owner: 'Moi', text: 'Ajouter la reprise sur erreur dans ms-booking', due: iso(dayAt(-2, 18, 0)).slice(0, 10), status: 'open', source: sourceOf([14]) },
+      { id: nextIds.action(), meeting_id: id, owner: 'Eux-2', text: 'Mettre à jour APP-1251 avec les résultats Datadog', due: iso(dayAt(0, 18, 0)).slice(0, 10), status: 'done', source: sourceOf([15, 16]) },
       { id: nextIds.action(), meeting_id: id, owner: 'Moi', text: "Vérifier le quota de l'API des stations avec l'équipe plateforme", due: null, status: 'open' },
     ],
     chapters: [

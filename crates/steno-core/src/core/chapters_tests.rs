@@ -11,9 +11,9 @@ use crate::agents::fake::FakeAgent;
 use crate::db::{NewChapter, NewSegment, NewSuggestion, NewSummary};
 use crate::model::*;
 
-const ID: &str = "2026-11-24-1000-revue-atlas";
+pub(super) const ID: &str = "2026-11-24-1000-revue-atlas";
 
-fn core() -> Core {
+pub(super) fn core() -> Core {
     let core = Core::new(Db::open_in_memory().unwrap(), Default::default()).unwrap();
     let mut s = core.settings();
     s.profile.language = "fr".into();
@@ -56,7 +56,7 @@ fn say(db: &Db, t0: f64, speaker: &str, text: &str, private: bool) -> Segment {
 
 /// A meeting of five sentences, the fourth said during an aside. The agent is sent four lines:
 /// `[00:50]`, `[00:58]`, `[01:25]` and `[02:20]` (the aside, at `01:32`, is not sent).
-fn atlas(core: &Core, confidential: bool) -> Vec<Segment> {
+pub(super) fn atlas(core: &Core, confidential: bool) -> Vec<Segment> {
     let db = core.db();
     db.insert_meeting(&meeting(ID, confidential)).unwrap();
     vec![
@@ -80,7 +80,7 @@ fn answer(topics: serde_json::Value, moments: serde_json::Value) -> String {
 }
 
 /// Writes the meeting's summary with the fake agent answering `text`; returns the prompt sent.
-async fn summarize(core: &Core, agent: &mut FakeAgent, text: &str) -> String {
+pub(super) async fn summarize(core: &Core, agent: &mut FakeAgent, text: &str) -> String {
     let inner = core.inner.clone();
     let task = tokio::spawn(async move { crate::report::generate(&inner, ID, None).await });
     let run = agent.run().await;
@@ -233,6 +233,8 @@ fn a_confidential_meeting_gets_no_suggestion_and_no_remote_chapters() {
             replaced: &[],
             chapters: &[NewChapter { segment_id: s[0].id, title: "Devis".into() }],
             suggestions: &[NewSuggestion { title: "Le devis".into(), segment_ids: vec![s[0].id] }],
+            decision_sources: &[],
+            action_sources: &[],
         })
     };
     assert!(save(false).is_err(), "a remote agent's summary is refused");
@@ -284,6 +286,8 @@ fn the_database_anchors_nothing_at_an_aside_or_elsewhere() {
             NewSuggestion { title: "Aparté".into(), segment_ids: vec![s[3].id] },
             NewSuggestion { title: "Mêlé".into(), segment_ids: vec![s[2].id, s[3].id, elsewhere.id] },
         ],
+        decision_sources: &[],
+        action_sources: &[],
     })
     .unwrap();
     assert_eq!(titles(&core), [("Recrutement".to_string(), s[4].id)]);

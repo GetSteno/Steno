@@ -192,13 +192,94 @@ pub(crate) struct TopicJson {
 
 /// A moment behind a decision or an action (issue #1030): the passage from the transcript line at
 /// `from` to the one at `to` (the same line without it), and what it is about. It becomes an
-/// extract the user may keep.
+/// extract the user may keep, and, when `item` names one of the block's decisions or actions
+/// (#1099), that item's sources.
 #[derive(Debug, Default, Deserialize)]
 #[serde(default)]
 pub(crate) struct MomentJson {
     pub from: String,
     pub to: Option<String>,
     pub title: String,
+    /// The decision or action it supports (`"d1"`, `"a2"`), read by [`MomentJson::item_ref`]: kept
+    /// as any JSON value so that a wrong one never drops the moment, and never saved.
+    pub item: serde_json::Value,
+}
+
+/// A decision or an action of a summary's block, by its 0-based position in `decisions` or
+/// `actions`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ItemRef {
+    Decision(usize),
+    Action(usize),
+}
+
+impl MomentJson {
+    /// The item named by `item` ([`ItemRef::read`]).
+    pub(crate) fn item_ref(&self) -> Option<ItemRef> {
+        ItemRef::read(&self.item)
+    }
+}
+
+impl ItemRef {
+    /// The item a moment's `item` names: a string, white space around ignored, of one letter (`d`
+    /// for a decision, `a` for an action, in either case) and its 1-based position, 1 to 3 ASCII
+    /// digits. `None` for anything else.
+    pub(crate) fn read(item: &serde_json::Value) -> Option<Self> {
+        let s = item.as_str()?.trim();
+        let mut chars = s.chars();
+        let kind = chars.next()?;
+        let digits = chars.as_str();
+        if digits.is_empty() || digits.len() > 3 || !digits.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        let index = digits.parse::<usize>().ok()?.checked_sub(1)?;
+        match kind {
+            'd' | 'D' => Some(Self::Decision(index)),
+            'a' | 'A' => Some(Self::Action(index)),
+            _ => None,
+        }
+    }
+}
+
+/// The sentences each decision and action of a summary comes from, by position in its lists.
+#[derive(Debug, Default, PartialEq)]
+pub(crate) struct ItemSources {
+    pub decisions: Vec<Vec<i64>>,
+    pub actions: Vec<Vec<i64>>,
+}
+
+/// The sources of the block's `decisions` decisions and `actions` actions: the sentences of the
+/// moments that name them (`item`), anchored in the transcript `lines` as suggestions are
+/// ([`suggestions`]), in the transcript's order, each once. A moment that names no item, or one past
+/// the lists, or whose passage points nowhere, adds nothing.
+pub(crate) fn moment_sources(
+    moments: &[MomentJson],
+    lines: &[crate::prompts::TranscriptLine],
+    decisions: usize,
+    actions: usize,
+) -> ItemSources {
+    let mut found: ItemSources = ItemSources { decisions: vec![vec![]; decisions], actions: vec![vec![]; actions] };
+    for m in moments {
+        let target = match m.item_ref() {
+            Some(ItemRef::Decision(i)) => found.decisions.get_mut(i),
+            Some(ItemRef::Action(i)) => found.actions.get_mut(i),
+            None => None,
+        };
+        let Some(target) = target else { continue };
+        if let Some(ids) = crate::inbound::anchor::passage(lines, &m.from, m.to.as_deref(), MAX_MOMENT_SENTENCES) {
+            target.extend(ids);
+        }
+    }
+    // In the transcript's order, each sentence once.
+    let mut order: HashMap<i64, usize> = HashMap::new();
+    for (i, id) in lines.iter().flat_map(|l| l.segments.iter().copied()).enumerate() {
+        order.entry(id).or_insert(i);
+    }
+    for ids in found.decisions.iter_mut().chain(found.actions.iter_mut()) {
+        ids.sort_by_key(|id| order.get(id).copied().unwrap_or(usize::MAX));
+        ids.dedup();
+    }
+    found
 }
 
 /// A list an agent may get wrong without spoiling the rest of its block: anything but a list reads
@@ -459,10 +540,20 @@ pub(crate) fn suggestions(moments: &[MomentJson], lines: &[crate::prompts::Trans
 }
 
 /// Actions of a report split into those that restate an open action listed in the request
-/// (`continues` with one of `carried_ids`) and the new ones. Empty actions are dropped; an
-/// unknown `continues` (not listed) counts as new.
-pub(crate) fn split_continued<'a>(actions: &'a [ActionJson], carried_ids: &[i64]) -> (Vec<&'a ActionJson>, Vec<&'a ActionJson>) {
-    actions.iter().filter(|a| !a.text.trim().is_empty()).partition(|a| a.continues.is_some_and(|id| carried_ids.contains(&id)))
+/// (`continues` with one of `carried_ids`) and the new ones, each with its position in `actions`
+/// (which a moment's `item` names). Empty actions are dropped; an unknown `continues` (not listed)
+/// counts as new.
+pub(crate) fn split_continued<'a>(actions: &'a [ActionJson], carried_ids: &[i64]) -> (Vec<&'a ActionJson>, Vec<(usize, &'a ActionJson)>) {
+    let mut continued = vec![];
+    let mut new = vec![];
+    for (i, a) in actions.iter().enumerate().filter(|(_, a)| !a.text.trim().is_empty()) {
+        if a.continues.is_some_and(|id| carried_ids.contains(&id)) {
+            continued.push(a);
+        } else {
+            new.push((i, a));
+        }
+    }
+    (continued, new)
 }
 
 /// Fences tried, from the last one back, to find a block whose strings hold a ```` ```json ````.
@@ -630,6 +721,11 @@ pub(crate) fn read_answer(answer: &str, agent: &str) -> (String, ReportJson) {
         let fb = parse_markdown(&md);
         parsed.decisions = fb.decisions;
         parsed.actions = fb.actions;
+        // The moments' `item` named positions in the block's lists, not in these: forgotten, the
+        // moments stay suggestions.
+        for m in &mut parsed.moments {
+            m.item = serde_json::Value::Null;
+        }
         if agent == crate::local_model::AGENT_ID {
             for a in &mut parsed.actions {
                 a.owner = None;
@@ -1074,6 +1170,10 @@ async fn write(inner: &Inner, meeting: &Meeting, limit: Option<&RunOrigin>, supe
     // rule whatever the answer holds).
     let chapters = chapters(&parsed.topics, &lines);
     let suggestions = if meeting.confidential { vec![] } else { suggestions(&parsed.moments, &lines) };
+    // Sources point inside the meeting only, so a confidential meeting keeps them too.
+    let sources = moment_sources(&parsed.moments, &lines, parsed.decisions.len(), parsed.actions.len());
+    // In the order of `new`; a continued action keeps its own row and gets none.
+    let action_sources: Vec<Vec<i64>> = new.iter().map(|(pos, _)| sources.actions.get(*pos).cloned().unwrap_or_default()).collect();
     let sent_text = |id: i64| ctx.carried.as_ref().and_then(|c| c.actions.iter().find(|a| a.id == id)).map(|a| a.text.clone());
     let continued: Vec<ContinuedAction> = continued
         .iter()
@@ -1105,7 +1205,7 @@ async fn write(inner: &Inner, meeting: &Meeting, limit: Option<&RunOrigin>, supe
             decisions: &parsed.decisions,
             actions: &new
                 .iter()
-                .map(|a| NewAction { owner: a.owner.clone(), text: a.text.clone(), due: a.due.clone() })
+                .map(|(_, a)| NewAction { owner: a.owner.clone(), text: a.text.clone(), due: a.due.clone() })
                 .collect::<Vec<_>>(),
             continued: &continued,
             // Decisions of earlier meetings that this one replaced (a new version first restores
@@ -1113,6 +1213,8 @@ async fn write(inner: &Inner, meeting: &Meeting, limit: Option<&RunOrigin>, supe
             replaced: &replaced_decisions(&parsed.replaces, &standing_ids),
             chapters: &chapters,
             suggestions: &suggestions,
+            decision_sources: &sources.decisions,
+            action_sources: &action_sources,
         })
         .map_err(|e| SourcesChanged::with_origin(e, origin.clone()))?;
     for (label, name) in proposed_names(&speakers, &parsed.speakers) {
@@ -1463,7 +1565,12 @@ mod tests {
         let got: Vec<(i64, &str)> = got.iter().map(|c| (c.segment_id, c.title.as_str())).collect();
         assert_eq!(got, [(1, "Début"), (4, "Milieu"), (7, "Fin")]);
 
-        let moment = |from: &str, to: Option<&str>| MomentJson { from: from.into(), to: to.map(Into::into), title: "M".into() };
+        let moment = |from: &str, to: Option<&str>| MomentJson {
+            from: from.into(),
+            to: to.map(Into::into),
+            title: "M".into(),
+            ..Default::default()
+        };
         let got = suggestions(
             &[
                 moment("00:05", Some("01:05")),
@@ -1540,7 +1647,109 @@ mod tests {
         let parsed: ReportJson = serde_json::from_str(json).unwrap();
         let (continued, new) = split_continued(&parsed.actions, &[12, 15]);
         assert_eq!(continued.iter().map(|a| a.text.as_str()).collect::<Vec<_>>(), ["Corriger APP-1234"]);
-        assert_eq!(new.iter().map(|a| a.text.as_str()).collect::<Vec<_>>(), ["Relire la MR", "Suivre le ticket"], "unknown id: new action");
+        assert_eq!(
+            new.iter().map(|(_, a)| a.text.as_str()).collect::<Vec<_>>(),
+            ["Relire la MR", "Suivre le ticket"],
+            "unknown id: new action"
+        );
+    }
+
+    /// Review Focus 3: a continued action and an empty one keep their place in `actions`, so the
+    /// new actions' positions (which their moments' `item` names) do not shift.
+    #[test]
+    fn split_continued_keeps_the_positions_of_new_actions() {
+        let json = r#"{"actions":[{"text":"Corriger APP-1234","continues":12},{"text":"Relire la MR"},{"text":"  "},{"text":"Suivre"}]}"#;
+        let parsed: ReportJson = serde_json::from_str(json).unwrap();
+        let (continued, new) = split_continued(&parsed.actions, &[12]);
+        assert_eq!(continued.len(), 1);
+        assert_eq!(new.iter().map(|(i, _)| *i).collect::<Vec<_>>(), [1, 3]);
+        assert_eq!(new.iter().map(|(_, a)| a.text.as_str()).collect::<Vec<_>>(), ["Relire la MR", "Suivre"]);
+    }
+
+    fn item_moment(item: serde_json::Value) -> MomentJson {
+        MomentJson { from: "00:10".into(), title: "M".into(), item, ..Default::default() }
+    }
+
+    #[test]
+    fn an_item_names_a_decision_or_an_action_by_position() {
+        use serde_json::json;
+        assert_eq!(item_moment(json!("d1")).item_ref(), Some(ItemRef::Decision(0)));
+        assert_eq!(item_moment(json!(" A2 ")).item_ref(), Some(ItemRef::Action(1)));
+        assert_eq!(item_moment(json!("D10")).item_ref(), Some(ItemRef::Decision(9)));
+        assert_eq!(item_moment(json!("a999")).item_ref(), Some(ItemRef::Action(998)));
+        for wrong in ["d0", "1", "d", "da", "d1.5", "décision 1", "a+1", "a 1", "d1000", "d１", "x1", "", "d-1", "a00"] {
+            assert_eq!(item_moment(json!(wrong)).item_ref(), None, "{wrong:?}");
+        }
+        assert_eq!(item_moment(json!(1)).item_ref(), None);
+        assert_eq!(item_moment(serde_json::Value::Null).item_ref(), None);
+        assert_eq!(item_moment(json!(["d1"])).item_ref(), None);
+    }
+
+    fn source_lines() -> Vec<crate::prompts::TranscriptLine> {
+        let line = |t0: f64, segments: &[i64]| crate::prompts::TranscriptLine {
+            t0,
+            who: "Eux-1".into(),
+            text: "…".into(),
+            segments: segments.to_vec(),
+        };
+        vec![line(4.0, &[1, 2]), line(10.0, &[4]), line(20.0, &[5, 6]), line(30.0, &[7])]
+    }
+
+    #[test]
+    fn moments_with_an_item_become_its_sources_in_transcript_order() {
+        let lines = source_lines();
+        let m = |item: &str, from: &str, to: Option<&str>| MomentJson {
+            from: from.into(),
+            to: to.map(Into::into),
+            title: "M".into(),
+            item: serde_json::json!(item),
+        };
+        let moments = [
+            m("d1", "00:10", None),
+            m("a1", "00:20", None),
+            m("a1", "00:04", Some("00:10")),
+            // Out of range (2 decisions), malformed, backwards, at no line: nothing.
+            m("d3", "00:04", None),
+            m("x1", "00:04", None),
+            m("a1", "00:30", Some("00:10")),
+            m("a1", "00:15", None),
+        ];
+        let got = moment_sources(&moments, &lines, 2, 1);
+        assert_eq!(got.decisions, [vec![4], vec![]]);
+        assert_eq!(got.actions, [vec![1, 2, 4, 5, 6]], "in the transcript's order, each sentence once");
+        assert_eq!(moment_sources(&moments, &lines, 0, 0), ItemSources::default(), "no list, no source");
+        // The suggestions are read as before, whatever `item` says.
+        let suggested: Vec<Vec<i64>> = suggestions(&moments, &lines).into_iter().map(|s| s.segment_ids).collect();
+        assert_eq!(suggested, [vec![4], vec![5, 6], vec![1, 2, 4], vec![1, 2]]);
+    }
+
+    #[test]
+    fn old_moments_without_item_still_parse_and_are_no_source() {
+        let block = serde_json::json!({
+            "moments": [{ "from": "00:10", "title": "Verrou" }, { "from": "00:20", "title": "Export", "item": { "x": 1 } }, { "from": "00:30", "title": "Nova", "item": 3 }],
+        });
+        let parsed = ReportJson::read(Some(block)).unwrap();
+        assert_eq!(parsed.moments.len(), 3, "an item of any shape never drops its moment");
+        assert!(parsed.moments.iter().all(|m| m.item_ref().is_none()));
+        let got = moment_sources(&parsed.moments, &source_lines(), 1, 1);
+        assert_eq!(got, ItemSources { decisions: vec![vec![]], actions: vec![vec![]] });
+    }
+
+    /// Review Focus 2: lists read from the Markdown are not the block's, so the positions the
+    /// block's moments name are forgotten; the moments stay as suggestions.
+    #[test]
+    fn the_markdown_fallback_forgets_the_items() {
+        let answer =
+            "## Décisions\n- Garder Postgres\n\n```json\n{\"moments\":[{\"from\":\"00:10\",\"title\":\"x\",\"item\":\"d1\"}]}\n```";
+        let (_, parsed) = read_answer(answer, "claude-code");
+        assert_eq!(parsed.decisions, ["Garder Postgres"]);
+        assert_eq!(parsed.moments.len(), 1);
+        assert_eq!(parsed.moments[0].item_ref(), None);
+        // A block that lists both is the answer: its items stay.
+        let listed = "## Décisions\n- Garder Postgres\n\n```json\n{\"decisions\":[\"Garder Postgres\"],\"actions\":[],\
+                      \"moments\":[{\"from\":\"00:10\",\"title\":\"x\",\"item\":\"d1\"}]}\n```";
+        let (_, parsed) = read_answer(listed, "claude-code");
+        assert_eq!(parsed.moments[0].item_ref(), Some(ItemRef::Decision(0)));
     }
 
     fn answer_with(block: &serde_json::Value) -> String {

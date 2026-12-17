@@ -216,6 +216,11 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
   actions: "Keep" saves one as an extract, "Dismiss" drops it, and nothing becomes an extract
   without you. Asides are never in a chapter or a suggestion. A confidential meeting gets chapters
   only from the local AI, and never a suggested extract.
+- **Sourced summaries**: each decision and action of a summary points at the sentences it comes
+  from, with no extra AI call. In the Summary tab, ▶ plays them when the audio is kept and "Show in
+  the transcript" opens the transcript at them, highlighted; the Decisions & actions and project
+  pages link to them too. A decision gets them only when its line is the summary's own wording;
+  editing the summary by hand keeps them, writing it again replaces them.
 - **Share a meeting with another Sténo user**: in a meeting's export menu, "Share as a Sténo
   file…" asks whether the transcript goes in, then saves a `.steno` file (summary with its https
   links to code and tools, decisions, actions with their checks, participants' names and, when

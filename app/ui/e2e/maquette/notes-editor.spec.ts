@@ -49,6 +49,9 @@ test('the / menu inserts a table by keyboard', async ({ page }) => {
   const body = await newNote(page);
   await page.keyboard.type('/tab');
   await expect(page.getByRole('option', { name: 'Tableau' })).toBeVisible();
+  // CodeMirror ignores Enter for `interactionDelay` (75 ms) after the menu opens, so a fast
+  // machine would type a newline instead of picking the option.
+  await page.waitForTimeout(150);
   await page.keyboard.press('Enter');
   await expect(body.locator('.cm-table').first()).toBeVisible();
   // Escape closes the menu and the focus stays in the editor.

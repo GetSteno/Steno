@@ -1466,3 +1466,37 @@ fn memos_migration_keeps_existing_data() {
         0
     );
 }
+
+#[test]
+fn item_sources_migration() {
+    use rusqlite_migration::{M, Migrations};
+    let mut conn = Connection::open_in_memory().unwrap();
+    conn.pragma_update(None, "foreign_keys", "ON").unwrap();
+    // Every migration before `033_summary_sources.sql`, the last one.
+    Migrations::new(MIGRATIONS[..MIGRATIONS.len() - 1].iter().map(|sql| M::up(sql)).collect()).to_latest(&mut conn).unwrap();
+    conn.execute_batch(
+        "INSERT INTO meetings (id, title, started_at, status, confidential) VALUES ('m', 'Daily', '2026-11-02T09:30:00+01:00', 'done', 0);
+         INSERT INTO segments (id, meeting_id, seq, ts, channel, speaker, text) VALUES (1, 'm', 1, '2026-11-02T09:31:00+01:00', 'them', 'Eux-1', 'On livre vendredi.');
+         INSERT INTO segments (id, meeting_id, seq, ts, channel, speaker, text) VALUES (2, 'm', 2, '2026-11-02T09:32:00+01:00', 'them', 'Eux-1', 'Je publie la note.');
+         INSERT INTO decisions (id, meeting_id, text) VALUES (1, 'm', 'Livrer vendredi');
+         INSERT INTO actions (id, meeting_id, text) VALUES (1, 'm', 'Publier la note');",
+    )
+    .unwrap();
+    migrations().to_latest(&mut conn).unwrap();
+    let count = |table: &str| -> i64 { conn.query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |r| r.get(0)).unwrap() };
+    assert_eq!((count("decision_sources"), count("action_sources")), (0, 0), "existing data gets no source");
+
+    for s in [1, 2] {
+        conn.execute("INSERT INTO decision_sources (decision_id, segment_id) VALUES (1, ?1)", [s]).unwrap();
+        conn.execute("INSERT INTO action_sources (action_id, segment_id) VALUES (1, ?1)", [s]).unwrap();
+    }
+    assert_eq!((count("decision_sources"), count("action_sources")), (2, 2));
+    assert!(conn.execute("INSERT INTO action_sources (action_id, segment_id) VALUES (1, 1)", []).is_err(), "a pair is stored once");
+    assert!(conn.execute("INSERT INTO action_sources (action_id, segment_id) VALUES (99, 1)", []).is_err(), "no row without its action");
+
+    conn.execute("DELETE FROM segments WHERE id = 1", []).unwrap();
+    assert_eq!((count("decision_sources"), count("action_sources")), (1, 1), "the sentence takes its rows with it");
+    conn.execute("DELETE FROM decisions WHERE id = 1", []).unwrap();
+    conn.execute("DELETE FROM actions WHERE id = 1", []).unwrap();
+    assert_eq!((count("decision_sources"), count("action_sources")), (0, 0), "the item takes its rows with it");
+}

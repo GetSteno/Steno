@@ -5,6 +5,7 @@ mod domain;
 mod drain;
 mod extracts;
 mod instant_tests;
+mod item_sources;
 mod jobs;
 mod maintenance;
 mod meeting_audio;
@@ -52,7 +53,7 @@ use rusqlite_migration::{M, Migrations};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-const MIGRATIONS: &[&str] = &[
+pub(crate) const MIGRATIONS: &[&str] = &[
     include_str!("migrations/001_init.sql"),
     include_str!("migrations/002_call_app.sql"),
     include_str!("migrations/003_context.sql"),
@@ -84,6 +85,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("migrations/030_person_merges.sql"),
     include_str!("migrations/031_meeting_origins.sql"),
     include_str!("migrations/032_memos.sql"),
+    include_str!("migrations/033_summary_sources.sql"),
 ];
 
 fn migrations() -> Migrations<'static> {

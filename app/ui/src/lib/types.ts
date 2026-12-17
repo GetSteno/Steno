@@ -235,7 +235,12 @@ export type Decision = {
   replaced_by?: string | null;
   /** Title of its meeting, given by `list_decisions` only. */
   meeting_title?: string | null;
+  /** Transcript sentences its summary names; absent when none. */
+  source?: ItemSource;
 };
+
+/** Transcript sentences a decision or an action comes from: in transcript order, never an aside or an echo. */
+export type ItemSource = { segment_ids: number[]; t0: number | null; t1: number | null };
 
 export type Action = {
   id: number;
@@ -250,6 +255,8 @@ export type Action = {
   meeting_started_at?: string;
   /** Dernière vérification par l'agent : une proposition que l'utilisateur confirme. */
   check?: ActionCheck;
+  /** Transcript sentences its summary names; absent when none. */
+  source?: ItemSource;
 };
 
 export type ActionCheck = {

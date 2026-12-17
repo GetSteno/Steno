@@ -359,6 +359,16 @@ async fn daily_complete_compte_rendu_et_correlation() {
             && x.sentences.iter().all(|y| segs.iter().any(|s| s.id == y.segment_id && !s.private && !s.is_echo)))
     );
     assert!(c.list_extracts(Some(&id), None).unwrap().is_empty(), "nothing saved without the user");
+    // #1099: the moments that name an item are its sources: the decision and the APP-1234 action
+    // point at sentences that were said.
+    for source in [
+        dec.iter().find(|d| d.text.contains("verrou de créneau")).unwrap().source.as_ref(),
+        actions.iter().find(|a| a.text.contains("APP-1234")).unwrap().source.as_ref(),
+    ] {
+        let source = source.expect("a source");
+        assert!(!source.segment_ids.is_empty());
+        assert!(source.segment_ids.iter().all(|i| segs.iter().any(|s| s.id == *i && !s.private && !s.is_echo)), "{source:?}");
+    }
     let md = c.export_meeting_as(&id, "markdown").unwrap();
     assert!(md.contains("## Chapitres") && md.contains("### Export Brindille"), "{md}");
 
@@ -439,6 +449,11 @@ async fn confidential_daily_gets_local_chapters_and_no_suggestion() {
     assert!(job["json_schema"]["properties"]["topics"].is_object(), "the local AI is asked for topics");
     assert_said_chapters(&c, &id, &["Ouverture", "Verrou de créneau"]);
     assert!(c.list_extract_suggestions(&id).unwrap().is_empty());
+    // #1099: sources are kept for a confidential meeting (they point inside it). This only tests the
+    // wiring with the fake `steno-llm`, which emits a moment with an `item`: the real local AI decodes
+    // under a schema without `moments`, so its summaries get no sources (ruling R4).
+    let decisions = c.db().decisions(&id).unwrap();
+    assert!(decisions[0].source.as_ref().is_some_and(|s| !s.segment_ids.is_empty()), "{decisions:?}");
     c.shutdown();
 }
 

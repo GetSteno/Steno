@@ -237,6 +237,12 @@ propose un message à coller dans le chat de l'appel. Détails dans
   l'enregistre comme extrait, « Écarter » l'abandonne, et rien ne devient un extrait sans vous. Les
   apartés ne sont jamais dans un chapitre ni dans une suggestion. Une réunion confidentielle n'a de
   chapitres que de l'IA locale, et jamais d'extrait suggéré.
+- **Comptes rendus sourcés** : chaque décision et action d'un compte rendu renvoie aux phrases
+  d'où elle vient, sans appel IA supplémentaire. Dans l'onglet Compte rendu, ▶ les fait écouter
+  quand l'audio est gardé et « Voir dans la transcription » ouvre la transcription sur elles,
+  surlignées ; les pages Décisions & actions et projet y renvoient aussi. Une décision n'en a que
+  si sa ligne garde le texte du compte rendu ; modifier le compte rendu à la main les garde, le
+  rédiger à nouveau les remplace.
 - **Partager une réunion avec un autre utilisateur de Sténo** : dans le menu d'export d'une
   réunion, « Partager en fichier Sténo… » demande si la transcription en fait partie, puis
   enregistre un fichier `.steno` (compte rendu avec ses liens https vers le code et les outils,

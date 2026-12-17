@@ -126,6 +126,16 @@ mod tests {
         assert!(!i.markdown.contains("Procédure : recherche croisée"));
     }
 
+    #[test]
+    fn the_summary_procedure_asks_which_item_each_moment_supports() {
+        let (_, builtin) = super::PLAYBOOKS.iter().find(|(name, _)| *name == "compte-rendu").unwrap();
+        for needle in
+            ["\"item\": \"d1\"", "\"a2\"", "moments", "en comptant toutes les entrées de la liste, y compris celles qui ont `continues`"]
+        {
+            assert!(builtin.contains(needle), "{needle}");
+        }
+    }
+
     /// The common instructions name every procedure Sténo ships, and no single call app or
     /// operating system: they are sent with every meeting, whatever the app and the computer.
     #[test]

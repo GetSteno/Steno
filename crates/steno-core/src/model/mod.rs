@@ -490,6 +490,21 @@ pub struct Decision {
     /// Title of its meeting, given by `list_decisions` only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub meeting_title: Option<String>,
+    /// Transcript sentences the decision comes from, when its summary named them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<ItemSource>,
+}
+
+/// Transcript sentences a decision or an action of a summary comes from (issue #1099).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ItemSource {
+    /// Ids of the sentences, in transcript order. Sentences that became an aside, an echo or were
+    /// deleted are left out.
+    pub segment_ids: Vec<i64>,
+    /// Earliest start of the sentences, in seconds on the meeting's timeline.
+    pub t0: Option<f64>,
+    /// Latest end of the sentences (their start when one has no end).
+    pub t1: Option<f64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -511,6 +526,9 @@ pub struct Action {
     /// Last agent check of the action, a suggestion the user confirms (`check_project_actions`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub check: Option<ActionCheck>,
+    /// Transcript sentences the action comes from, when its summary named them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<ItemSource>,
 }
 
 /// Action about to be saved with its meeting's summary.

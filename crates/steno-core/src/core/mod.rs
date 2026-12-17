@@ -32,6 +32,8 @@ mod session;
 pub(crate) use session::RESUMABLE;
 mod share;
 mod share_selection;
+#[cfg(test)]
+mod sources_tests;
 mod system;
 mod tags;
 #[cfg(test)]

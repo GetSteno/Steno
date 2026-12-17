@@ -122,6 +122,7 @@ pub(super) fn action_row(r: &Row<'_>) -> rusqlite::Result<Action> {
             }),
             None => None,
         },
+        source: None,
     })
 }
 

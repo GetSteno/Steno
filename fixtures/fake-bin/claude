@@ -126,10 +126,11 @@ if "Compte rendu à rédiger" in prompt:
         (first("on décide"), "Décision sur le verrou"),
         ("99:99", "Sujet qui ne commence nulle part"),
     ] if at]
-    moments = [{"from": at, "to": "", "title": d} for at, d in [(first("on décide"), (decisions or [""])[0])] if at and d]
+    # Each moment names what it supports (the decision `d1`, the APP-1234 action `a1`: it comes first).
+    moments = [{"from": at, "to": "", "title": d, "item": "d1"} for at, d in [(first("on décide"), (decisions or [""])[0])] if at and d]
     fix = first("corrige le APP-1234")
     if fix:
-        moments.append({"from": first("tu peux corriger") or fix, "to": fix, "title": "Corriger le APP-1234 (verrou de créneau)"})
+        moments.append({"from": first("tu peux corriger") or fix, "to": fix, "title": "Corriger le APP-1234 (verrou de créneau)", "item": "a1"})
     data = {"decisions": decisions, "actions": actions, "speakers": {"Eux-1": "Marie"}, "topics": topics, "moments": moments}
     finish(md + "\n```json\n" + json.dumps(data, ensure_ascii=False) + "\n```\n")
 

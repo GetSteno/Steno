@@ -84,6 +84,11 @@ test('réunion complète : écoute manuelle, demandes, compte rendu, corrélatio
   await expect(detail.locator('details.ctxbox summary')).toContainText('contexte · 1 document · format choisi');
   const actions = detail.locator('ul.actions');
   await expect(actions.locator('li', { hasText: 'APP-1234' })).toContainText('Marie');
+  // The agent's moments name the action they support: its row shows where it comes from.
+  const sourced = actions.locator('li', { hasText: 'APP-1234' }).getByRole('button', { name: /^Voir dans la transcription/ });
+  await sourced.click();
+  await expect(detail.locator('li.seg.source').first()).toBeVisible();
+  await detail.getByRole('tab', { name: /Compte rendu/ }).click();
 
   // Corrélation → version 2.
   await detail.getByRole('button', { name: 'Corréler' }).click();

@@ -21,7 +21,10 @@
   import SpeakingTime from './SpeakingTime.svelte';
 
   // `focusId`: the sentence to open at (`?segment=<id>`, a Search result).
-  let { detail, focusId }: { detail: MeetingDetail; focusId?: string } = $props();
+  // `sourceIds`: the sentences a decision or an action comes from (`?sources=3,4`, from the Summary
+  // tab), highlighted while the address names them.
+  let { detail, focusId, sourceIds }: { detail: MeetingDetail; focusId?: string; sourceIds?: string } = $props();
+  const sources = $derived(new Set((sourceIds ?? '').split(',').map((x) => x.trim()).filter(Boolean)));
   const m = $derived(detail.meeting);
   // The id string, not `m.id`: the page replaces `detail` on every reload, and an effect reading
   // `m.id` would refetch the whole transcript each time.
@@ -565,7 +568,7 @@
       {#if chapter}
         <li class="chapter" data-chapter-heading={chapter.id}><h3>{chapter.title}</h3></li>
       {/if}
-      <li class="seg" class:cont={sameAsPrev} class:private={s.private} class:cmdseg={!!s.request_id} class:flash={flashed === s.id} data-segment={s.id} style="--c: {speakerColor(s.speaker)}">
+      <li class="seg" class:cont={sameAsPrev} class:private={s.private} class:cmdseg={!!s.request_id} class:flash={flashed === s.id} class:source={sources.has(String(s.id))} data-segment={s.id} style="--c: {speakerColor(s.speaker)}">
         {#if canPlay(meetingId, s.t0, s.private, s.id)}
           <button class="ts play" onclick={() => s.t0 != null && playFrom(s.t0)} title={t('Écouter à partir d’ici ({offset} depuis le début)', { offset: offset(s.t0) })} aria-label={t('Écouter à partir de {time}', { time: timeS(s.ts) })}><time datetime={s.ts}>{timeS(s.ts)}</time><Icon name="play" size={10} /></button>
         {:else}
@@ -763,6 +766,8 @@
   .seg:focus { outline: none; }
   .seg .text { transition: background 600ms var(--ease), box-shadow 600ms var(--ease); }
   .seg.flash .text, .seg:focus-visible .text { border-radius: 6px; background: var(--accent-soft-2); box-shadow: 0 0 0 3px var(--accent-soft-2); }
+  /* The sources of a decision or an action (`?sources=`): highlighted for as long as the address names them. */
+  .seg.source .text { border-radius: 6px; background: var(--accent-soft-2); box-shadow: 0 0 0 3px var(--accent-soft-2); }
   .priv { display: inline-flex; align-items: center; gap: 3px; font-style: normal; font-size: var(--fs-micro); color: var(--text-2); margin-right: 4px; padding: 0 6px; border-radius: var(--r-pill); background: var(--surface-2); }
   .cmd {
     display: inline-flex;
