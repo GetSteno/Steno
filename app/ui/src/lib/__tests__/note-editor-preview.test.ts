@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { undo } from '@codemirror/commands';
 import { ensureSyntaxTree, syntaxTree, syntaxTreeAvailable } from '@codemirror/language';
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
-import { EditorState } from '@codemirror/state';
+import { EditorState, type Extension } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { createNoteEditor } from '../editor/noteEditor';
 import { LONG_BLOCK, SPLIT_MAX_LINES, noteMarkdown, parseToEnd, startsBlock } from '../editor/noteMarkdown';
@@ -427,23 +427,35 @@ describe('live preview', () => {
       }
     }, FUZZ_TIMEOUT_MS);
 
-  it('a key typed after a blank line, a long list and a paragraph cut before them reparses in under 5 ms', () => {
+  it('a key typed after a blank line, a long list and a paragraph cut before them reparses about as fast as stock markdown', () => {
     // A paragraph with cuts, a blank line, 12,000 list items (300 KB), a blank line, a short
     // paragraph: the old tree is reused up to the last blank line, not up to the earlier cut.
+    // Compared with stock `@lezer/markdown` on the same document and keys, so the check does not
+    // depend on the speed of the machine (without the fix: 52 ms against 1.8 ms).
     const prose = Array.from({ length: 400 }, (_, i) => `Relevé ${i} du carnet : arrosage, semis et outils du jardin partagé.`);
     const items = Array.from({ length: 12_000 }, (_, i) => `- point ${i} de la liste`);
-    let state = EditorState.create({ doc: [...prose, '', ...items, '', 'Fin du carnet.'].join('\n'), extensions: [noteMarkdown] });
-    expect(ensureSyntaxTree(state, state.doc.length, 10_000)).not.toBeNull();
-    state = state.update({}).state;
-    const runs: number[] = [];
-    for (let i = 0; i < 9; i++) {
-      const start = performance.now();
-      state = state.update({ changes: { from: state.doc.length, insert: 'x' } }).state;
-      runs.push(performance.now() - start);
-      expect(syntaxTree(state).length).toBe(state.doc.length);
-    }
-    runs.sort((a, b) => a - b);
-    expect(runs[4]).toBeLessThan(5);
+    const doc = [...prose, '', ...items, '', 'Fin du carnet.'].join('\n');
+    const median = (extensions: Extension) => {
+      let state = EditorState.create({ doc, extensions });
+      expect(ensureSyntaxTree(state, state.doc.length, 10_000)).not.toBeNull();
+      state = state.update({}).state;
+      const runs: number[] = [];
+      let complete = true;
+      // The first keys warm the parser up and are not measured.
+      for (let i = 0; i < 12; i++) {
+        const start = performance.now();
+        state = state.update({ changes: { from: state.doc.length, insert: 'x' } }).state;
+        if (i >= 3) runs.push(performance.now() - start);
+        complete &&= syntaxTree(state).length === state.doc.length;
+      }
+      runs.sort((a, b) => a - b);
+      return { median: runs[4], complete };
+    };
+    const stock = median(markdown({ base: markdownLanguage })).median;
+    const { median: wrapper, complete } = median(noteMarkdown);
+    expect(wrapper, `wrapper ${wrapper} ms, stock ${stock} ms`).toBeLessThanOrEqual(2 * stock + 1);
+    // Still complete: the next keys reuse it too.
+    expect(complete).toBe(true);
   });
 
   it('decorating a 3 KB range of a 1 MiB single-line document takes under 5 ms', () => {
