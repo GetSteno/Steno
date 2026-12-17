@@ -47,7 +47,7 @@
   {#if !list.length}
     <div class="empty">
       <Icon name="ask" size={24} stroke={1.5} />
-      <h2>{t('Aucune demande')}</h2>
+      <h3>{t('Aucune demande')}</h3>
       <p class="small">{t('Pendant une réunion, dites « {phrase}… » ou tapez votre question.', { phrase: searchVoice() })}</p>
     </div>
   {:else}

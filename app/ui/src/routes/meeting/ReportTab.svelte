@@ -445,7 +445,7 @@
     </div>
     {#if editing}
       <section class="editor" aria-labelledby="rp-edit-h">
-        <h2 class="bh" id="rp-edit-h"><Icon name="pencil" size={15} />{t('Modifier le compte rendu')}</h2>
+        <h3 class="bh" id="rp-edit-h"><Icon name="pencil" size={15} />{t('Modifier le compte rendu')}</h3>
         <label class="lbl-p" for="rp-edit">{t('Texte (Markdown)')}</label>
         <textarea id="rp-edit" class="input" bind:value={draft} rows="24" spellcheck="true"></textarea>
         <p class="faint small hint">{t('Le texte modifié remplace l’ancien dans les exports, la copie pour Teams, Slack ou un mail, les fichiers .steno et steno mcp. Les cases des actions et la page Décisions & actions ne changent pas : elles gardent ce que le compte rendu avait écrit.')}</p>
@@ -454,24 +454,24 @@
     <article class="report" aria-busy={busy ? 'true' : undefined} lang={reportLang(m.project_id)}>
       {#if changes}
         <section class="rcard chg" aria-labelledby="rp-chg">
-          <h2 class="rc-h" id="rp-chg"><span class="rc-ic"><Icon name="warn" size={14} stroke={1.8} /></span>{t('Changements importants')}</h2>
+          <h3 class="rc-h" id="rp-chg"><span class="rc-ic"><Icon name="warn" size={14} stroke={1.8} /></span>{t('Changements importants')}</h3>
           <div class="rc-body"><Markdown source={changes.body} /></div>
         </section>
       {/if}
       {#if brief}
         <section class="brief" aria-labelledby="rp-brief">
-          <h2 class="brief-h" id="rp-brief"><Icon name="ask" size={14} stroke={1.8} />{brief.heading}</h2>
+          <h3 class="brief-h" id="rp-brief"><Icon name="ask" size={14} stroke={1.8} />{brief.heading}</h3>
           <div class="brief-body"><Markdown source={brief.body} /></div>
         </section>
       {/if}
 
       {#if decisions}
         <section class="rcard dec" aria-labelledby="rp-dec">
-          <h2 class="rc-h" id="rp-dec">
+          <h3 class="rc-h" id="rp-dec">
             <span class="rc-ic"><Icon name="flag" size={14} stroke={1.8} /></span>
             {t('Décisions')}
             {#if countItems(decisions.body)}<span class="bc">{countItems(decisions.body)}</span>{/if}
-          </h2>
+          </h3>
           <div class="rc-body">
             {#if sourcedDecisions}
               <ul class="dec-items">
@@ -491,11 +491,11 @@
 
       {#if liveActions}
         <section class="rcard act" aria-labelledby="rp-act">
-          <h2 class="rc-h" id="rp-act">
+          <h3 class="rc-h" id="rp-act">
             <span class="rc-ic"><Icon name="checkcircle" size={14} stroke={1.8} /></span>
             {t('Actions')}
             <span class="bc" title={t('{open} à faire sur {total}', { open: openCount, total: liveActions.length })}>{liveActions.length - openCount}/{liveActions.length}</span>
-          </h2>
+          </h3>
           <ul class="actions">
             {#each liveActions as a (a.id)}
               <li class:done={statusOf(a) === 'done'}>
@@ -511,10 +511,10 @@
         </section>
       {:else if mdActions}
         <section class="rcard act" aria-labelledby="rp-act">
-          <h2 class="rc-h" id="rp-act">
+          <h3 class="rc-h" id="rp-act">
             <span class="rc-ic"><Icon name="checkcircle" size={14} stroke={1.8} /></span>
             {t('Actions')}
-          </h2>
+          </h3>
           <div class="rc-body md-actions"><Markdown source={mdActions.body} /></div>
         </section>
       {/if}
@@ -527,7 +527,7 @@
 
     {#if detail.refs.length}
       <section class="block">
-        <h2 class="bh">{t('Liens avec le code et les outils')} <span class="bc">{detail.refs.length}</span></h2>
+        <h3 class="bh">{t('Liens avec le code et les outils')} <span class="bc">{detail.refs.length}</span></h3>
         <ul class="refs card">
           {#each detail.refs as r (r.id)}
             <li>
@@ -551,7 +551,7 @@
 
     {#if detail.drafts.length}
       <section class="block">
-        <h2 class="bh">{t('Brouillons')}</h2>
+        <h3 class="bh">{t('Brouillons')}</h3>
         <p class="faint small">{t('Jamais publiés par Sténo : copiez-les si vous voulez les utiliser.')}</p>
         {#each detail.drafts as d (d.id)}
           <div class="draft card">
@@ -570,17 +570,17 @@
     <div class="empty">
       <Icon name="note" size={24} stroke={1.5} />
       {#if m.confidential && !capabilities.confidential_summary}
-        <h2>{t('Réunion confidentielle')}</h2>
+        <h3>{t('Réunion confidentielle')}</h3>
         <p>{t('Aucun compte rendu : aucun appel à une IA qui quitte l’ordinateur. L’IA locale peut le rédiger sur cet ordinateur (Réglages → Agent IA → IA locale, et Réglages → Confidentialité).')}</p>
       {:else if m.confidential && m.status !== 'live' && m.status !== 'processing' && !busy && failure?.kind !== 'report'}
-        <h2>{t('Réunion confidentielle')}</h2>
+        <h3>{t('Réunion confidentielle')}</h3>
         <p>{t('Le compte rendu est rédigé sur cet ordinateur par l’IA locale, jamais par l’agent IA choisi.')}</p>
         <button class="btn primary" onclick={regenerate}>{t('Générer le compte rendu avec l’IA locale')}</button>
       {:else if m.status === 'live'}
-        <h2>{t('Réunion en cours')}</h2>
+        <h3>{t('Réunion en cours')}</h3>
         <p>{t('Le compte rendu se rédige une fois la réunion terminée.')}</p>
       {:else if quota}
-        <h2>{t('Compte rendu en attente de quota')}</h2>
+        <h3>{t('Compte rendu en attente de quota')}</h3>
         <p>{quotaText} {t('La transcription est conservée ; vous pouvez aussi choisir un autre agent dans les réglages.')}</p>
         <button class="btn primary" onclick={retryNow}>{t('Réessayer maintenant')}</button>
         {#if alternatives.length}
@@ -592,25 +592,25 @@
           </div>
         {/if}
       {:else if remaining > 0}
-        <h2>{t('Rédaction du compte rendu dans')} <span class="tnum">{countdown}</span></h2>
+        <h3>{t('Rédaction du compte rendu dans')} <span class="tnum">{countdown}</span></h3>
         <p>{t('Vous pouvez encore ajouter du contexte, des documents ou choisir le format ci-dessous. Chaque modification laisse au moins 30 s de plus.')}</p>
         <button class="btn primary" onclick={writeNow}>{t('Rédiger maintenant')}</button>
       {:else if m.status === 'processing' || busy}
-        <h2>{t('Compte rendu en préparation…')}</h2>
+        <h3>{t('Compte rendu en préparation…')}</h3>
         <p>{t('Il apparaîtra ici dès qu’il sera prêt.')}</p>
       {:else if failure?.kind === 'report'}
-        <h2>{t('Le compte rendu n’a pas pu être rédigé')}</h2>
+        <h3>{t('Le compte rendu n’a pas pu être rédigé')}</h3>
         {#if failure.error}<p class="why">{failure.error}</p>{/if}
         <button class="btn primary" onclick={regenerate}>{t('Réessayer')}</button>
       {:else}
-        <h2>{t('Pas encore de compte rendu')}</h2>
+        <h3>{t('Pas encore de compte rendu')}</h3>
         <p>{t('Rédigez-le quand vous voulez, après avoir ajouté au besoin du contexte ou des documents ci-dessous.')}</p>
         <button class="btn primary" onclick={regenerate}>{t('Générer le compte rendu')}</button>
       {/if}
     </div>
     {#if !m.confidential}
       <section class="ctxempty">
-        <h2 class="bh"><Icon name="paperclip" size={15} />{t('Contexte, documents et format')} <span class="faint small">{t('facultatif')}</span></h2>
+        <h3 class="bh"><Icon name="paperclip" size={15} />{t('Contexte, documents et format')} <span class="faint small">{t('facultatif')}</span></h3>
         {#if m.status === 'processing' && remaining === 0}<p class="faint small hint">{t('Ajouté avant la fin de la préparation, il est pris en compte ; sinon, régénérez le compte rendu ensuite.')}</p>{/if}
         {#key stopDialog.closed}<ContextEditor meetingId={m.id} onchange={(c) => onContext(c, false)} />{/key}
       </section>
@@ -749,6 +749,8 @@
   .ctxempty .hint { margin: -4px 0 10px; }
   .block { margin-top: 34px; }
   .bh { display: flex; align-items: center; gap: 8px; font-size: var(--fs-h3); margin-bottom: 10px; }
+  /* Headings inside « Compte rendu » (h3 under the section's h2), with the look they had as h2. */
+  .bh, .rc-h, .brief-h { line-height: 1.3; }
   .bc { font-size: var(--fs-micro); font-weight: 600; color: var(--text-2); background: var(--surface-2); border-radius: var(--r-pill); padding: 1px 7px; font-variant-numeric: tabular-nums; }
   .actions, .refs { list-style: none; margin: 0; padding: 4px 0; overflow: hidden; }
   .actions { padding: 0; }
