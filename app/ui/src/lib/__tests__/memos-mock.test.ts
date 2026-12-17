@@ -17,10 +17,10 @@ const refuses = async (p: Promise<unknown>) => {
 };
 
 describe('mock memos', () => {
-  it('seeds three made-up notes: in a project, tagged, confidential', async () => {
+  it('seeds four made-up notes: in a project, tagged, confidential, one dated today', async () => {
     const b = fresh();
     const all = await b.invoke<Memo[]>('list_memos');
-    expect(all).toHaveLength(3);
+    expect(all).toHaveLength(4);
     expect(all.some((m) => m.project_id !== null)).toBe(true);
     expect(all.some((m) => m.tags.includes('idée'))).toBe(true);
     expect(all.some((m) => m.confidential)).toBe(true);

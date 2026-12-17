@@ -84,3 +84,26 @@ test('notes: a reference typed with a typo resolves against the real core and ex
     for (const id of ids) await page.request.post('/api/invoke/delete_memo', { data: { id } });
   }
 });
+
+test('the home screen loads against the real core', async ({ page }) => {
+  const invoke = async (cmd: string, data: Record<string, unknown> = {}) => {
+    const r = await page.request.post(`/api/invoke/${cmd}`, { data });
+    expect(r.ok(), `${cmd}: ${await r.text()}`).toBe(true);
+    return r.json();
+  };
+  await invoke('complete_onboarding');
+  let memoId: number | null = null;
+  try {
+    await go(page, '/today');
+    await expect(main(page).getByRole('heading', { name: 'Aujourd’hui', level: 1 })).toBeVisible();
+    const field = main(page).getByRole('textbox', { name: 'Écrire une note…' });
+    await expect(field).toBeVisible();
+    await field.fill('Note écrite depuis l’accueil');
+    await field.press('Enter');
+    await expect(page).toHaveURL(/#\/notes\/\d+/);
+    memoId = Number(/notes\/(\d+)/.exec(page.url())![1]);
+    await expect(main(page).getByRole('textbox', { name: 'Texte de la note' })).toHaveText('Note écrite depuis l’accueil');
+  } finally {
+    if (memoId !== null) await page.request.post('/api/invoke/delete_memo', { data: { id: memoId } });
+  }
+});

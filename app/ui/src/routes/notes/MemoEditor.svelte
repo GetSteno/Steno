@@ -25,7 +25,7 @@
    * `id`: the note, or `null` for a new one. Read once: a new note keeps this editor when its route
    * becomes `/notes/<id>` (`oncreated`), and another note gets another editor.
    */
-  let { id, oncreated, project = null }: { id: number | null; oncreated?: (id: number) => void; project?: number | null } = $props();
+  let { id, oncreated, project = null, focusEnd = false }: { id: number | null; oncreated?: (id: number) => void; project?: number | null; focusEnd?: boolean } = $props();
   const initialId = untrack(() => id);
 
   let title = $state('');
@@ -127,7 +127,14 @@
 
   onMount(() => {
     void load().then(async () => {
-      if (initialId !== null) return;
+      if (initialId !== null) {
+        // Opened from the home screen's capture field: the caret goes after what was typed there.
+        if (focusEnd && memo) {
+          await tick();
+          bodyEditor?.focusEnd();
+        }
+        return;
+      }
       // A new note: the user writes at once (as with the "Nouvelle note" shortcut).
       await tick();
       bodyEditor?.focus();

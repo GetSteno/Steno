@@ -1,0 +1,113 @@
+// The home screen « Aujourd’hui » against the fake backend (mock.ts): its demo day holds the
+// Daily CYGNE meeting (09:30), a note (10:12) and the calendar event « Point d’équipe » (16:30).
+import { expect, test, type Page } from '@playwright/test';
+
+async function openToday(page: Page, at = '2026-11-26T11:40:00+01:00') {
+  await page.clock.install({ time: new Date(at) });
+  await page.goto('/#/today');
+  await expect(page.locator('main').getByRole('heading', { name: 'Aujourd’hui', level: 1 })).toBeVisible();
+}
+const main = (page: Page) => page.locator('main');
+
+test('shows today’s meetings and notes in time order, with the now line', async ({ page }) => {
+  await openToday(page);
+  const day = main(page).getByRole('list', { name: 'La journée' });
+  await expect(day.locator('> li')).toHaveText([
+    /Daily CYGNE/,
+    /Idées pour la reprise sur erreur/,
+    /maintenant · 11:40/,
+    /Point d’équipe/,
+  ]);
+  await expect(main(page).getByRole('region', { name: 'La journée' })).not.toContainText('Revue d\'architecture');
+  await expect(day).not.toContainText('Revue d’architecture');
+});
+
+test('a coming event can be prepared', async ({ page }) => {
+  await openToday(page);
+  const row = main(page).getByRole('list', { name: 'La journée' }).locator('li', { hasText: 'Point d’équipe' });
+  await row.getByRole('button', { name: 'Préparer' }).click();
+  await expect(page).toHaveURL(/#\/meetings\/prevue-\d+/);
+  await expect(main(page).getByRole('region', { name: 'Détail de la réunion' }).getByRole('heading', { name: 'Point d’équipe' })).toBeVisible();
+});
+
+test('capture field creates a note and opens it', async ({ page }) => {
+  await openToday(page);
+  await main(page).getByRole('textbox', { name: 'Écrire une note…' }).fill('Penser au budget');
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/#\/notes\/\d+/);
+  const body = main(page).getByRole('region', { name: 'Détail de la note' }).getByRole('textbox', { name: 'Texte de la note' });
+  await expect(body).toHaveText('Penser au budget');
+  await expect(body).toBeFocused();
+  await page.keyboard.type(' des balises');
+  await expect(body).toHaveText('Penser au budget des balises');
+});
+
+test('capture field: Enter during composition does nothing; Enter twice creates one note', async ({ page }) => {
+  await openToday(page);
+  const field = main(page).getByRole('textbox', { name: 'Écrire une note…' });
+  await field.fill('Brouillon');
+  await field.dispatchEvent('keydown', { key: 'Enter', isComposing: true });
+  await expect(page).toHaveURL(/#\/today/);
+  await expect(field).toHaveValue('Brouillon');
+
+  await field.fill('Une seule note rapide');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/#\/notes\/\d+/);
+  await page.goto('/#/notes');
+  const list = main(page).getByRole('region', { name: 'Liste des notes' });
+  await expect(list.getByRole('link', { name: /Une seule note rapide/ })).toHaveCount(1);
+});
+
+test('empty Enter opens a new note; Escape clears', async ({ page }) => {
+  await openToday(page);
+  const field = main(page).getByRole('textbox', { name: 'Écrire une note…' });
+  await field.fill('à effacer');
+  await field.press('Escape');
+  await expect(field).toHaveValue('');
+  await field.press('Enter');
+  await expect(page).toHaveURL(/#\/notes\/new/);
+});
+
+test('open actions: checking one marks it done', async ({ page }) => {
+  await openToday(page);
+  const rail = main(page).getByRole('region', { name: 'Actions ouvertes' });
+  const text = 'Ajouter la reprise sur erreur dans ms-booking';
+  await expect(rail).toContainText(text);
+  await rail.getByRole('checkbox', { name: `Fait : ${text}` }).check();
+  await expect(rail).not.toContainText(text);
+  await rail.getByRole('link', { name: 'Tout voir' }).click();
+  await expect(page).toHaveURL(/#\/actions/);
+});
+
+test('recent notes: no excerpt for a confidential note', async ({ page }) => {
+  await openToday(page);
+  const rail = main(page).getByRole('region', { name: 'Notes récentes' });
+  const row = rail.getByRole('listitem').filter({ hasText: 'Préparer mon point individuel' });
+  await expect(row).toBeVisible();
+  await expect(row.getByText('Confidentielle')).toBeAttached();
+  await expect(main(page)).not.toContainText('charge de travail');
+});
+
+test('empty day', async ({ page }) => {
+  // After 16:30 the event is over: delete the meeting and the note of the day through the UI.
+  await openToday(page, '2026-11-26T17:30:00+01:00');
+  await page.goto('/#/meetings/daily-cygne');
+  await main(page).getByRole('button', { name: 'Supprimer la réunion' }).click();
+  await page.getByRole('dialog', { name: 'Supprimer cette réunion ?' }).getByRole('button', { name: 'Supprimer', exact: true }).click();
+  await expect(page).toHaveURL(/#\/meetings$/);
+  await page.goto('/#/notes/4');
+  const editor = main(page).getByRole('region', { name: 'Détail de la note' });
+  await expect(editor.getByRole('textbox', { name: 'Titre de la note' })).toHaveValue('Idées pour la reprise sur erreur');
+  await editor.getByRole('button', { name: 'Actions sur la note' }).focus();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('End');
+  await expect(page.getByRole('menuitem', { name: 'Supprimer' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  const confirm = page.getByRole('dialog', { name: 'Supprimer cette note ?' });
+  await confirm.getByRole('button', { name: 'Supprimer', exact: true }).focus();
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/#\/notes$/);
+  await page.goto('/#/today');
+  await expect(main(page).getByText('Rien encore aujourd’hui.', { exact: true })).toBeVisible();
+});

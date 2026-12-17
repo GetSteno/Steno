@@ -30,6 +30,7 @@
   import TranscriptImportDialog from '../lib/components/TranscriptImportDialog.svelte';
   import TranscriptBatchDialog from '../lib/components/TranscriptBatchDialog.svelte';
   import { isGranolaExportPath, isTranscriptPath, openBatchPath, openTranscriptPath } from '../lib/transcriptImport.svelte';
+  import Today from './Today.svelte';
   import Meetings from './Meetings.svelte';
   import Live from './Live.svelte';
   import Search from './Search.svelte';
@@ -373,7 +374,9 @@
   <main class="content">
     {#key section}
       <div class="view" bind:this={viewEl}>
-        {#if section === 'live'}
+        {#if section === 'today'}
+          <Today />
+        {:else if section === 'live'}
           <Live />
         {:else if section === 'search'}
           <Search />

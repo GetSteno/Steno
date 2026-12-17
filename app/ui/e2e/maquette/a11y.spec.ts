@@ -7,6 +7,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 
 const SCREENS: [string, string][] = [
+  ['today', '/today'],
   ['meetings', '/meetings'],
   ['meeting', '/meetings/daily-cygne'],
   ['transcript', '/meetings/daily-cygne?tab=transcript'],

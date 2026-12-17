@@ -65,6 +65,13 @@
     view?.focus();
   }
 
+  /** Focuses the body with the caret at the end of the document. */
+  export function focusEnd(): void {
+    if (!view) return;
+    view.dispatch({ selection: { anchor: view.state.doc.length }, scrollIntoView: true });
+    view.focus();
+  }
+
   /** The body is the focused element, also while the window itself is in the background. */
   export function hasFocus(): boolean {
     return !!view && view.root.activeElement === view.contentDOM;

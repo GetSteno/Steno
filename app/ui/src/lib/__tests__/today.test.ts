@@ -78,6 +78,11 @@ describe('buildDay', () => {
     expect(day.allDay.map((e) => e.id)).toEqual(['off']);
   });
 
+  it('puts an all-day event with a date-only start on its local day', () => {
+    const day = buildDay({ ...input, events: [event('off', '2026-11-26', { all_day: true }), event('other', '2026-11-27', { all_day: true })] });
+    expect(day.allDay.map((e) => e.id)).toEqual(['off']);
+  });
+
   it('ignores planned meetings and notes of other days, and notes edited today but created before', () => {
     const day = buildDay({
       ...input,

@@ -1,5 +1,6 @@
 // The home screen's day (« Aujourd’hui »): what happened and what is planned on the local calendar
 // day, in time order. Pure functions; the screen calls them.
+import { calendarDate } from './format';
 import type { Meeting, MeetingSummary, Memo, UpcomingEvent } from './types';
 
 export type DayItem =
@@ -11,7 +12,7 @@ export type Day = { allDay: UpcomingEvent[]; items: DayItem[]; nowIndex: number 
 
 /** `iso` falls on the same local calendar day as `now`. */
 export function sameLocalDay(iso: string, now: Date): boolean {
-  const d = new Date(iso);
+  const d = calendarDate(iso); // a date-only value (all-day event) is local midnight, not UTC
   return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
 }
 
