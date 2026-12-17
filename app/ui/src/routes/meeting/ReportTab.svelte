@@ -625,10 +625,6 @@
     padding: 14px 0 12px;
     margin-bottom: 22px;
     border-bottom: 1px solid var(--line);
-    position: sticky;
-    top: 0;
-    background: var(--surface);
-    z-index: 2;
     font-size: var(--fs-ui);
   }
   .ver { width: auto; height: 28px; font-size: var(--fs-meta); max-width: 260px; font-weight: 500; }

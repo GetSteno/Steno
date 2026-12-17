@@ -1,0 +1,241 @@
+// The meeting page as one document (notes first, PR 2): sections instead of tabs, the transcript
+// in a side panel, and every old `?tab=` route still opening the right place. Daily CYGNE (mock
+// data) has notes, a summary with sources, a request (`req-daily-1`) and a transcript.
+import { expect, test, type Page } from '@playwright/test';
+
+const DECISION = 'Le batch de stations (APP-1251) passe en pagination par 500, avec reprise sur erreur.';
+
+const detail = (page: Page) => page.getByRole('region', { name: 'Détail de la réunion' });
+const panel = (page: Page) => page.locator('#transcript-panel');
+const toggle = (page: Page) => detail(page).getByRole('button', { name: 'Transcription', exact: true });
+/** A section's heading, by the section's anchor id (`notes`, `report`, `requests`). */
+const heading = (page: Page, section: string) => detail(page).locator(`#${section}-title`);
+const doc = (page: Page) => detail(page).locator('.detail > .doc');
+
+async function open(page: Page, route = '/meetings/daily-cygne', title: string | RegExp = 'Daily CYGNE') {
+  await page.goto(`/#${route}`);
+  await expect(detail(page).getByRole('heading', { level: 1, name: title })).toBeVisible();
+}
+
+/** Opens another meeting first, so the next `open` mounts Daily CYGNE again. */
+const elsewhere = (page: Page) => open(page, '/meetings/revue-archi-brindille', /Revue d'architecture/);
+
+/** The id of the Daily CYGNE sentence that contains `text`, read from the open panel. */
+async function segmentId(page: Page, text: string): Promise<string> {
+  await open(page, '/meetings/daily-cygne?tab=transcript');
+  const id = await panel(page).locator('.seg', { hasText: text }).getAttribute('data-segment');
+  expect(id).toBeTruthy();
+  return id!;
+}
+
+test.describe('meeting page as one document', () => {
+  test('the page is one document, in order', async ({ page }) => {
+    await open(page);
+    await expect(detail(page).getByRole('tablist')).toHaveCount(0);
+    // The sections' own headings (the summary has headings of its own, « Mes notes » among them).
+    await expect(detail(page).locator('section > h2[id$="-title"]')).toHaveText(['Mes notes', 'Compte rendu', 'Demandes']);
+    await expect(detail(page).getByRole('region', { name: 'Mes notes', exact: true })).toBeVisible();
+    await expect(detail(page).getByRole('region', { name: 'Compte rendu', exact: true })).toBeAttached();
+    await expect(detail(page).getByRole('region', { name: 'Demandes', exact: true })).toBeAttached();
+    // The summary, the notes and the requests are all on the page.
+    await expect(detail(page).getByRole('region', { name: 'En bref' })).toContainText('APP-1251 bloqué');
+    await expect(detail(page).getByLabel('Nouvelle note')).toBeAttached();
+    await expect(detail(page).locator('article.req').first()).toBeAttached();
+    // No transcript is mounted until the panel opens.
+    await expect(detail(page).locator('ol.segs')).toHaveCount(0);
+    await expect(panel(page)).toHaveCount(0);
+  });
+
+  test('each old route opens the right place', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 600 });
+
+    await test.step('?tab=report', async () => {
+      await open(page, '/meetings/daily-cygne?tab=report');
+      await expect(heading(page, 'report')).toBeInViewport();
+      await expect(panel(page)).toHaveCount(0);
+    });
+
+    await test.step('?tab=notes', async () => {
+      await elsewhere(page);
+      await open(page, '/meetings/daily-cygne?tab=notes');
+      await expect(heading(page, 'notes')).toBeInViewport();
+    });
+
+    await test.step('?tab=transcript&segment=…', async () => {
+      const id = await segmentId(page, 'sauf blocage');
+      await elsewhere(page);
+      await open(page, `/meetings/daily-cygne?tab=transcript&segment=${id}`);
+      await expect(panel(page)).toBeVisible();
+      const sentence = panel(page).locator(`.seg[data-segment="${id}"]`);
+      await expect(sentence).toBeInViewport();
+      await expect(sentence).toBeFocused();
+    });
+
+    await test.step('?tab=requests&request=req-daily-1', async () => {
+      await elsewhere(page);
+      await open(page, '/meetings/daily-cygne?tab=requests&request=req-daily-1');
+      const card = detail(page).locator('article.req.focused');
+      await expect(card).toHaveCount(1);
+      await expect(card).toBeInViewport();
+      await expect(card).toContainText('37 timeouts');
+    });
+
+    await test.step('?tab=bogus', async () => {
+      await elsewhere(page);
+      await open(page, '/meetings/daily-cygne?tab=bogus');
+      await expect(detail(page).getByRole('heading', { level: 1, name: 'Daily CYGNE' })).toBeInViewport();
+      await expect.poll(() => doc(page).evaluate((el) => el.scrollTop)).toBe(0);
+      await expect(panel(page)).toHaveCount(0);
+    });
+  });
+
+  test('the Transcription button opens and closes the panel; Back closes it', async ({ page }) => {
+    await open(page);
+    await expect(toggle(page)).toHaveAttribute('aria-expanded', 'false');
+    await expect(toggle(page)).toHaveAttribute('aria-controls', 'transcript-panel');
+    await toggle(page).click();
+    await expect(toggle(page)).toHaveAttribute('aria-expanded', 'true');
+    await expect(panel(page)).toBeVisible();
+    await expect(page).toHaveURL(/tab=transcript/);
+    await expect(panel(page).getByRole('heading', { name: 'Transcription', exact: true })).toBeFocused();
+    await expect(panel(page).getByText('Sténo, cherche les erreurs Datadog sur ms-booking depuis hier soir.')).toBeVisible();
+
+    await panel(page).getByRole('button', { name: 'Fermer la transcription' }).click();
+    await expect(panel(page)).toHaveCount(0);
+    await expect(toggle(page)).toHaveAttribute('aria-expanded', 'false');
+    await expect(toggle(page)).toBeFocused();
+    await expect(page).not.toHaveURL(/tab=/);
+
+    await toggle(page).click();
+    await expect(panel(page)).toBeVisible();
+    await page.goBack();
+    await expect(panel(page)).toHaveCount(0);
+    await expect(page).toHaveURL(/#\/meetings\/daily-cygne$/);
+  });
+
+  test('a summary source opens the panel at its sentences', async ({ page }) => {
+    await page.setViewportSize({ width: 1600, height: 700 });
+    await open(page, '/meetings/daily-cygne?tab=report');
+    const source = detail(page).getByRole('button', { name: `Voir dans la transcription : ${DECISION}`, exact: true });
+    await source.scrollIntoViewIfNeeded();
+    await expect(source).toBeInViewport();
+    const before = await doc(page).evaluate((el) => el.scrollTop);
+    expect(before).toBeGreaterThan(0);
+    await source.click();
+    const sources = panel(page).locator('li.seg.source');
+    await expect(sources).toHaveCount(3);
+    await expect(sources.first()).toContainText('Sur APP-1251, je propose');
+    await expect(sources.first()).toBeFocused();
+    // The document stays where it was.
+    await expect(source).toBeInViewport();
+    expect(Math.abs((await doc(page).evaluate((el) => el.scrollTop)) - before)).toBeLessThan(80);
+  });
+
+  test('Escape closes the panel, but cancels a sentence edit first', async ({ page }) => {
+    await open(page, '/meetings/daily-cygne?tab=transcript');
+    // Pinned by its id: while it is edited, its text is in the field, no longer in the row.
+    const id = await panel(page).locator('.seg', { hasText: 'sauf blocage' }).getAttribute('data-segment');
+    const row = panel(page).locator(`.seg[data-segment="${id}"]`);
+    await row.hover();
+    await row.getByRole('button', { name: 'Corriger cette phrase' }).click();
+    const field = row.getByRole('textbox');
+    await expect(field).toBeFocused();
+    await field.press('Escape');
+    await expect(row.getByRole('textbox')).toHaveCount(0);
+    await expect(panel(page)).toBeVisible();
+
+    const fix = row.getByRole('button', { name: 'Corriger cette phrase' });
+    await expect(fix).toBeFocused();
+    await fix.press('Escape');
+    await expect(panel(page)).toHaveCount(0);
+    await expect(page).not.toHaveURL(/tab=/);
+  });
+
+  test('a note being typed survives opening the panel', async ({ page }) => {
+    await open(page);
+    const note = detail(page).locator('textarea.note').first();
+    await note.click();
+    await note.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(el.value.length, el.value.length));
+    await note.pressSequentially(' Relancer Malo.');
+    await toggle(page).click();
+    await expect(panel(page)).toBeVisible();
+    await panel(page).getByRole('button', { name: 'Fermer la transcription' }).click();
+    await expect(panel(page)).toHaveCount(0);
+    await expect(note).toHaveValue(/Relancer Malo\.$/);
+    // Saved: the meeting opened again shows it.
+    await page.getByRole('region', { name: 'Liste des réunions' }).getByRole('link', { name: /Revue d'architecture/ }).click();
+    await expect(detail(page).getByRole('heading', { level: 1, name: /Revue d'architecture/ })).toBeVisible();
+    await page.getByRole('region', { name: 'Liste des réunions' }).getByRole('link', { name: /Daily CYGNE/ }).click();
+    await expect(detail(page).locator('textarea.note').first()).toHaveValue(/Relancer Malo\.$/);
+  });
+
+  test('expand and shrink', async ({ page }) => {
+    await page.setViewportSize({ width: 1600, height: 900 });
+    await open(page, '/meetings/daily-cygne?tab=transcript');
+    const expand = panel(page).getByRole('button', { name: 'Agrandir la transcription' });
+    await expect(expand).toHaveAttribute('aria-pressed', 'false');
+    await expect(heading(page, 'report')).toBeVisible();
+    await expand.click();
+    await expect(heading(page, 'report')).toBeHidden();
+    const shrink = panel(page).getByRole('button', { name: 'Réduire la transcription' });
+    await expect(shrink).toHaveAttribute('aria-pressed', 'true');
+    await shrink.click();
+    await expect(heading(page, 'report')).toBeVisible();
+  });
+
+  test('side by side when wide, over the page when narrow', async ({ page }) => {
+    await page.setViewportSize({ width: 1600, height: 900 });
+    await open(page, '/meetings/daily-cygne?tab=transcript');
+    await expect(panel(page)).toBeVisible();
+    const p = (await panel(page).boundingBox())!;
+    const d = (await doc(page).boundingBox())!;
+    expect(d.x + d.width).toBeLessThanOrEqual(p.x + 1);
+
+    await page.setViewportSize({ width: 860, height: 700 });
+    await open(page, '/meetings/daily-cygne');
+    await toggle(page).click();
+    await expect(panel(page)).toBeVisible();
+    const pn = (await panel(page).boundingBox())!;
+    const dn = (await doc(page).boundingBox())!;
+    expect(pn.x).toBeLessThan(dn.x + dn.width);
+    expect(pn.x + pn.width).toBeGreaterThan(dn.x);
+    const close = panel(page).getByRole('button', { name: 'Fermer la transcription' });
+    await expect(close).toBeInViewport();
+    await close.click();
+    await expect(panel(page)).toHaveCount(0);
+    await expect(toggle(page)).toBeFocused();
+  });
+
+  test('live meeting: sentences keep arriving in the open panel', async ({ page }) => {
+    await page.goto('/#/meetings');
+    await expect(page.getByRole('region', { name: 'Liste des réunions' })).toBeVisible();
+    const id = await page.evaluate(() => {
+      const mock = (window as unknown as { __stenoMock: { startListening(): boolean; live: { meeting: { id: string } | null } } }).__stenoMock;
+      mock.startListening();
+      return mock.live.meeting!.id;
+    });
+    await page.goto(`/#/meetings/${id}?tab=transcript`);
+    await expect(panel(page)).toBeVisible();
+    await heading(page, 'requests').scrollIntoViewIfNeeded();
+    await expect(heading(page, 'requests')).toBeInViewport();
+    const count = () => panel(page).locator('li.seg').count();
+    const before = await count();
+    await page.evaluate(() => (window as unknown as { __stenoMock: { say(t: string): boolean } }).__stenoMock.say('Une phrase dite pendant que le document défile.'));
+    await expect.poll(count).toBeGreaterThan(before);
+    await expect(panel(page).getByText('Une phrase dite pendant que le document défile.')).toBeAttached();
+    await expect(heading(page, 'requests')).toBeInViewport();
+  });
+
+  test('planned meeting: no Transcription button', async ({ page }) => {
+    await page.goto('/#/meetings');
+    await expect(page.getByRole('region', { name: 'Liste des réunions' })).toBeVisible();
+    await page.getByRole('button', { name: 'Prévoir' }).click();
+    const dlg = page.getByRole('dialog', { name: 'Prévoir une réunion' });
+    await dlg.getByLabel('Titre de la réunion').fill('Atelier tarifs');
+    await dlg.getByRole('button', { name: 'Prévoir' }).click();
+    await expect(detail(page).getByRole('heading', { level: 1, name: 'Atelier tarifs' })).toBeVisible();
+    await expect(detail(page).getByRole('button', { name: 'Démarrer l’écoute' })).toBeVisible();
+    await expect(toggle(page)).toHaveCount(0);
+    await expect(heading(page, 'report')).toHaveCount(0);
+  });
+});

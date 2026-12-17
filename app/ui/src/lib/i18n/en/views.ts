@@ -143,6 +143,10 @@ const en: Record<string, string> = {
   'Compte rendu': 'Summary',
   'Transcription': 'Transcript',
   'Demandes': 'Requests',
+  'Mes notes': 'My notes',
+  'Fermer la transcription': 'Close the transcript',
+  'Agrandir la transcription': 'Expand the transcript',
+  'Réduire la transcription': 'Shrink the transcript',
   // Notes (hors réunion)
   'Liste des notes': 'Notes list',
   'Rechercher dans les notes': 'Search notes',
@@ -185,7 +189,6 @@ const en: Record<string, string> = {
   'Appel {app}': '{app} call',
   'En direct': 'Live',
   'Corrélée': 'Correlated',
-  'Sections de la réunion': 'Meeting sections',
   '{n} intervenant': '{n} speaker',
   '{n} intervenants': '{n} speakers',
 
