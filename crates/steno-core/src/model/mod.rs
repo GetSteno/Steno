@@ -996,3 +996,44 @@ pub struct MemoFilter {
     #[serde(default)]
     pub offset: Option<i64>,
 }
+
+/// What a `steno:` address in a note points to (`docs/contracts.md` §9, Note references).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LinkKind {
+    Note,
+    Meeting,
+    Extract,
+    Person,
+    Project,
+    Action,
+    Decision,
+}
+
+impl LinkKind {
+    /// Every kind, in the order of the address grammar.
+    pub const ALL: [LinkKind; 7] =
+        [LinkKind::Note, LinkKind::Meeting, LinkKind::Extract, LinkKind::Person, LinkKind::Project, LinkKind::Action, LinkKind::Decision];
+
+    /// The lowercase name used in addresses and in the database.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            LinkKind::Note => "note",
+            LinkKind::Meeting => "meeting",
+            LinkKind::Extract => "extract",
+            LinkKind::Person => "person",
+            LinkKind::Project => "project",
+            LinkKind::Action => "action",
+            LinkKind::Decision => "decision",
+        }
+    }
+}
+
+/// A canonical reference: the kind and its target. `target` is a decimal id (note, extract,
+/// project), the meeting id, the decoded person key, or `<meeting id>/<decimal id>` (action,
+/// decision).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct LinkRef {
+    pub kind: LinkKind,
+    pub target: String,
+}

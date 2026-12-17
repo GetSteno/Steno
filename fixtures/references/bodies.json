@@ -1,0 +1,157 @@
+[
+  {
+    "body": "Plain text, no reference.\nSecond line.",
+    "refs": [],
+    "search_text": "Plain text, no reference.\nSecond line."
+  },
+  {
+    "body": "See [Daily CYGNE](steno:meeting/2026-03-12-1000-daily-cygne) and [Budget](steno:note/4) today.",
+    "refs": [
+      {
+        "label": "Daily CYGNE",
+        "kind": "meeting",
+        "target": "2026-03-12-1000-daily-cygne",
+        "embed": false
+      },
+      {
+        "label": "Budget",
+        "kind": "note",
+        "target": "4",
+        "embed": false
+      }
+    ],
+    "search_text": "See Daily CYGNE and Budget today."
+  },
+  {
+    "body": "![Extrait](steno:extract/7)",
+    "refs": [
+      {
+        "label": "Extrait",
+        "kind": "extract",
+        "target": "7",
+        "embed": true
+      }
+    ],
+    "search_text": "Extrait"
+  },
+  {
+    "body": "```\n[a](steno:note/1)\n```\nafter [b](steno:note/2)",
+    "refs": [
+      {
+        "label": "b",
+        "kind": "note",
+        "target": "2",
+        "embed": false
+      }
+    ],
+    "search_text": "```\n[a](steno:note/1)\n```\nafter b"
+  },
+  {
+    "body": "~~~text\n[a](steno:note/1)\n~~~~\n[c](steno:note/3)",
+    "refs": [
+      {
+        "label": "c",
+        "kind": "note",
+        "target": "3",
+        "embed": false
+      }
+    ],
+    "search_text": "~~~text\n[a](steno:note/1)\n~~~~\nc"
+  },
+  {
+    "body": "```\n[a](steno:note/1)\nnever closed",
+    "refs": [],
+    "search_text": "```\n[a](steno:note/1)\nnever closed"
+  },
+  {
+    "body": "Use `[a](steno:note/1)` here",
+    "refs": [],
+    "search_text": "Use `[a](steno:note/1)` here"
+  },
+  {
+    "body": "Use ``a ` [a](steno:note/1)`` then [b](steno:note/2)",
+    "refs": [
+      {
+        "label": "b",
+        "kind": "note",
+        "target": "2",
+        "embed": false
+      }
+    ],
+    "search_text": "Use ``a ` [a](steno:note/1)`` then b"
+  },
+  {
+    "body": "[Budget \\[v2\\] \\\\ brouillon](steno:note/4)",
+    "refs": [
+      {
+        "label": "Budget [v2] \\ brouillon",
+        "kind": "note",
+        "target": "4",
+        "embed": false
+      }
+    ],
+    "search_text": "Budget [v2] \\ brouillon"
+  },
+  {
+    "body": "[a [b] c](steno:note/5)",
+    "refs": [
+      {
+        "label": "a [b] c",
+        "kind": "note",
+        "target": "5",
+        "embed": false
+      }
+    ],
+    "search_text": "a [b] c"
+  },
+  {
+    "body": "[a](steno:note/1 \"t\")",
+    "refs": [],
+    "search_text": "[a](steno:note/1 \"t\")"
+  },
+  {
+    "body": "[a](steno:place/1)",
+    "refs": [],
+    "search_text": "[a](steno:place/1)"
+  },
+  {
+    "body": "[a](https://exemple.org)",
+    "refs": [],
+    "search_text": "[a](https://exemple.org)"
+  },
+  {
+    "body": "[Inès](steno:person/in%C3%A8s)",
+    "refs": [
+      {
+        "label": "Inès",
+        "kind": "person",
+        "target": "inès",
+        "embed": false
+      }
+    ],
+    "search_text": "Inès"
+  },
+  {
+    "body": "[a](steno:note/1)[b](steno:project/3)",
+    "refs": [
+      {
+        "label": "a",
+        "kind": "note",
+        "target": "1",
+        "embed": false
+      },
+      {
+        "label": "b",
+        "kind": "project",
+        "target": "3",
+        "embed": false
+      }
+    ],
+    "search_text": "ab"
+  },
+  {
+    "body": "[a](steno:note/1\n)",
+    "refs": [],
+    "search_text": "[a](steno:note/1\n)"
+  }
+]

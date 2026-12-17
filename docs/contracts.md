@@ -2331,6 +2331,7 @@ outputs of the user's agent, requests to its servers) is an input, read with the
 | Attached documents | the user's files added to a meeting or a project (`add_context_file`, `add_project_file`) | [§5 Commands](#commands), `add_context_file` |
 | `report.templates` | settings saved by the user or imported with team settings | [§4 Settings](#4-settings), `report.templates` |
 | Notes outside meetings | what the user types in a note (`create_memo`, `update_memo`, `set_memo_tags`) | [§5 Commands](#commands): a title of one line (500 characters at most, « titre de la note trop long », cleaned as other single-line fields: control characters and line breaks become spaces), a body of 1 MiB at most (« texte de la note trop long »; UTF-8 bytes; line breaks written `\n`, control characters other than `\n` and `\t` removed), tags as `set_meeting_tags`; the text is data, never an instruction |
+| Note references | `steno:` links in a note body, typed or pasted by the user (`create_memo`, `update_memo`) | [Note references](#note-references) below |
 | Note filters | the `filter` of `list_memos` (the interface, `steno serve` clients), and the `query`, `tag`, `offset` and `limit` of the MCP tool `list_notes` | `MemoFilter` (`crates/steno-core/src/db/memos.rs`): `query` through `db::search::fts_query`, any characters accepted: each run of letters and digits becomes a quoted prefix (FTS5 syntax and operators are read as words, never an FTS5 error), and a query with no letter or digit matches nothing; `tag` through `inbound::tags::filter_key`, as the tag filter of [Meeting tags](#inputs-and-their-contracts) (one line, leading `#` removed, compared by its lowercase form; empty once cleaned, it filters nothing); `projectId`, `limit` and `offset` are bound as SQL parameters. `list_notes` pages as the other MCP lists ([MCP requests](#mcp-requests)) |
 | Team settings import | a TOML text the user picks, pastes or gives to the CLI (`import_settings`, `steno settings import`) | [§4 Settings](#4-settings), Team settings import, and Texts and lists of the settings |
 | Project template import | a TOML text the user picks (`import_project`) | [Project template import](#project-template-import) below, and [§5 Commands](#commands), `import_project` |
@@ -2590,6 +2591,41 @@ cleaned is unknown. It is then shown in the live state and in the notification o
 replaces the title of the meeting of that call unless the user typed one
 (`title_source = "call_window"`), and makes that meeting confidential when it holds an excluded word
 (Settings → Privacy). Checked in `crates/steno-core/src/sidecar.rs`.
+
+### Note references
+
+A note body is markdown. A link whose destination is a `steno:` address cites a note, meeting,
+extract, person, project, action or decision. Source: the body of a note typed or pasted by the
+user (`create_memo`, `update_memo`). Nothing is refused: a link that does not match the grammar is
+ordinary text and stays an inert link. The checks are in `crates/steno-core/src/inbound/links.rs`
+and mirrored in `app/ui/src/lib/references.ts`; both are tested against the same tables,
+`fixtures/references/addresses.json` and `bodies.json`.
+
+Grammar:
+- The kinds are `note`, `meeting`, `extract`, `person`, `project`, `action` and `decision`,
+  lowercase.
+- Ids:
+  - `note`, `extract` and `project` take a positive decimal id with no sign and no leading zero,
+    within `i64`;
+  - `meeting` takes an id for which `paths::valid_meeting_id` is true (1 to 128 characters among
+    `A-Z a-z 0-9 _ -`);
+  - `action` and `decision` take `<meeting id>/<positive id>`;
+  - `person` takes 1 to 200 characters once percent-decoded, as valid UTF-8 with no control
+    character. In the address every byte outside `A-Z a-z 0-9 - . _ ~` is written `%XX`, in
+    uppercase hexadecimal.
+- A whole destination is at most 512 bytes.
+- An unknown kind or a malformed target is not a reference. It stays an ordinary, inert link.
+- A reference is `[label](dest)`, or `![label](dest)` (an embed).
+  - The label is on one line, at most 1,000 bytes. It may hold balanced unescaped brackets, and
+    `\` escapes any ASCII punctuation.
+  - The destination starts with `steno:` and runs to the first `)`. It has no whitespace, `<`, `>`
+    or `(`.
+  - A link with a title (`[a](steno:note/1 "t")`) is not a reference.
+- Text inside fenced code blocks (```` ``` ```` or `~~~` after at most 3 spaces, closed by the same
+  character repeated at least as many times; an unclosed block runs to the end) is skipped.
+- Inline code spans on one line (a run of n backticks closed by a run of exactly n) are skipped.
+- Known limit: indented (4-space) code blocks are not detected. A reference there counts, which
+  errs on the confidential side.
 
 ### Calendars
 

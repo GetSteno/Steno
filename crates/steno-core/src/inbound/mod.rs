@@ -23,6 +23,7 @@ pub(crate) mod csv;
 pub(crate) mod date;
 pub(crate) mod granola;
 pub(crate) mod lines;
+pub(crate) mod links;
 pub(crate) mod list;
 pub(crate) mod recording;
 pub(crate) mod tags;
