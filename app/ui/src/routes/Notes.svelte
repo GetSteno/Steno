@@ -121,11 +121,11 @@
         next = page.next;
       } catch (e) {
         if (my === seq) toastError(e);
-      } finally {
-        // A reload may have started another list's page meanwhile: that one stays.
-        if (more === reading) more = null;
       }
-    })();
+    })().finally(() => {
+      // A reload may have started another list's page meanwhile: that one stays.
+      if (more === reading) more = null;
+    });
     more = reading;
     return reading;
   }
