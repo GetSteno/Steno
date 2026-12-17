@@ -2,7 +2,7 @@
 // nothing is converted, rendering is done by the live preview's decorations (`livePreview.ts`);
 // other modules add theirs through `extensions`.
 import { Compartment, EditorState, Transaction, type Extension } from '@codemirror/state';
-import { EditorView, keymap, placeholder } from '@codemirror/view';
+import { Decoration, EditorView, ViewPlugin, WidgetType, keymap, type DecorationSet } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap, indentLess, indentMore } from '@codemirror/commands';
 import { LanguageSupport } from '@codemirror/language';
 import { markdownKeymap, markdownLanguage, pasteURLAsLink } from '@codemirror/lang-markdown';
@@ -30,6 +30,7 @@ const theme = EditorView.theme({
   '.cm-content': { padding: '16px 28px 32px', caretColor: 'var(--text)' },
   '.cm-line': { padding: '0' },
   '.cm-placeholder': { color: 'var(--text-3)' },
+  '.cm-placeholder::before': { content: 'attr(data-placeholder)' },
   // The `/` menu (autocomplete tooltip), in the colors of the app's own menus.
   '.cm-tooltip': {
     backgroundColor: 'var(--surface)',
@@ -88,6 +89,47 @@ const theme = EditorView.theme({
   },
 });
 
+/**
+ * The empty note's placeholder, drawn by CSS (`::before`, from `data-placeholder`): no text node
+ * inside the editable content. CodeMirror's own `placeholder()` puts its text in the line, and an
+ * accessibility insertion (Voice Control, a text expander) on macOS made WebKit rewrite that line
+ * with the placeholder's text in it, which CodeMirror then read back into the note.
+ */
+class PlaceholderWidget extends WidgetType {
+  constructor(readonly text: string) {
+    super();
+  }
+  eq(other: PlaceholderWidget): boolean {
+    return other.text === this.text;
+  }
+  toDOM(): HTMLElement {
+    const span = document.createElement('span');
+    span.className = 'cm-placeholder';
+    span.dataset.placeholder = this.text;
+    span.setAttribute('aria-hidden', 'true');
+    span.style.pointerEvents = 'none';
+    return span;
+  }
+  ignoreEvent(): boolean {
+    return false;
+  }
+}
+
+function notePlaceholder(text: string): Extension {
+  const set = Decoration.set([Decoration.widget({ widget: new PlaceholderWidget(text), side: 1 }).range(0)]);
+  const plugin = ViewPlugin.fromClass(
+    class {
+      constructor(readonly view: EditorView) {}
+      get decorations(): DecorationSet {
+        return this.view.state.doc.length ? Decoration.none : set;
+      }
+    },
+    { decorations: (v) => v.decorations },
+  );
+  // Screen readers read the placeholder from the content's attribute.
+  return [plugin, EditorView.contentAttributes.of({ 'aria-placeholder': text })];
+}
+
 // The undo history lives in a compartment so `replaceDoc` can reset it.
 const historyCompartment = new Compartment();
 
@@ -111,7 +153,7 @@ export function createNoteEditor(parent: HTMLElement, o: NoteEditorOptions): Edi
           ...historyKeymap,
         ]),
         EditorView.lineWrapping,
-        placeholder(o.placeholder),
+        notePlaceholder(o.placeholder),
         EditorView.contentAttributes.of({ 'aria-label': o.label, 'data-memo-body': '' }),
         theme,
         livePreview(o.openLink),

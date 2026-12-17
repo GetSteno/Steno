@@ -13,6 +13,16 @@ async function newNote(page: Page) {
   return body;
 }
 
+test('the empty note shows its placeholder, which is not text of the editor', async ({ page }) => {
+  const body = await newNote(page);
+  const shown = body.locator('.cm-placeholder');
+  await expect(shown).toBeVisible();
+  expect(await shown.evaluate((el) => getComputedStyle(el, '::before').content)).toBe('"Écrivez votre note…"');
+  expect(await body.textContent()).not.toContain('Écrivez votre note');
+  await page.keyboard.type('Essai');
+  await expect(shown).toHaveCount(0);
+});
+
 test('markdown renders off the cursor line', async ({ page }) => {
   const body = await newNote(page);
   await page.keyboard.type('# Plan');
