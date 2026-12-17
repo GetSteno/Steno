@@ -473,7 +473,11 @@ export function seedMeetings(): MeetingStore[] {
 
 /** Notes outside meetings (#1081), made up: one filed in the project CYGNE, one tagged, one confidential. */
 export function seedMemos(): Memo[] {
-  const at = (days: number, h: number, m: number) => iso(dayAt(days, h, m));
+  // Never later than now, as in the core, which stamps a save with the current time: early in the
+  // morning, « today at 10:12 » would be in the future and sort above a note saved now. Clamped
+  // to the second before the current one, so a save stamped now always sorts above it.
+  const latest = Math.floor(Date.now() / 1000) * 1000 - 1000;
+  const at = (days: number, h: number, m: number) => iso(new Date(Math.min(dayAt(days, h, m).getTime(), latest)));
   return [
     {
       id: 1, title: 'Pistes pour la réservation de salles', source: 'typed', project_id: 1, confidential: false, tags: [],

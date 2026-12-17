@@ -4,7 +4,7 @@ import { EditorView } from '@codemirror/view';
 import type { Memo, MemoFilter, MemoPage, MemoSummary } from '../types';
 import { router } from '../router.svelte';
 import { projects } from '../projects.svelte';
-import { seedMemos } from '../mock-data';
+import { iso, seedMemos } from '../mock-data';
 import { referenceText } from '../references';
 import Notes from '../../routes/Notes.svelte';
 
@@ -42,6 +42,12 @@ const MANY = { id: null, change: 'meta', memo: null };
 const emitMemos = (payload: unknown) => {
   for (const f of mocks.handlers.get('steno://memos') ?? []) f(payload);
 };
+/**
+ * A save stamped now, written as the core writes it (`now_iso()`: local time with its offset, like
+ * the fixtures): the list compares these strings, so a UTC `Z` stamp would sort by the wrong day
+ * and hour against them.
+ */
+const savedNow = () => iso(new Date());
 const seedSummary = (id: number, extra: Partial<MemoSummary> = {}): MemoSummary => ({ ...summary(seedMemos().find((m) => m.id === id)!), ...extra });
 
 /** 120 notes, one minute apart, answered by pages as the core does (keyset after `(updated_at, id)`). */
@@ -222,7 +228,7 @@ describe('Notes list', () => {
   it('a note saved elsewhere moves to the top of the list without a call', async () => {
     await open();
     expect(mocks.listMemoSummaries).toHaveBeenCalledTimes(1);
-    emitMemos({ id: 2, change: 'body', memo: seedSummary(2, { first_line: 'Un atelier long.', updated_at: new Date().toISOString() }) });
+    emitMemos({ id: 2, change: 'body', memo: seedSummary(2, { first_line: 'Un atelier long.', updated_at: savedNow() }) });
     await settle(450);
     expect(titles()[0]).toBe('Atelier du jeudi');
     expect(titles()).toHaveLength(4);
@@ -249,9 +255,9 @@ describe('Notes list', () => {
     await settle(300);
     expect(titles()).toEqual(['Idées pour la reprise sur erreur', 'Atelier du jeudi', 'Pistes pour la réservation de salles']);
     const searched = mocks.listMemoSummaries.mock.calls.length;
-    emitMemos({ id: 2, change: 'body', memo: seedSummary(2, { title: 'Atelier budget', updated_at: new Date().toISOString() }) });
+    emitMemos({ id: 2, change: 'body', memo: seedSummary(2, { title: 'Atelier budget', updated_at: savedNow() }) });
     // A note the search did not find is never added.
-    emitMemos({ id: 3, change: 'body', memo: seedSummary(3, { updated_at: new Date().toISOString() }) });
+    emitMemos({ id: 3, change: 'body', memo: seedSummary(3, { updated_at: savedNow() }) });
     await settle(450);
     expect(titles()).toEqual(['Idées pour la reprise sur erreur', 'Atelier budget', 'Pistes pour la réservation de salles']);
     expect(mocks.listMemoSummaries.mock.calls.length).toBe(searched);
@@ -342,7 +348,7 @@ describe('Notes list', () => {
     // The query is cleared: until the debounce reads the list again, the ranked results stay ranked.
     field.value = '';
     field.dispatchEvent(new Event('input', { bubbles: true }));
-    emitMemos({ id: 3, change: 'body', memo: seedSummary(3, { updated_at: new Date().toISOString() }) });
+    emitMemos({ id: 3, change: 'body', memo: seedSummary(3, { updated_at: savedNow() }) });
     flushSync();
     expect(titles()).toEqual(['Idées pour la reprise sur erreur', 'Atelier du jeudi', 'Pistes pour la réservation de salles']);
   });

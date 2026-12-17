@@ -350,6 +350,9 @@ describe('live preview', () => {
 
   // Seed 7: a note without blank lines. The others mix in blank lines and runs of list items after
   // cut paragraphs, where the old tree is reused up to a blank line instead of a cut.
+  // A correctness fuzz, not a time budget: seed 7 takes about 4 s alone and 6 s on a loaded CI
+  // runner, past Vitest's default 5 s, so each seed gets room to finish.
+  const FUZZ_TIMEOUT_MS = 30_000;
   for (const [seed0, mixed, edits] of [
     [7, false, 600],
     [3, true, 200],
@@ -422,7 +425,7 @@ describe('live preview', () => {
         const fresh = EditorState.create({ doc: state.doc, extensions: [noteMarkdown] });
         expect(shape(state), `edit ${i} at ${from}`).toBe(shape(fresh));
       }
-    });
+    }, FUZZ_TIMEOUT_MS);
 
   it('a key typed after a blank line, a long list and a paragraph cut before them reparses in under 5 ms', () => {
     // A paragraph with cuts, a blank line, 12,000 list items (300 KB), a blank line, a short
