@@ -73,6 +73,8 @@ test('open actions: checking one marks it done', async ({ page }) => {
   const rail = main(page).getByRole('region', { name: 'Actions ouvertes' });
   const text = 'Ajouter la reprise sur erreur dans ms-booking';
   await expect(rail).toContainText(text);
+  // Owner, due date and meeting are separated by « · » with a space on each side.
+  await expect(rail.locator('li', { hasText: text }).locator('.m')).toHaveText(/^Moi · \S.* · \S/);
   const boxes = rail.getByRole('checkbox');
   const next = await boxes.nth(1).getAttribute('aria-label');
   await rail.getByRole('checkbox', { name: `Fait : ${text}` }).check();
