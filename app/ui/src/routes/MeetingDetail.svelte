@@ -220,7 +220,7 @@
     else if (e.key === 'ArrowLeft') j = (i - 1 + TABS.length) % TABS.length;
     if (j < 0) return;
     e.preventDefault();
-    setQuery({ tab: TABS[j].id, request: null, segment: null });
+    setQuery({ tab: TABS[j].id, request: null, segment: null, sources: null });
     document.getElementById(`tab-${TABS[j].id}`)?.focus();
   }
 
@@ -365,7 +365,7 @@
             aria-controls="panel"
             tabindex={tab === tb.id ? 0 : -1}
             bind:this={tabEls[tb.id]}
-            onclick={() => setQuery({ tab: tb.id, request: null, segment: null })}
+            onclick={() => setQuery({ tab: tb.id, request: null, segment: null, sources: null })}
           >
             {t(tb.label)}{#if counts[tb.id]}<span class="cnt">{counts[tb.id]}</span>{/if}
           </button>
@@ -382,7 +382,7 @@
       {#if tab === 'report'}
         <ReportTab {detail} reload={load} />
       {:else if tab === 'transcript'}
-        <TranscriptTab {detail} focusId={router.route.query.segment} />
+        <TranscriptTab {detail} focusId={router.route.query.segment} sourceIds={router.route.query.sources} />
       {:else if tab === 'requests'}
         <RequestsTab {detail} focusId={router.route.query.request} />
       {:else}

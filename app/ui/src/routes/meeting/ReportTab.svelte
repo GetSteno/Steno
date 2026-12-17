@@ -13,6 +13,8 @@
   import Markdown from '../../lib/components/Markdown.svelte';
   import Icon from '../../lib/components/Icon.svelte';
   import AgentLogo from '../../lib/components/AgentLogo.svelte';
+  import SourceLinks from '../../lib/components/SourceLinks.svelte';
+  import { decisionItems, hasSource, matchDecisions } from '../../lib/sources';
   import { agentName } from '../../lib/agents';
   import ContextEditor from '../../lib/components/ContextEditor.svelte';
   import { stopDialog } from '../../lib/stop.svelte';
@@ -334,6 +336,17 @@
     }).catch(() => {});
   });
   const decisions = $derived(parts?.decisions && !isEmptyBody(parts.decisions.body) ? parts.decisions : null);
+  // The decisions as a list of items, each with the controls of its row's source: only for the
+  // current version, when every item is a plain list item and at least one matches a sourced row
+  // (same text). Otherwise the body is shown as written.
+  const sourcedDecisions = $derived.by(() => {
+    if (version || !decisions) return null;
+    const items = decisionItems(decisions.body);
+    if (!items) return null;
+    const rows = matchDecisions(items, detail.decisions);
+    if (!rows.some((r) => hasSource(r?.source))) return null;
+    return items.map((text, i) => ({ text, row: rows[i] }));
+  });
   const mdActions = $derived(parts?.actions && !isEmptyBody(parts.actions.body) ? parts.actions : null);
   /** Actions extraites (cases à cocher) : seulement pour la version courante du compte rendu. */
   const liveActions = $derived(!version && detail.actions.length ? detail.actions : null);
@@ -459,7 +472,20 @@
             {t('Décisions')}
             {#if countItems(decisions.body)}<span class="bc">{countItems(decisions.body)}</span>{/if}
           </h2>
-          <div class="rc-body"><Markdown source={decisions.body} /></div>
+          <div class="rc-body">
+            {#if sourcedDecisions}
+              <ul class="dec-items">
+                {#each sourcedDecisions as item, i (i)}
+                  <li>
+                    <Markdown source={item.text} />
+                    {#if item.row && hasSource(item.row.source)}<SourceLinks meetingId={m.id} source={item.row.source} label={item.row.text} mode="here" />{/if}
+                  </li>
+                {/each}
+              </ul>
+            {:else}
+              <Markdown source={decisions.body} />
+            {/if}
+          </div>
         </section>
       {/if}
 
@@ -477,6 +503,7 @@
                   <input class="tick" type="checkbox" checked={statusOf(a) === 'done'} onchange={(e) => toggleAction(a.id, e.currentTarget.checked)} />
                   <span class="grow">{a.text}</span>
                 </label>
+                {#if hasSource(a.source)}<SourceLinks meetingId={m.id} source={a.source} label={a.text} mode="here" />{/if}
                 <span class="who small">{#if a.owner}<span class="avatar xs" style="--c: {speakerColor(a.owner)}" aria-hidden="true">{initial(speakerName(a.owner, detail.speakers))}</span>{/if}{a.owner ? speakerName(a.owner, detail.speakers) : '—'}{#if a.due}<span class="due tnum">{shortDate(a.due)}</span>{/if}</span>
               </li>
             {/each}
@@ -670,16 +697,16 @@
   .dec .rc-ic { color: var(--accent-text); background: var(--accent-soft); }
   .act .rc-ic { color: var(--ok); background: var(--ok-soft); }
   .rc-body :global(.md) { font-size: var(--fs-body); }
-  .rc-body :global(.md > ul), .rc-body :global(.md > ol) { list-style: none; margin: 0; padding: 0; }
-  .rc-body :global(.md > ul > li), .rc-body :global(.md > ol > li) {
+  .rc-body :global(.md > ul), .rc-body :global(.md > ol), .dec-items { list-style: none; margin: 0; padding: 0; }
+  .rc-body :global(.md > ul > li), .rc-body :global(.md > ol > li), .dec-items > li {
     position: relative;
     margin: 0;
     padding: 10px 16px 10px 40px;
     border-top: 1px solid var(--line);
     line-height: 1.5;
   }
-  .rc-body :global(.md > ul > li:first-child), .rc-body :global(.md > ol > li:first-child) { border-top: 0; }
-  .dec .rc-body :global(.md > ul > li::before) {
+  .rc-body :global(.md > ul > li:first-child), .rc-body :global(.md > ol > li:first-child), .dec-items > li:first-child { border-top: 0; }
+  .dec .rc-body :global(.md > ul > li::before), .dec-items > li::before {
     content: '';
     position: absolute;
     left: 19px;
@@ -691,6 +718,9 @@
     background: var(--accent);
     box-shadow: 0 0 0 3px var(--accent-soft-2);
   }
+  /* A decision item shown with its source controls (#1099): the text, then the controls below it. */
+  .dec-items :global(.md p:last-child) { margin: 0; }
+  .dec-items > li :global(.src) { margin: 2px 0 0 -6px; }
   .md-actions :global(.md > ul > li::before) {
     content: '';
     position: absolute;

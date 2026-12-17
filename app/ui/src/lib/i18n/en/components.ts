@@ -523,5 +523,9 @@ const en: Record<string, string> = {
   'Étiquettes des réunions sélectionnées': 'Tags of the selected meetings',
   'Ajouter ou retirer une étiquette sur chaque réunion sélectionnée': 'Add or remove a tag on every selected meeting',
   'Étiquettes…': 'Tags…',
+  'Voir dans la transcription': 'Show in the transcript',
+  'Voir dans la transcription : {text}': 'Show in the transcript: {text}',
+  'Écouter le passage': 'Play the passage',
+  'Écouter le passage : {text}': 'Play the passage: {text}',
 };
 export default en;
