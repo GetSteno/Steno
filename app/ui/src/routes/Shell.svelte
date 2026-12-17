@@ -219,6 +219,11 @@
 <svelte:window {onkeydown} />
 
 <div class="shell" class:collapsed>
+  {#if isTauri && collapsed}
+    <!-- Next to the rail, above the content: the window can be dragged (and zoomed with a
+         double-click) from there, the rail's own drag region being under the window buttons. -->
+    <div class="rail-drag" data-tauri-drag-region></div>
+  {/if}
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions, a11y_click_events_have_key_events (delegated click of the links inside, which fire it with Enter too) -->
   <nav
     class="side"
@@ -718,6 +723,8 @@
   .rail .item .small-dot { position: absolute; top: 7px; right: 8px; }
   .rail .item .count { position: absolute; top: 2px; right: 0; min-width: 16px; height: 16px; padding: 0 4px; font-size: 10px; }
   .rail .foot { align-items: center; }
+
+  .rail-drag { position: absolute; z-index: 2; top: 0; left: var(--rail-w); right: 0; height: var(--rail-top); }
 
   /* ---------- Contenu ---------- */
   .content {

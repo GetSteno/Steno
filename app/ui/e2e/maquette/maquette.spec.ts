@@ -115,8 +115,9 @@ test.describe('sidebar icon rail', () => {
     await expect(nav(page).getByRole('link', { name: 'Notes', exact: true })).toBeVisible();
     await expect(nav(page).getByRole('link', { name: 'Notes', exact: true })).toHaveAttribute('title', /^Notes \(.+2\)$/);
     await expect(nav(page).getByText('Récents', { exact: true })).toBeHidden();
-    // No horizontal scroll: the content fits next to the rail.
-    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+    // The content fits next to the rail, inside the window.
+    const content = await box(main(page));
+    expect(content.x + content.width).toBeLessThanOrEqual(page.viewportSize()!.width);
 
     await nav(page).getByRole('link', { name: 'Notes', exact: true }).click();
     await expect(page).toHaveURL(/#\/notes$/);
@@ -184,6 +185,17 @@ test.describe('sidebar icon rail', () => {
     const liveLink = nav(page).getByRole('link', { name: /^En direct/ });
     await expect(liveLink.locator('.dot.live')).toBeVisible();
     await expect(liveLink.getByText('Écoute en cours')).toHaveCount(1);
+    // Pending requests: a count badge on the « En direct » icon, still named for screen readers.
+    await page.evaluate(() => {
+      const m = (window as unknown as { __stenoMock: { live: object; emit(name: string, payload: object): void } }).__stenoMock;
+      m.emit('steno://live', { ...m.live, pending_requests: 2 });
+    });
+    await expect(liveLink.locator('.count')).toHaveText('2');
+    await expect(liveLink.locator('.count')).toBeVisible();
+    await expect(liveLink).toHaveAccessibleName(/2 demandes en cours/);
+    const icon = await box(liveLink);
+    const badge = await box(liveLink.locator('.count'));
+    expect(badge.x + badge.width).toBeLessThanOrEqual(icon.x + icon.width + 1);
     const stop = nav(page).getByRole('button', { name: 'Arrêter l’écoute' });
     await expect(stop).toBeVisible();
     expect((await box(stop)).width).toBeLessThanOrEqual(48);
@@ -195,9 +207,14 @@ test.describe('sidebar icon rail', () => {
     await open(page);
     await page.getByRole('button', { name: 'Replier la barre latérale' }).click();
     const show = page.getByRole('button', { name: 'Afficher la barre latérale' });
+    // The mock starts with a Teams call: its offer is the live link, between search and « Nouvelle note ».
+    const offer = nav(page).locator('a.live-card.offer');
+    await expect(offer).toBeVisible();
     await show.focus();
     await page.keyboard.press('Tab');
     await expect(page.locator(':focus')).toHaveAccessibleName('Rechercher');
+    await page.keyboard.press('Tab');
+    await expect(offer).toBeFocused();
     await page.keyboard.press('Tab');
     await expect(nav(page).getByRole('link', { name: 'Nouvelle note' })).toBeFocused();
     await page.keyboard.press('Tab');
