@@ -114,9 +114,13 @@ test.describe('sidebar icon rail', () => {
     await expect(nav(page).getByRole('link', { name: 'Réunions', exact: true })).toBeVisible();
     await expect(nav(page).getByRole('link', { name: 'Notes', exact: true })).toBeVisible();
     await expect(nav(page).getByRole('link', { name: 'Notes', exact: true })).toHaveAttribute('title', /^Notes \(.+2\)$/);
-    // The shortcut is exposed to assistive tech too (the tests run with the Mac interface).
-    await expect(nav(page).getByRole('link', { name: 'Notes', exact: true })).toHaveAttribute('aria-keyshortcuts', 'Meta+2');
-    await expect(nav(page).getByRole('link', { name: 'Nouvelle note' })).toHaveAttribute('aria-keyshortcuts', 'Meta+N');
+    // The shortcut is exposed to assistive tech too, with the modifier the title shows: ⌘ (Meta) on
+    // a Mac, Ctrl (Control) elsewhere, e.g. on the Linux CI.
+    for (const [link, key] of [[nav(page).getByRole('link', { name: 'Notes', exact: true }), '2'], [nav(page).getByRole('link', { name: 'Nouvelle note' }), 'N']] as const) {
+      const title = (await link.getAttribute('title')) ?? '';
+      const mod = title.includes(`⌘${key}`) ? 'Meta' : title.includes(`Ctrl+${key}`) ? 'Control' : `no shortcut in "${title}"`;
+      await expect(link).toHaveAttribute('aria-keyshortcuts', `${mod}+${key}`);
+    }
     await expect(nav(page).getByText('Récents', { exact: true })).toBeHidden();
     // The content fits next to the rail, inside the window.
     const content = await box(main(page));
