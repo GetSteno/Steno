@@ -8,13 +8,9 @@
   import { t } from '../../lib/i18n.svelte';
   import { modKey } from '../../lib/platform';
   import { extractLabel, extractRoute } from '../../lib/extracts';
-  import { navigate } from '../../lib/router.svelte';
+  import { goToTranscript, openTranscript } from '../../lib/openTranscript.svelte';
 
-  let { detail, onopenat }: {
-    detail: MeetingDetail;
-    /** Opens the transcript at a note's time (RFC 3339). */
-    onopenat: (at: string) => void;
-  } = $props();
+  let { detail }: { detail: MeetingDetail } = $props();
   const m = $derived(detail.meeting);
   let draft = $state('');
   // What the user typed in a note and has not saved yet, by note id. The field shows it instead
@@ -74,7 +70,7 @@
     try {
       const e = await api.createExtract(m.id, { noteId: n.id });
       toast(t('Extrait enregistré : {name}', { name: extractLabel(e) }), 'info', {
-        action: { label: t('Voir'), run: () => navigate(extractRoute(e)) },
+        action: { label: t('Voir'), run: () => goToTranscript(extractRoute(e)) },
       });
     } catch (err) {
       toastError(err);
@@ -118,7 +114,7 @@
     toast(t('La note que vous modifiiez a été supprimée ailleurs. Votre texte est dans le champ « Ajouter une note », prêt à être ajouté.'));
   });
 
-  // Leaving the tab or the meeting does not blur the field: save what is still unsaved.
+  // Leaving the meeting does not blur the field: save what is still unsaved.
   onDestroy(() => {
     for (const id of Object.keys(edits).map(Number)) void save(id);
   });
@@ -130,7 +126,7 @@
     {#each detail.notes as n (n.id)}
       <li>
         <div class="meta">
-          <button class="tbtn" aria-label={t('Voir la transcription à {time}', { time: time(n.ts) })} onclick={() => onopenat(n.ts)}>{time(n.ts)}</button>
+          <button class="tbtn" aria-label={t('Voir la transcription à {time}', { time: time(n.ts) })} onclick={(e) => openTranscript({ at: n.ts }, e.currentTarget)}>{time(n.ts)}</button>
           {#if n.source === 'voice'}<span class="src" title={t('Dictée à Sténo')}><Icon name="mic" size={11} /></span>{/if}
           {#if n.kind === 'mark'}<span class="src" title={t('Moment marqué')}><Icon name="clock" size={11} /></span>{/if}
           {#if n.private}<span class="src" title={t('Notée pendant un aparté : exclue du compte rendu')}><Icon name="lock" size={11} /></span>{/if}

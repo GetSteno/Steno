@@ -1,7 +1,7 @@
 // The meeting page as one document (notes first, PR 2): sections instead of tabs, the transcript
 // in a side panel, and every old `?tab=` route still opening the right place. Daily CYGNE (mock
 // data) has notes, a summary with sources, a request (`req-daily-1`) and a transcript.
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 
 const DECISION = 'Le batch de stations (APP-1251) passe en pagination par 500, avec reprise sur erreur.';
 
@@ -11,6 +11,21 @@ const toggle = (page: Page) => detail(page).getByRole('button', { name: 'Transcr
 /** A section's heading, by the section's anchor id (`notes`, `report`, `extracts`, `requests`). */
 const heading = (page: Page, section: string) => detail(page).locator(`#${section}-title`);
 const doc = (page: Page) => detail(page).locator('.detail > .doc');
+const scrollTop = (page: Page) => doc(page).evaluate((el) => el.scrollTop);
+/** Whether the focus is inside the document (not the panel, not the rest of the app). */
+const focusInDoc = (page: Page) => doc(page).evaluate((el) => el.contains(document.activeElement));
+/** Waits until the document's height holds still: late content (tags, context line) above the view shifts its scroll. */
+async function settled(page: Page) {
+  let last = -1;
+  await expect
+    .poll(async () => {
+      const h = await doc(page).evaluate((el) => el.scrollHeight);
+      const same = h === last;
+      last = h;
+      return same;
+    }, { intervals: [250] })
+    .toBe(true);
+}
 
 async function open(page: Page, route = '/meetings/daily-cygne', title: string | RegExp = 'Daily CYGNE') {
   await page.goto(`/#${route}`);
@@ -164,6 +179,122 @@ test.describe('meeting page as one document', () => {
     expect(Math.abs((await doc(page).evaluate((el) => el.scrollTop)) - before)).toBeLessThan(80);
   });
 
+  test('Back after « Voir dans la transcription » closes the panel and stays on the meeting', async ({ page }) => {
+    await page.setViewportSize({ width: 1600, height: 700 });
+    for (const route of ['/meetings/daily-cygne', '/meetings/daily-cygne?tab=report']) {
+      await elsewhere(page);
+      await open(page, route);
+      // « Extraits » read: a section route has scrolled the document by then.
+      await expect(heading(page, 'extracts')).toBeAttached();
+      const source = detail(page).getByRole('button', { name: `Voir dans la transcription : ${DECISION}`, exact: true });
+      await source.scrollIntoViewIfNeeded();
+      await source.click();
+      await expect(panel(page)).toBeVisible();
+      await expect(page).toHaveURL(/tab=transcript&segment=\d+&sources=\d+/);
+      await page.goBack();
+      await expect(panel(page)).toHaveCount(0);
+      await expect(page).toHaveURL(/#\/meetings\/daily-cygne$/);
+    }
+  });
+
+  test('Back after opening the transcript from « Extraits » keeps the document where it is', async ({ page }) => {
+    // Over the page: the document keeps its width, so its scroll must not move at all.
+    await page.setViewportSize({ width: 860, height: 700 });
+    const section = detail(page).locator('#extracts');
+
+    /** Opens the transcript from `link`, scrolled into view on the `?tab=report` route, then goes Back. */
+    async function openAndBack(link: Locator) {
+      await expect(page).toHaveURL(/tab=report/);
+      await expect(heading(page, 'extracts')).toBeAttached();
+      await expect.poll(() => scrollTop(page)).toBeGreaterThan(0);
+      await settled(page);
+      await link.scrollIntoViewIfNeeded();
+      await expect(link).toBeInViewport();
+      const before = await scrollTop(page);
+      await link.click();
+      await expect(panel(page)).toBeVisible();
+      await expect(page).toHaveURL(/tab=transcript&segment=\d+/);
+      await page.goBack();
+      await expect(panel(page)).toHaveCount(0);
+      // Give a section scroll the time it would take, then check nothing moved.
+      await page.waitForTimeout(300);
+      expect(Math.abs((await scrollTop(page)) - before)).toBeLessThan(5);
+      await expect(link).toBeInViewport();
+      await expect(page).toHaveURL(/#\/meetings\/daily-cygne$/);
+    }
+
+    await test.step('a suggested extract', async () => {
+      await open(page, '/meetings/daily-cygne?tab=report');
+      await openAndBack(section.locator('a.sugg-open').first());
+    });
+
+    await test.step('a kept extract’s title', async () => {
+      await section.locator('li.suggestion').first().getByRole('button', { name: /^Garder l’extrait suggéré/ }).click();
+      const title = section.getByRole('list', { name: 'Extraits' }).locator('li.extract a.title');
+      await expect(title).toHaveCount(1);
+      // A notification's route, again, in a new history entry.
+      await page.evaluate(() => (location.hash = '#/meetings/daily-cygne?tab=report'));
+      await expect(heading(page, 'report')).toBeInViewport();
+      await openAndBack(title);
+    });
+  });
+
+  test('over the page, the covered document is out of reach', async ({ page }) => {
+    await page.setViewportSize({ width: 860, height: 700 });
+    await open(page);
+    await expect(doc(page)).not.toHaveAttribute('inert');
+    await toggle(page).click();
+    await expect(panel(page)).toBeVisible();
+    await expect(doc(page)).toHaveAttribute('inert');
+    // Shift+Tab from the panel's first control never lands in the document under it.
+    await panel(page).getByRole('button').first().focus();
+    for (let i = 0; i < 6; i++) {
+      await page.keyboard.press('Shift+Tab');
+      expect(await focusInDoc(page)).toBe(false);
+    }
+    // Beside the document (wide pane), it stays reachable.
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await expect(doc(page)).not.toHaveAttribute('inert');
+    await page.setViewportSize({ width: 860, height: 700 });
+    await expect(doc(page)).toHaveAttribute('inert');
+    await panel(page).getByRole('button', { name: 'Fermer la transcription' }).click();
+    await expect(doc(page)).not.toHaveAttribute('inert');
+  });
+
+  test('closing the panel gives the focus back to what opened it', async ({ page }) => {
+    for (const [width, height] of [[1600, 900], [860, 700]]) {
+      await page.setViewportSize({ width, height });
+      await elsewhere(page);
+      await open(page);
+      await expect(heading(page, 'extracts')).toBeAttached();
+
+      // A summary source.
+      const source = detail(page).getByRole('button', { name: `Voir dans la transcription : ${DECISION}`, exact: true });
+      await source.scrollIntoViewIfNeeded();
+      await source.click();
+      await expect(panel(page).locator('li.seg.source').first()).toBeFocused();
+      await page.keyboard.press('Escape');
+      await expect(panel(page)).toHaveCount(0);
+      await expect(source).toBeFocused();
+
+      // A note's time.
+      const at = detail(page).getByRole('button', { name: /^Voir la transcription à \d{2}:\d{2}$/ }).first();
+      await at.scrollIntoViewIfNeeded();
+      await at.click();
+      await expect(panel(page).locator('li.seg', { hasText: 'Dernier point : la mise en production' })).toBeFocused();
+      await page.keyboard.press('Escape');
+      await expect(panel(page)).toHaveCount(0);
+      await expect(at).toBeFocused();
+
+      // The toggle.
+      await toggle(page).click();
+      await expect(panel(page).getByRole('heading', { name: 'Transcription', exact: true })).toBeFocused();
+      await page.keyboard.press('Escape');
+      await expect(panel(page)).toHaveCount(0);
+      await expect(toggle(page)).toBeFocused();
+    }
+  });
+
   test('Escape closes the panel, but cancels a sentence edit first', async ({ page }) => {
     await open(page, '/meetings/daily-cygne?tab=transcript');
     // Pinned by its id: while it is edited, its text is in the field, no longer in the row.
@@ -207,13 +338,21 @@ test.describe('meeting page as one document', () => {
     await open(page, '/meetings/daily-cygne?tab=transcript');
     const expand = panel(page).getByRole('button', { name: 'Agrandir la transcription' });
     await expect(expand).toHaveAttribute('aria-pressed', 'false');
-    await expect(heading(page, 'report')).toBeVisible();
+    await expect(heading(page, 'extracts')).toBeAttached();
+    // The document scrolled down to « Demandes »: shrinking brings it back there.
+    await settled(page);
+    await heading(page, 'requests').scrollIntoViewIfNeeded();
+    await expect(heading(page, 'requests')).toBeInViewport();
+    const before = await scrollTop(page);
+    expect(before).toBeGreaterThan(0);
     await expand.click();
-    await expect(heading(page, 'report')).toBeHidden();
+    await expect(heading(page, 'requests')).toBeHidden();
     const shrink = panel(page).getByRole('button', { name: 'Réduire la transcription' });
     await expect(shrink).toHaveAttribute('aria-pressed', 'true');
     await shrink.click();
-    await expect(heading(page, 'report')).toBeVisible();
+    await expect(heading(page, 'requests')).toBeVisible();
+    await expect(heading(page, 'requests')).toBeInViewport();
+    expect(Math.abs((await scrollTop(page)) - before)).toBeLessThan(5);
   });
 
   test('side by side when wide, over the page when narrow', async ({ page }) => {
@@ -419,6 +558,10 @@ test.describe('meeting page as one document', () => {
     await last.click();
     await expect(panel(page)).toBeVisible();
     await expect(panel(page).locator('li.seg').first()).toBeVisible();
+    // The chapters show once both the transcript and its outline are read, which is when the panel
+    // would open at a sentence; give that a moment to happen before checking it did not.
+    await expect(panel(page).getByRole('navigation', { name: /Chapitres/ })).toBeVisible();
+    await page.waitForTimeout(300);
     await expect(panel(page).locator('li.seg.flash')).toHaveCount(0);
     await expect(panel(page).locator('li.seg:focus')).toHaveCount(0);
     expect(await panel(page).locator('.pbody').evaluate((el) => el.scrollTop)).toBe(0);

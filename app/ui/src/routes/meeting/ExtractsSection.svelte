@@ -9,6 +9,7 @@
   import type { Extract, ExtractSuggestion, MeetingDetail } from '../../lib/types';
   import { offset } from '../../lib/format';
   import { href } from '../../lib/router.svelte';
+  import { transcriptLinkClick } from '../../lib/openTranscript.svelte';
   import { toast, toastError } from '../../lib/ui.svelte';
   import { t, tn } from '../../lib/i18n.svelte';
   import { player } from '../../lib/audioPlayer.svelte';
@@ -92,7 +93,7 @@
           <ul class="suggested">
             {#each suggestions as x (x.id)}
               <li class="suggestion" data-suggestion={x.id}>
-                <a class="sugg-open" href={href(extractRouteOf(meetingId, x.sentences[0]?.segment_id ?? null))} title={t('Voir ce passage dans la transcription')}>
+                <a class="sugg-open" href={href(extractRouteOf(meetingId, x.sentences[0]?.segment_id ?? null))} onclick={transcriptLinkClick} title={t('Voir ce passage dans la transcription')}>
                   <span class="sugg-title">{x.title}</span>
                   <span class="faint small tnum">{x.t0 != null ? `${offset(x.t0)} · ` : ''}{tn(x.sentences.length, '{n} phrase', '{n} phrases')}</span>
                 </a>

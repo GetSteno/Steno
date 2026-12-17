@@ -2,6 +2,7 @@
   import { onMount, tick, untrack } from 'svelte';
   import { api, onEvent } from '../lib/api';
   import { router, navigate, setQuery, href } from '../lib/router.svelte';
+  import { openTranscript, transcriptOpening } from '../lib/openTranscript.svelte';
   import type { MeetingAudio, MeetingDetail } from '../lib/types';
   import { duration, fullDate, longDate, time, MEETING_STATUS } from '../lib/format';
   import { confirmDialog, promptDialog, toast, toastError } from '../lib/ui.svelte';
@@ -113,8 +114,19 @@
   let toggle: HTMLButtonElement | undefined = $state();
   // The panel has the whole pane, the document is hidden (never unmounted: a note being typed stays).
   let expanded = $state(false);
-  // Opened by the toggle: the focus goes to the panel's heading (opened at a sentence: to that sentence).
-  let focusPanelHeading = $state(false);
+  // Below this width of the page pane, the panel covers the document instead of sitting beside it:
+  // keep it equal to the `@container meeting (min-width: …)` query in `TranscriptPanel.svelte`.
+  const PANEL_BESIDE_MIN = 760;
+  let paneWidth = $state(Infinity);
+  // Covered by the panel, the document is out of reach of Tab and screen readers.
+  const docCovered = $derived(panelOpen && (expanded || paneWidth < PANEL_BESIDE_MIN));
+  // A panel opened from another meeting's page is not this one's: it takes no focus here.
+  transcriptOpening.byPage = false;
+  transcriptOpening.opener = null;
+  onMount(() => () => {
+    transcriptOpening.byPage = false;
+    transcriptOpening.opener = null;
+  });
 
   // Scrolls the asked section to the top of the document once the meeting is shown. A request
   // asked for (`?request=`) places its card itself, once « Extraits » has settled too.
@@ -127,33 +139,27 @@
     });
   });
 
-  // The panel closed (its button, Escape, Back, a link to a section): focus back on the toggle
-  // when it was inside the panel, without moving the document.
+  // The panel closed (its button, Escape, Back, a link to a section): when the focus was inside the
+  // panel, it goes back to what opened it (a source, a note's time, an extract) if still on the
+  // page, else to the toggle, without moving the document.
   let wasOpen = false;
   $effect(() => {
     const open = panelOpen;
     untrack(() => {
       if (wasOpen && !open) {
         expanded = false;
-        focusPanelHeading = false;
+        const opener = transcriptOpening.opener;
+        transcriptOpening.byPage = false;
+        transcriptOpening.opener = null;
         void tick().then(() => {
           const a = document.activeElement;
-          if (!a || a === document.body) toggle?.focus({ preventScroll: true });
+          if (a && a !== document.body) return;
+          (opener?.isConnected && doc?.contains(opener) ? opener : toggle)?.focus({ preventScroll: true });
         });
       }
       wasOpen = open;
     });
   });
-
-  /** Opens the panel (at the top, or at `extra`'s `at`), in a new history entry, so Back closes it. */
-  function openPanel(extra: Record<string, string> = {}) {
-    focusPanelHeading = true;
-    // Opened on a section route (`?tab=report`): that entry first loses its section, or Back would
-    // land on it again and scroll the document back to that section.
-    if (section) setQuery({ tab: null, request: null });
-    const { request: _r, segment: _s, sources: _o, at: _a, ...rest } = router.route.query;
-    navigate(`${router.route.path}?${new URLSearchParams({ ...rest, tab: 'transcript', ...extra })}`);
-  }
   /** Closes the panel; the document stays where it is. */
   function closePanel() {
     setQuery({ tab: null, segment: null, sources: null, at: null });
@@ -265,8 +271,8 @@
     <a class="btn" href={href('/meetings')}>{t('Retour à la liste')}</a>
   </div>
 {:else if detail && m}
-  <div class="detail">
-    <div class="doc scroll" bind:this={doc} hidden={panelOpen && expanded}>
+  <div class="detail" bind:clientWidth={paneWidth}>
+    <div class="doc scroll" bind:this={doc} hidden={panelOpen && expanded} inert={docCovered}>
       <header class="dhead">
         <div class="row titlerow">
           <h1 class="grow">{m.title ?? t('Réunion sans titre')}</h1>
@@ -277,7 +283,7 @@
                 bind:this={toggle}
                 aria-expanded={panelOpen}
                 aria-controls="transcript-panel"
-                onclick={() => (panelOpen ? closePanel() : openPanel())}
+                onclick={() => (panelOpen ? closePanel() : openTranscript({}, toggle ?? null))}
               ><Icon name="wave" size={14} />{t('Transcription')}</button>
             {/if}
             {#if resumable}
@@ -388,7 +394,7 @@
       {:else}
         <section id="notes" class="sec" aria-labelledby="notes-title">
           <h2 id="notes-title" class="sec-h">{t('Mes notes')}</h2>
-          <NotesTab {detail} onopenat={(at) => openPanel({ at })} />
+          <NotesTab {detail} />
         </section>
         <section id="report" class="sec" aria-labelledby="report-title">
           <h2 id="report-title" class="sec-h">{t('Compte rendu')}</h2>
@@ -408,7 +414,7 @@
         focusId={router.route.query.segment}
         sourceIds={router.route.query.sources}
         at={router.route.query.at}
-        focusHeading={focusPanelHeading}
+        focusHeading={transcriptOpening.byPage}
         bind:expanded
         onclose={closePanel}
       />

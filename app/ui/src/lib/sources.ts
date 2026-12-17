@@ -1,5 +1,5 @@
 // Where a decision or an action of a summary comes from (#1099): the transcript sentences its
-// summary names. The Summary tab plays them or opens the transcript at them, highlighted.
+// summary names. The summary plays them or opens the transcript panel at them, highlighted.
 
 import type { Decision, ItemSource } from './types';
 
@@ -8,12 +8,7 @@ export function hasSource(s: ItemSource | undefined | null): s is ItemSource {
   return !!s && s.segment_ids.length > 0;
 }
 
-/** Query of the meeting page that opens the transcript at the sources, all of them highlighted. */
-export function sourceQuery(s: ItemSource): Record<string, string | null> {
-  return { tab: 'transcript', segment: String(s.segment_ids[0]), sources: s.segment_ids.join(','), request: null };
-}
-
-/** Route of the meeting's transcript at the sources, from another page. */
+/** Route of the meeting's transcript at the sources, all of them highlighted. */
 export function sourceRoute(meetingId: string, s: ItemSource): string {
   return `/meetings/${meetingId}?tab=transcript&segment=${s.segment_ids[0]}&sources=${s.segment_ids.join(',')}`;
 }

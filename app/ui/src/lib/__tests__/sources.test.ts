@@ -2,7 +2,7 @@
 // the meeting's decision rows, and the address of the transcript at the source sentences.
 import { describe, expect, it } from 'vitest';
 import type { Decision } from '../types';
-import { decisionItems, decisionKey, hasSource, matchDecisions, sourceQuery, sourceRoute } from '../sources';
+import { decisionItems, decisionKey, hasSource, matchDecisions, sourceRoute } from '../sources';
 
 const row = (text: string, id = 1): Decision => ({ id, meeting_id: 'm1', text, created_at: '2026-11-24T10:00:00Z' });
 
@@ -36,7 +36,6 @@ describe('summary sources', () => {
   it('opens the transcript at the first source sentence, all of them highlighted', () => {
     const s = { segment_ids: [3, 4], t0: 1, t1: 2 };
     expect(sourceRoute('m1', s)).toBe('/meetings/m1?tab=transcript&segment=3&sources=3,4');
-    expect(sourceQuery(s)).toEqual({ tab: 'transcript', segment: '3', sources: '3,4', request: null });
   });
 
   it('a source without sentences is no source', () => {
