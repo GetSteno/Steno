@@ -157,7 +157,11 @@ function prefixFor(kind: Block, index: number): string {
   }
 }
 
-/** Sets the block kind of every selected line; applying the line's own kind clears it. */
+/**
+ * Sets the block kind of every selected line; applying the line's own kind clears it. The cursor
+ * keeps its place in the line's text: on or before the old prefix (an empty line, for one), it
+ * goes after the new prefix, so typing goes on after the marker.
+ */
 export function setBlock(kind: Block): StateCommand {
   return ({ state, dispatch }) => {
     const doc = state.doc;
@@ -179,7 +183,19 @@ export function setBlock(kind: Block): StateCommand {
         insert: prefixFor(target, i),
       };
     });
-    dispatch(state.update({ changes, userEvent: 'input.format', scrollIntoView: true }));
+    const set = state.changes(changes);
+    // A position inside or at either end of a replaced prefix lands after the new one; any other
+    // position just follows the text. CodeMirror's default mapping would leave a cursor sitting
+    // where the prefix is inserted before it.
+    const map = (pos: number) => {
+      const c = changes.find((ch) => ch.from <= pos && pos <= ch.to);
+      return c ? set.mapPos(c.to, 1) : set.mapPos(pos, 1);
+    };
+    const selection = EditorSelection.create(
+      state.selection.ranges.map((r) => EditorSelection.range(map(r.anchor), map(r.head))),
+      state.selection.mainIndex,
+    );
+    dispatch(state.update({ changes: set, selection, userEvent: 'input.format', scrollIntoView: true }));
     return true;
   };
 }

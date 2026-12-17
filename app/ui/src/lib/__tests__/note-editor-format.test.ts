@@ -100,6 +100,44 @@ describe('setBlock', () => {
   it('keeps indentation', () => {
     expect(run(setBlock('bullet'), '  a', cur(3))).toBe('  - a');
   });
+  it('puts the cursor after the new prefix on an empty line', () => {
+    for (const [kind, prefix] of [
+      ['h1', '# '],
+      ['bullet', '- '],
+      ['ordered', '1. '],
+      ['task', '- [ ] '],
+      ['quote', '> '],
+    ] as const) {
+      const { state } = exec(setBlock(kind), 'a\n\nb', cur(2));
+      expect(state.doc.toString()).toBe(`a\n${prefix}\nb`);
+      expect(state.selection.main.head).toBe(2 + prefix.length);
+    }
+  });
+  it('keeps the cursor at the same place in the line text', () => {
+    // `un |mot` → `# un |mot`
+    let { state } = exec(setBlock('h1'), 'un mot', cur(3));
+    expect(state.doc.toString()).toBe('# un mot');
+    expect(state.sliceDoc(state.selection.main.head)).toBe('mot');
+    // At the very start of the text, the cursor goes after the prefix.
+    ({ state } = exec(setBlock('bullet'), 'mot', cur(0)));
+    expect(state.selection.main.head).toBe(2);
+    // Replacing an old prefix: `## Ti|tre` → `- [ ] Ti|tre`; from inside the old prefix → after the new one.
+    ({ state } = exec(setBlock('task'), '## Titre', cur(5)));
+    expect(state.doc.toString()).toBe('- [ ] Titre');
+    expect(state.sliceDoc(state.selection.main.head)).toBe('tre');
+    ({ state } = exec(setBlock('quote'), '## Titre', cur(1)));
+    expect(state.selection.main.head).toBe(2);
+    // Clearing the kind: `## Ti|tre` → `Ti|tre`.
+    ({ state } = exec(setBlock('h2'), '## Titre', cur(5)));
+    expect(state.doc.toString()).toBe('Titre');
+    expect(state.selection.main.head).toBe(2);
+  });
+  it('keeps a selection over several lines on the same text', () => {
+    const { state } = exec(setBlock('ordered'), 'un\ndeux', sel(1, 6));
+    expect(state.doc.toString()).toBe('1. un\n2. deux');
+    const { from, to } = state.selection.main;
+    expect(state.sliceDoc(from, to)).toBe('n\n2. deu');
+  });
 });
 
 describe('block insertions', () => {
