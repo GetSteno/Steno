@@ -388,9 +388,14 @@ adapter right before they start (`confidential_meeting_summary_is_local_only`,
 
 ### Design v2: to verify on a Mac
 - Native translucency: the sidebar at ~60% opacity over the "sidebar" material, legibility depending on the wallpaper, active or inactive window, and the transparent `#/tray` panel over the "popover" material (`tauri.conf.json`: `transparent`, `windowEffects`, `macOSPrivateApi`).
-- Arc-style sidebar:
-  - position of the floating button next to the window buttons (`--tb-left: 78px`, `--tb-top: 2px` in `Shell.svelte`);
-  - window drag area in collapsed mode;
+- Sidebar icon rail (#1110): collapsing the sidebar (⌘\ / Ctrl+\ or the button) leaves a 56 px rail
+  (`--rail-w` in `Shell.svelte`: search, live link or call offer, new note, section icons with tooltips,
+  live dot and pending-requests badges, update badge and start/stop in the footer); « Récents » and the
+  settings sub-sections are hidden; the hover peek is gone. In a window too narrow for the full sidebar
+  (zoomed text) the rail shows and its button opens the sidebar over the content (Escape closes). Saved
+  choice keeps its key `steno.sidebar.collapsed`. ✅ in tests (Vitest `sidebar.test.ts`, Playwright
+  `maquette`); to verify on a Mac:
+  - window buttons clearance and window drag area at the top of the rail;
   - ⌘\ on an AZERTY keyboard.
 - View Transitions in macOS 14.2+ WebKit.
 - App icon (Settings → Profile, `app_icon.rs`): the Dock shows the chosen icon as soon as it is
