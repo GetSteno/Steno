@@ -3,7 +3,7 @@
 
 use super::Db;
 use crate::inbound::links::{references, search_text};
-use crate::model::{LinkKind, LinkRef};
+use crate::model::{LinkKind, LinkRef, LinkStatus, ResolvedLink};
 use anyhow::Result;
 use rusqlite::{Connection, OptionalExtension, Transaction};
 use std::collections::{HashMap, HashSet};
@@ -278,7 +278,10 @@ fn candidates_of(c: &Connection, kind: LinkKind, limit: i64) -> rusqlite::Result
             ))?;
             let rows = st.query_map(rusqlite::params![limit, super::extracts::RANGE_SLACK_S], |r| {
                 let title = r.get::<_, Option<String>>(1)?.filter(|t| !t.trim().is_empty());
-                let first = r.get::<_, Option<String>>(2)?.map(|s| crate::text::truncate(&s, 120)).filter(|s| !s.is_empty());
+                let first = r
+                    .get::<_, Option<String>>(2)?
+                    .map(|s| crate::text::truncate(&s, crate::core::MAX_TITLE_CHARS))
+                    .filter(|s| !s.is_empty());
                 of_meeting(kind, r.get::<_, i64>(0)?.to_string(), title.or(first), r, 3)
             })?;
             rows.collect()
@@ -317,6 +320,235 @@ fn candidates_of(c: &Connection, kind: LinkKind, limit: i64) -> rusqlite::Result
     }
 }
 
+/// What one query found of a target that exists.
+struct Seen {
+    title: Option<String>,
+    date: Option<String>,
+    meeting_id: Option<String>,
+    segment_id: Option<i64>,
+    confidential: bool,
+}
+
+/// A JSON array to read with `json_each`.
+fn json_of<T: serde::Serialize>(items: &[T]) -> rusqlite::Result<String> {
+    serde_json::to_string(items).map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))
+}
+
+/// The targets of `kind` among `refs`, without repeats.
+fn targets_of(refs: &[LinkRef], kind: LinkKind) -> Vec<&str> {
+    let mut v: Vec<&str> = refs.iter().filter(|r| r.kind == kind).map(|r| r.target.as_str()).collect();
+    v.sort_unstable();
+    v.dedup();
+    v
+}
+
+/// The numeric ids among `targets` (`<id>`, or the part after the `/` of an action or a decision).
+fn ids_of(targets: &[&str], after_slash: bool) -> Vec<i64> {
+    targets
+        .iter()
+        .filter_map(|t| if after_slash { t.rsplit_once('/').map(|(_, id)| id) } else { Some(*t) }.and_then(|id| id.parse().ok()))
+        .collect()
+}
+
+/// [`Db::lookup_links`] on one connection: one query per kind, none per link.
+fn lookup(c: &Connection, refs: &[LinkRef]) -> rusqlite::Result<Vec<ResolvedLink>> {
+    let mut seen: HashMap<(LinkKind, String), Seen> = HashMap::new();
+
+    let notes = targets_of(refs, LinkKind::Note);
+    if !notes.is_empty() {
+        // The body is read only when the title is empty (a title is stored trimmed).
+        let mut st = c.prepare(
+            "SELECT id, title, CASE WHEN title = '' THEN body END, updated_at, confidential <> 0 \
+             FROM memos WHERE id IN (SELECT value FROM json_each(?1))",
+        )?;
+        let rows = st.query_map([json_of(&ids_of(&notes, false))?], |r| {
+            let (title, body): (String, Option<String>) = (r.get(1)?, r.get(2)?);
+            Ok((
+                r.get::<_, i64>(0)?.to_string(),
+                Seen {
+                    title: crate::export::memo_text_title(&title, body.as_deref().unwrap_or_default()),
+                    date: r.get(3)?,
+                    meeting_id: None,
+                    segment_id: None,
+                    confidential: r.get(4)?,
+                },
+            ))
+        })?;
+        for row in rows {
+            let (id, s) = row?;
+            seen.insert((LinkKind::Note, id), s);
+        }
+    }
+
+    let projects = targets_of(refs, LinkKind::Project);
+    if !projects.is_empty() {
+        let mut st = c.prepare("SELECT id, name, confidential <> 0 FROM projects WHERE id IN (SELECT value FROM json_each(?1))")?;
+        let rows = st.query_map([json_of(&ids_of(&projects, false))?], |r| {
+            Ok((
+                r.get::<_, i64>(0)?.to_string(),
+                Seen { title: Some(r.get(1)?), date: None, meeting_id: None, segment_id: None, confidential: r.get(2)? },
+            ))
+        })?;
+        for row in rows {
+            let (id, s) = row?;
+            seen.insert((LinkKind::Project, id), s);
+        }
+    }
+
+    // The meetings cited, and those of the actions and decisions cited.
+    let (actions, decisions) = (targets_of(refs, LinkKind::Action), targets_of(refs, LinkKind::Decision));
+    let mut meeting_ids: Vec<&str> = targets_of(refs, LinkKind::Meeting);
+    meeting_ids.extend(actions.iter().chain(&decisions).filter_map(|t| t.split_once('/').map(|(m, _)| m)));
+    meeting_ids.sort_unstable();
+    meeting_ids.dedup();
+    let mut meetings: HashMap<String, (Option<String>, String, bool)> = HashMap::new();
+    if !meeting_ids.is_empty() {
+        let mut st =
+            c.prepare("SELECT id, title, started_at, confidential <> 0 FROM meetings WHERE id IN (SELECT value FROM json_each(?1))")?;
+        let rows = st.query_map([json_of(&meeting_ids)?], |r| Ok((r.get::<_, String>(0)?, (r.get(1)?, r.get(2)?, r.get(3)?))))?;
+        for row in rows {
+            let (id, m) = row?;
+            meetings.insert(id, m);
+        }
+    }
+    for t in targets_of(refs, LinkKind::Meeting) {
+        if let Some((title, date, confidential)) = meetings.get(t) {
+            let s = Seen {
+                title: title.clone(),
+                date: Some(date.clone()),
+                meeting_id: Some(t.to_string()),
+                segment_id: None,
+                confidential: *confidential,
+            };
+            seen.insert((LinkKind::Meeting, t.to_string()), s);
+        }
+    }
+
+    let extracts = targets_of(refs, LinkKind::Extract);
+    if !extracts.is_empty() {
+        // The first sentence as the extract reads it (`db::extracts`): its pointers, else, for an
+        // extract that has none, its time range.
+        let mut st = c.prepare(&format!(
+            "SELECT e.id, e.title, e.meeting_id, m.started_at, m.confidential <> 0, COALESCE( \
+               (SELECT s.id FROM extract_segments x JOIN segments s ON s.id = x.segment_id \
+                 WHERE x.extract_id = e.id AND s.private = 0 AND s.is_echo = 0 {order} LIMIT 1), \
+               (SELECT s.id FROM segments s \
+                 WHERE NOT EXISTS (SELECT 1 FROM extract_segments x WHERE x.extract_id = e.id) \
+                   AND s.meeting_id = e.meeting_id AND s.private = 0 AND s.is_echo = 0 AND s.t0 IS NOT NULL \
+                   AND s.t0 >= e.t0 - ?2 AND COALESCE(s.t1, s.t0) <= e.t1 + ?2 {order} LIMIT 1)) \
+             FROM extracts e JOIN meetings m ON m.id = e.meeting_id WHERE e.id IN (SELECT value FROM json_each(?1))",
+            order = super::extracts::SENTENCE_ORDER,
+        ))?;
+        let rows = st.query_map(rusqlite::params![json_of(&ids_of(&extracts, false))?, super::extracts::RANGE_SLACK_S], |r| {
+            Ok((
+                r.get::<_, i64>(0)?.to_string(),
+                Seen {
+                    title: r.get::<_, Option<String>>(1)?.filter(|t| !t.trim().is_empty()),
+                    meeting_id: Some(r.get(2)?),
+                    date: r.get(3)?,
+                    confidential: r.get(4)?,
+                    segment_id: r.get(5)?,
+                },
+            ))
+        })?;
+        for row in rows {
+            let (id, s) = row?;
+            seen.insert((LinkKind::Extract, id), s);
+        }
+    }
+
+    for (kind, table, targets) in [(LinkKind::Action, "actions", &actions), (LinkKind::Decision, "decisions", &decisions)] {
+        if targets.is_empty() {
+            continue;
+        }
+        let mut st = c.prepare(&format!(
+            "SELECT a.id, a.meeting_id, COALESCE(a.text, ''), m.started_at, m.confidential <> 0 \
+             FROM {table} a JOIN meetings m ON m.id = a.meeting_id WHERE a.id IN (SELECT value FROM json_each(?1))"
+        ))?;
+        let rows = st.query_map([json_of(&ids_of(targets, true))?], |r| {
+            let meeting: String = r.get(1)?;
+            Ok((
+                format!("{meeting}/{}", r.get::<_, i64>(0)?),
+                Seen { title: Some(r.get(2)?), date: r.get(3)?, meeting_id: Some(meeting), segment_id: None, confidential: r.get(4)? },
+            ))
+        })?;
+        for row in rows {
+            let (target, s) = row?;
+            seen.insert((kind, target), s);
+        }
+    }
+
+    // The last flag seen for what is not found: kept by the references that cite it.
+    let mut last: HashMap<(LinkKind, &str), bool> = HashMap::new();
+    for kind in LinkKind::ALL.into_iter().filter(|k| *k != LinkKind::Person) {
+        let missing: Vec<&str> = targets_of(refs, kind).into_iter().filter(|t| !seen.contains_key(&(kind, (*t).to_string()))).collect();
+        if missing.is_empty() {
+            continue;
+        }
+        let mut st = c.prepare_cached(
+            "SELECT target, MAX(confidential) FROM memo_links WHERE kind=?1 AND target IN (SELECT value FROM json_each(?2)) GROUP BY target",
+        )?;
+        let rows =
+            st.query_map(rusqlite::params![kind.as_str(), json_of(&missing)?], |r| Ok((r.get::<_, String>(0)?, r.get::<_, bool>(1)?)))?;
+        let by_target: HashMap<String, bool> = rows.collect::<rusqlite::Result<_>>()?;
+        for t in missing {
+            last.insert((kind, t), by_target.get(t).copied().unwrap_or(false));
+        }
+    }
+
+    Ok(refs
+        .iter()
+        .map(|r| {
+            let gone = |status, meeting_id: Option<String>, confidential| ResolvedLink {
+                kind: r.kind,
+                target: r.target.clone(),
+                status,
+                title: None,
+                date: None,
+                meeting_id,
+                segment_id: None,
+                person_key: None,
+                confidential,
+            };
+            let last = last.get(&(r.kind, r.target.as_str())).copied().unwrap_or(false);
+            if let Some(s) = seen.get(&(r.kind, r.target.clone())) {
+                return ResolvedLink {
+                    kind: r.kind,
+                    target: r.target.clone(),
+                    status: LinkStatus::Found,
+                    title: s.title.clone(),
+                    date: s.date.clone(),
+                    meeting_id: s.meeting_id.clone(),
+                    segment_id: s.segment_id,
+                    person_key: None,
+                    confidential: s.confidential,
+                };
+            }
+            // An action or a decision a new summary replaced: its meeting is still there.
+            if matches!(r.kind, LinkKind::Action | LinkKind::Decision)
+                && let Some((meeting, (_, _, confidential))) = r.target.split_once('/').and_then(|(m, _)| meetings.get_key_value(m))
+            {
+                return gone(LinkStatus::NotInReport, Some(meeting.clone()), *confidential || last);
+            }
+            gone(LinkStatus::Deleted, None, last)
+        })
+        .collect())
+}
+
+/// The creation date of each note of `ids`.
+fn created_ats(c: &Connection, ids: &[i64]) -> rusqlite::Result<HashMap<i64, String>> {
+    let mut st = c.prepare("SELECT id, created_at FROM memos WHERE id IN (SELECT value FROM json_each(?1))")?;
+    let rows = st.query_map([json_of(ids)?], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    rows.collect()
+}
+
+/// The text of each sentence of `ids`.
+fn sentence_texts(c: &Connection, ids: &[i64]) -> rusqlite::Result<HashMap<i64, String>> {
+    let mut st = c.prepare("SELECT id, text FROM segments WHERE id IN (SELECT value FROM json_each(?1))")?;
+    let rows = st.query_map([json_of(ids)?], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    rows.collect()
+}
+
 /// The `runtime` key that says every body has been indexed (`reindex_memos_once`).
 const INDEXED_KEY: &str = "memo_links_indexed";
 
@@ -332,6 +564,25 @@ impl Db {
             }
             Ok(out)
         })
+    }
+
+    /// What each reference shows now, in the order given: found, deleted, or (action, decision)
+    /// no longer in the report. `title` is the target's own title only (`None` for an untitled
+    /// meeting or note, an extract without title), and the core puts the fallbacks. A person comes
+    /// back deleted: the core knows people. A target that is gone keeps the highest flag any note
+    /// holds for it. One query per kind, whatever the number of references.
+    pub(crate) fn lookup_links(&self, refs: &[LinkRef]) -> Result<Vec<ResolvedLink>> {
+        self.with(|c| lookup(c, refs))
+    }
+
+    /// The creation dates of the notes `ids` (for the title of a note with neither title nor text).
+    pub(crate) fn memo_created_ats(&self, ids: &[i64]) -> Result<HashMap<i64, String>> {
+        self.with(|c| created_ats(c, ids))
+    }
+
+    /// The text of the sentences `ids` (for the title of an extract without one).
+    pub(crate) fn sentence_texts(&self, ids: &[i64]) -> Result<HashMap<i64, String>> {
+        self.with(|c| sentence_texts(c, ids))
     }
 
     /// Every project's name, by id.

@@ -166,12 +166,14 @@ pub(crate) fn memo_text_title(title: &str, body: &str) -> Option<String> {
 
 /// A note's title: [`memo_text_title`], else « Note du <date of creation> ».
 pub(crate) fn memo_title(m: &Memo, lang: &str) -> String {
-    memo_text_title(&m.title, &m.body).unwrap_or_else(|| {
-        let format = if lang == "fr" || lang.is_empty() { "%d/%m/%Y %H:%M" } else { "%Y-%m-%d %H:%M" };
-        let date =
-            steno_protocol::parse_rfc3339(&m.created_at).map(|d| d.strftime(format).to_string()).unwrap_or_else(|| m.created_at.clone());
-        format!("{} {date}", crate::i18n::tr(lang, "Note du", "Note of"))
-    })
+    memo_text_title(&m.title, &m.body).unwrap_or_else(|| dated_note_title(&m.created_at, lang))
+}
+
+/// « Note du <date of creation> »: the title of a note with neither title nor text.
+pub(crate) fn dated_note_title(created_at: &str, lang: &str) -> String {
+    let format = if lang == "fr" || lang.is_empty() { "%d/%m/%Y %H:%M" } else { "%Y-%m-%d %H:%M" };
+    let date = steno_protocol::parse_rfc3339(created_at).map(|d| d.strftime(format).to_string()).unwrap_or_else(|| created_at.to_string());
+    format!("{} {date}", crate::i18n::tr(lang, "Note du", "Note of"))
 }
 
 /// The Markdown export of a note outside meetings: `# <title, else its first line, else its

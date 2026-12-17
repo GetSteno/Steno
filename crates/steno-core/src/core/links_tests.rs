@@ -426,3 +426,141 @@ fn a_query_over_200_characters_is_refused() {
     assert_eq!(err.to_string(), "query trop long (plus de 200 caractères)");
     assert_eq!(crate::i18n_messages::localize("en", &err.to_string()), "query too long (over 200 characters)");
 }
+
+fn resolve(core: &Core, links: &[(LinkKind, &str)]) -> Vec<ResolvedLink> {
+    let links: Vec<LinkRef> = links.iter().map(|(kind, target)| LinkRef { kind: *kind, target: target.to_string() }).collect();
+    core.resolve_links(&links).unwrap()
+}
+
+#[test]
+fn resolves_each_kind_with_its_current_title() {
+    let core = core();
+    meeting(&core, BUDGET, "Point budget");
+    let s = say(&core, BUDGET, "Inès Garnier", "On gèle les embauches.");
+    let extract = core.create_extract(BUDGET, &[s.id], None, None).unwrap().id.to_string();
+    core.db()
+        .replace_decisions_actions(
+            BUDGET,
+            &["Geler les embauches".into()],
+            &[NewAction { text: "Prévenir Paul Mercier".into(), ..Default::default() }],
+        )
+        .unwrap();
+    let action = format!("{BUDGET}/{}", core.db().actions(BUDGET).unwrap()[0].id);
+    let decision = format!("{BUDGET}/{}", core.db().decisions(BUDGET).unwrap()[0].id);
+    let project = core.create_project("Cygne").unwrap().project.id.to_string();
+    let memo = note(&core, "Texte");
+    let memo_id = memo.id.to_string();
+    core.update_memo(memo.id, MemoInput { title: Some("Budget revu".into()), ..Default::default() }).unwrap();
+
+    let links = [
+        (LinkKind::Note, memo_id.as_str()),
+        (LinkKind::Meeting, BUDGET),
+        (LinkKind::Extract, extract.as_str()),
+        (LinkKind::Project, project.as_str()),
+        (LinkKind::Action, action.as_str()),
+        (LinkKind::Decision, decision.as_str()),
+    ];
+    let got = resolve(&core, &links);
+    assert_eq!(got.len(), 6);
+    for (r, (kind, target)) in got.iter().zip(links) {
+        assert_eq!((r.kind, r.target.as_str(), r.status, r.confidential), (kind, target, LinkStatus::Found, false));
+    }
+    let titles: Vec<_> = got.iter().map(|r| r.title.as_deref()).collect();
+    assert_eq!(
+        titles,
+        [
+            Some("Budget revu"),
+            Some("Point budget"),
+            Some("On gèle les embauches."),
+            Some("Cygne"),
+            Some("Prévenir Paul Mercier"),
+            Some("Geler les embauches")
+        ]
+    );
+    assert_eq!(got[1].meeting_id.as_deref(), Some(BUDGET));
+    assert_eq!(got[2].meeting_id.as_deref(), Some(BUDGET));
+    assert_eq!(got[2].segment_id, Some(s.id));
+    assert_eq!(got[3].meeting_id, None);
+    assert_eq!(got[4].meeting_id.as_deref(), Some(BUDGET));
+    assert_eq!(got[5].meeting_id.as_deref(), Some(BUDGET));
+    assert_eq!(got[1].date.as_deref(), Some("2026-03-12T10:00:00+01:00"));
+    assert_eq!(got[3].date, None);
+}
+
+#[test]
+fn a_deleted_target_is_deleted_and_keeps_its_last_seen_flag() {
+    let core = core();
+    meeting(&core, BUDGET, "Point budget");
+    core.set_confidential(BUDGET, true).unwrap();
+    let n = note(&core, &format!("[Point budget](steno:meeting/{BUDGET})"));
+    assert!(n.confidential);
+    core.delete_meeting(BUDGET).unwrap();
+    let got = resolve(&core, &[(LinkKind::Meeting, BUDGET), (LinkKind::Note, "4242")]);
+    assert_eq!((got[0].status, got[0].title.as_deref(), got[0].confidential), (LinkStatus::Deleted, None, true));
+    assert_eq!((got[1].status, got[1].confidential), (LinkStatus::Deleted, false));
+}
+
+#[test]
+fn an_action_recreated_by_a_new_summary_falls_back_to_its_meeting() {
+    let core = core();
+    meeting(&core, BUDGET, "Point budget");
+    core.db().replace_decisions_actions(BUDGET, &[], &[NewAction { text: "Prévenir Paul Mercier".into(), ..Default::default() }]).unwrap();
+    let id = core.db().actions(BUDGET).unwrap()[0].id;
+    let target = format!("{BUDGET}/{id}");
+    core.db().with(|c| c.execute("DELETE FROM actions WHERE id=?1", [id])).unwrap();
+    let got = resolve(&core, &[(LinkKind::Action, &target)]);
+    assert_eq!(got[0].status, LinkStatus::NotInReport);
+    assert_eq!((got[0].meeting_id.as_deref(), got[0].title.as_deref()), (Some(BUDGET), None));
+    core.delete_meeting(BUDGET).unwrap();
+    let got = resolve(&core, &[(LinkKind::Action, &target)]);
+    assert_eq!((got[0].status, got[0].meeting_id.as_deref()), (LinkStatus::Deleted, None));
+}
+
+#[test]
+fn a_person_follows_merges_and_separation() {
+    let core = core();
+    meeting_on(&core, "2026-03-10-1000-a", "Atelier", "2026-03-10T10:00:00+01:00", None);
+    meeting_on(&core, "2026-03-12-1000-b", "Revue", "2026-03-12T10:00:00+01:00", None);
+    let guest = |name: &str| crate::planning::Participant { name: name.into(), email: None, source: "calendar".into() };
+    core.db().set_participants("2026-03-10-1000-a", &[guest("Inès Garnier")]).unwrap();
+    core.db().set_participants("2026-03-12-1000-b", &[guest("Ines G.")]).unwrap();
+    core.merge_people("ines garnier", "ines g").unwrap();
+
+    let got = resolve(&core, &[(LinkKind::Person, "ines g"), (LinkKind::Person, "personne inconnue")]);
+    assert_eq!(
+        (got[0].status, got[0].title.as_deref(), got[0].person_key.as_deref()),
+        (LinkStatus::Found, Some("Inès Garnier"), Some("ines garnier"))
+    );
+    assert_eq!(got[0].date.as_deref(), Some("2026-03-12T10:00:00+01:00"));
+    assert!(!got[0].confidential);
+    assert_eq!((got[1].status, got[1].person_key.as_deref()), (LinkStatus::Deleted, None));
+
+    assert!(core.separate_person("ines g").unwrap());
+    let got = resolve(&core, &[(LinkKind::Person, "ines g")]);
+    assert_eq!((got[0].title.as_deref(), got[0].person_key.as_deref()), (Some("Ines G."), Some("ines g")));
+}
+
+#[test]
+fn an_accented_person_key_round_trips() {
+    let core = core();
+    meeting(&core, BUDGET, "Point budget");
+    core.db()
+        .set_participants(BUDGET, &[crate::planning::Participant { name: "Inès Garnier".into(), email: None, source: "calendar".into() }])
+        .unwrap();
+    let link = LinkRef { kind: LinkKind::Person, target: "inès garnier".into() };
+    let parsed = crate::inbound::links::parse_address(&crate::inbound::links::address(&link)).unwrap();
+    let got = core.resolve_links(&[parsed]).unwrap();
+    assert_eq!((got[0].status, got[0].title.as_deref()), (LinkStatus::Found, Some("Inès Garnier")));
+}
+
+#[test]
+fn more_than_500_links_are_refused_and_bad_targets_are_deleted() {
+    let core = core();
+    let link = LinkRef { kind: LinkKind::Meeting, target: "m".into() };
+    assert!(core.resolve_links(&vec![link.clone(); 500]).is_ok());
+    let err = core.resolve_links(&vec![link; 501]).unwrap_err();
+    assert_eq!(err.to_string(), "trop de références à la fois (500 au plus)");
+    assert_eq!(crate::i18n_messages::localize("en", &err.to_string()), "too many references at once (500 at most)");
+    let got = core.resolve_links(&[LinkRef { kind: LinkKind::Note, target: "abc".into() }]).unwrap();
+    assert_eq!((got[0].status, got[0].title.as_deref(), got[0].confidential), (LinkStatus::Deleted, None, false));
+}

@@ -5,7 +5,8 @@
 use super::Core;
 use super::link_match::LinkQuery;
 use crate::db::Candidate;
-use crate::model::{LinkKind, LinkTarget};
+use crate::inbound::links::checked_link;
+use crate::model::{LinkKind, LinkRef, LinkStatus, LinkTarget, ResolvedLink};
 use crate::text::{normalize, truncate};
 use anyhow::Result;
 use std::cmp::{Ordering, Reverse};
@@ -20,7 +21,7 @@ const MAX_LIMIT: usize = 50;
 /// Most recent candidates read per kind.
 const MAX_CANDIDATES_PER_KIND: usize = 5_000;
 /// Characters of a note's title (and of an extract's first sentence, `db::links`).
-const MAX_TITLE_CHARS: usize = 120;
+pub(crate) const MAX_TITLE_CHARS: usize = 120;
 
 /// A candidate that matched, with what ranks it.
 struct Hit {
@@ -160,6 +161,98 @@ impl Core {
                 }
             })
             .collect())
+    }
+}
+
+/// Most references `resolve_links` takes at once.
+const MAX_RESOLVED: usize = 500; // also written in the error message
+
+impl Core {
+    /// What each chip shows: the current title of every reference, in the order given. A target
+    /// that is gone is `deleted` (it keeps the last confidentiality seen), an action or a decision
+    /// a new summary replaced is `not_in_report` with its meeting, a person follows the merges. A
+    /// reference that is not a valid one is `deleted`, never an error.
+    ///
+    /// # Errors
+    ///
+    /// Refused for more than 500 references.
+    pub fn resolve_links(&self, links: &[LinkRef]) -> Result<Vec<ResolvedLink>> {
+        if links.len() > MAX_RESOLVED {
+            anyhow::bail!("trop de références à la fois (500 au plus)");
+        }
+        let lang = self.inner.lang();
+        let db = &self.inner.db;
+        let valid: Vec<LinkRef> = links.iter().filter(|r| checked_link(r)).cloned().collect();
+        let mut found = db.lookup_links(&valid)?.into_iter();
+
+        let mut resolved: Vec<ResolvedLink> = Vec::with_capacity(links.len());
+        for r in links {
+            let deleted = || ResolvedLink {
+                kind: r.kind,
+                target: r.target.clone(),
+                status: LinkStatus::Deleted,
+                title: None,
+                date: None,
+                meeting_id: None,
+                segment_id: None,
+                person_key: None,
+                confidential: false,
+            };
+            resolved.push(if checked_link(r) { found.next().unwrap_or_else(deleted) } else { deleted() });
+        }
+        self.fill_people(&mut resolved)?;
+
+        // The fallbacks of what has no title of its own, read in one query each.
+        let untitled = |kind| resolved.iter().filter(move |l| l.kind == kind && l.status == LinkStatus::Found && l.title.is_none());
+        let notes: Vec<i64> = untitled(LinkKind::Note).filter_map(|l| l.target.parse().ok()).collect();
+        let sentences: Vec<i64> = untitled(LinkKind::Extract).filter_map(|l| l.segment_id).collect();
+        let created = if notes.is_empty() { Default::default() } else { db.memo_created_ats(&notes)? };
+        let texts = if sentences.is_empty() { Default::default() } else { db.sentence_texts(&sentences)? };
+        for l in resolved.iter_mut().filter(|l| l.status == LinkStatus::Found) {
+            match l.kind {
+                LinkKind::Note => {
+                    let title = l.title.take().unwrap_or_else(|| {
+                        let at = l.target.parse().ok().and_then(|id: i64| created.get(&id));
+                        crate::export::dated_note_title(at.map_or("", String::as_str), lang)
+                    });
+                    l.title = Some(truncate(&title, MAX_TITLE_CHARS));
+                }
+                LinkKind::Meeting => l.title = Some(crate::report::meeting_title_of(l.title.as_deref(), lang)),
+                LinkKind::Extract if l.title.is_none() => {
+                    let first = l.segment_id.and_then(|s| texts.get(&s)).map(|t| truncate(t, MAX_TITLE_CHARS)).filter(|t| !t.is_empty());
+                    l.title = Some(first.unwrap_or_else(|| crate::i18n::tr(lang, "Extrait", "Extract")));
+                }
+                _ => {}
+            }
+        }
+        Ok(resolved)
+    }
+
+    /// Gives the valid people among `links` their name, key and last meeting (the database does
+    /// not know them: they come from the names the meetings hold, merges applied).
+    fn fill_people(&self, links: &mut [ResolvedLink]) -> Result<()> {
+        let is_person = |l: &ResolvedLink| l.kind == LinkKind::Person && checked_link(&LinkRef { kind: l.kind, target: l.target.clone() });
+        if !links.iter().any(is_person) {
+            return Ok(());
+        }
+        let people = self.people()?;
+        let mut seen: Vec<(usize, String, String, String)> = Vec::new();
+        for (i, l) in links.iter().enumerate().filter(|(_, l)| is_person(l)) {
+            if let Some((root, found)) = people.locate(&l.target) {
+                let meeting = found.meetings.first().map(|(m, _)| m.to_string()).unwrap_or_default();
+                seen.push((i, found.name(&root), root, meeting));
+            }
+        }
+        let ids: Vec<String> = seen.iter().map(|(_, _, _, m)| m.clone()).collect();
+        let started: HashMap<String, String> = self.inner.db.meetings_by_ids(&ids)?.into_iter().map(|m| (m.id, m.started_at)).collect();
+        for (i, name, root, meeting) in seen {
+            let l = &mut links[i];
+            l.status = LinkStatus::Found;
+            l.title = Some(name);
+            l.person_key = Some(root);
+            l.date = started.get(&meeting).cloned();
+        }
+        Ok(())
     }
 }
 

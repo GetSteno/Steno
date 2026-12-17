@@ -1058,3 +1058,37 @@ pub struct LinkTarget {
     /// Always `false` for a person.
     pub confidential: bool,
 }
+
+/// Whether the target of a reference still exists (`resolve_links`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LinkStatus {
+    Found,
+    /// The target is gone (or the address is not one).
+    Deleted,
+    /// An action or a decision the report no longer holds (a new summary replaced it), whose
+    /// meeting is still there.
+    NotInReport,
+}
+
+/// What a chip shows of a reference (`resolve_links`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ResolvedLink {
+    pub kind: LinkKind,
+    /// As given.
+    pub target: String,
+    pub status: LinkStatus,
+    /// The current title, with the kind's fallback (« Réunion », « Note du … »); `None` when the
+    /// target is not found.
+    pub title: Option<String>,
+    /// As in [`LinkTarget::date`].
+    pub date: Option<String>,
+    /// The meeting of a meeting, an extract, an action or a decision (also when `not_in_report`).
+    pub meeting_id: Option<String>,
+    /// The first sentence of an extract.
+    pub segment_id: Option<i64>,
+    /// The key of the person a spelling was merged into.
+    pub person_key: Option<String>,
+    /// The current flag; for a target that is gone, the last one seen. Always `false` for a person.
+    pub confidential: bool,
+}

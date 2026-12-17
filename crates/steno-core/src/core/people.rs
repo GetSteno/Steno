@@ -111,6 +111,15 @@ impl People {
         self.merges.get(key).map_or(key, String::as_str)
     }
 
+    /// The person a name or key belongs to (spellings merged), with what is known of them; `None`
+    /// when no meeting holds them.
+    pub(super) fn locate(&self, key: &str) -> Option<(String, Found<'_>)> {
+        let key = name_key(key);
+        let root = self.root(&key).to_string();
+        let found = self.found(&root);
+        (!found.meetings.is_empty()).then_some((root, found))
+    }
+
     /// What is known of the person whose key is `root`.
     fn found(&self, root: &str) -> Found<'_> {
         let mut f = Found::default();

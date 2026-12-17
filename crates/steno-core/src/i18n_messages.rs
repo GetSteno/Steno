@@ -311,6 +311,7 @@ static TABLE: &[(&str, &str)] = &[
     ("project.json absent", "project.json missing"),
     ("nom du projet vide", "empty project name"),
     ("projet confidentiel : partage impossible", "confidential project: it cannot be shared"),
+    ("trop de références à la fois (500 au plus)", "too many references at once (500 at most)"),
     ("trop de réunions pour un seul fichier Sténo (plus de {})", "too many meetings for one Sténo file (over {})"),
     (
         "une réunion du projet est devenue confidentielle pendant l'écriture du fichier : recommencez",
