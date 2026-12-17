@@ -89,3 +89,25 @@ fn recherche_sur_500_reunions() {
         assert!(d2.as_millis() < 200, "liste filtrée trop lente : {d2:?}");
     }
 }
+
+#[test]
+#[ignore]
+fn saving_a_note_with_2000_references() {
+    use steno_core::core::{Core, CoreOptions, MemoInput};
+    let dir = tempfile::tempdir().unwrap();
+    let core = Core::new(Db::open(&dir.path().join("perf.db")).unwrap(), CoreOptions::default()).unwrap();
+    let line = |n: usize| format!("Ligne {n} : voir [Note {n}](steno:note/{}) pour le détail de la recette.\n", n + 1);
+    let mut body: String = (1..=2000).map(line).collect();
+    while body.len() < 200_000 {
+        body.push_str("Du texte de remplissage sans aucun lien, pour peser sur le texte de la note.\n");
+    }
+    let memo = core.create_memo(MemoInput { body: Some(body.clone()), ..Default::default() }).unwrap();
+    for i in 0..5 {
+        let edited = body.replacen(&line(1000), &format!("Ligne 1000 modifiée {i} : voir [Note 1000](steno:note/1001).\n"), 1);
+        let t = Instant::now();
+        core.update_memo(memo.id, MemoInput { body: Some(edited), ..Default::default() }).unwrap();
+        let d = t.elapsed();
+        eprintln!("mise à jour d'une note de {} Ko, 2 000 références : {d:?}", body.len() / 1000);
+        assert!(d.as_millis() < 200, "enregistrement trop lent : {d:?}");
+    }
+}

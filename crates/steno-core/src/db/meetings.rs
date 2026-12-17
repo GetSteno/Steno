@@ -26,7 +26,12 @@ pub(super) fn new_meeting_id(c: &Connection, start: &jiff::ZonedDateTime, title:
     let base = format!("{}-{}", start.strftime("%Y-%m-%d-%H%M"), if slug.is_empty() { "reunion" } else { &slug });
     let mut id = base.clone();
     let mut n = 2;
-    while c.query_row("SELECT 1 FROM meetings WHERE id=?1", [&id], |_| Ok(())).optional()?.is_some() {
+    // An id a note still cites is never given again: the reference would point at a new meeting.
+    let taken = |id: &str| -> rusqlite::Result<bool> {
+        Ok(c.query_row("SELECT 1 FROM meetings WHERE id=?1", [id], |_| Ok(())).optional()?.is_some()
+            || c.query_row("SELECT 1 FROM memo_links WHERE kind='meeting' AND target=?1 LIMIT 1", [id], |_| Ok(())).optional()?.is_some())
+    };
+    while taken(&id)? {
         id = format!("{base}-{n}");
         n += 1;
     }

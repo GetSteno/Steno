@@ -3,10 +3,6 @@
 //! (`app/ui/src/lib/references.ts`) is checked against the same tables
 //! (`fixtures/references/`).
 
-// Consumed by the link index and the commands of the next tasks of the references work; remove
-// this attribute with the first of them.
-#![cfg_attr(not(test), expect(dead_code, reason = "first used by the link index"))]
-
 use std::ops::Range;
 
 use crate::model::{LinkKind, LinkRef};
@@ -68,6 +64,7 @@ fn percent_decode(s: &str) -> Option<String> {
     String::from_utf8(out).ok()
 }
 
+#[cfg_attr(not(test), expect(dead_code, reason = "first used by the commands of the references work"))]
 fn percent_encode(s: &str) -> String {
     const DIGITS: &[u8; 16] = b"0123456789ABCDEF";
     let mut out = String::with_capacity(s.len());
@@ -108,18 +105,21 @@ pub(crate) fn parse_address(dest: &str) -> Option<LinkRef> {
     if valid_target(kind, &target) { Some(LinkRef { kind, target }) } else { None }
 }
 
+#[cfg_attr(not(test), expect(dead_code, reason = "first used by the commands of the references work"))]
 /// The address of a reference: the inverse of [`parse_address`].
 pub(crate) fn address(r: &LinkRef) -> String {
     let target = if r.kind == LinkKind::Person { percent_encode(&r.target) } else { r.target.clone() };
     format!("steno:{}/{target}", r.kind.as_str())
 }
 
+#[cfg_attr(not(test), expect(dead_code, reason = "first used by the commands of the references work"))]
 /// Whether the target of a reference given by an API client fits the grammar, and its address
 /// stays within the length limit.
 pub(crate) fn checked_link(r: &LinkRef) -> bool {
     parse_address(&address(r)).as_ref() == Some(r)
 }
 
+#[cfg_attr(not(test), expect(dead_code, reason = "first used by the commands of the references work"))]
 /// Puts a backslash before `\`, `[` and `]`.
 pub(crate) fn escape_label(s: &str) -> String {
     let mut out = String::with_capacity(s.len());

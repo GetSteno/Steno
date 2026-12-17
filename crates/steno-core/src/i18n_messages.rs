@@ -578,6 +578,7 @@ static TABLE: &[(&str, &str)] = &[
     ("impossible d'ouvrir la base {} en lecture", "cannot open database {} for reading"),
     ("sauvegarde avant migration", "backup before migration"),
     ("migration de la base", "database migration"),
+    ("indexation des références des notes", "indexing the notes' references"),
     (
         "la base est ouverte par un autre programme : fermez-le puis relancez « Tout supprimer »",
         "the database is open in another program: close it, then run “Delete everything” again",

@@ -1,9 +1,11 @@
 //! Notes outside meetings ("memos", issue #1081).
 
 use super::Db;
+use super::links::reindex_memo;
 use super::privacy::{attach_memo, project_flags, set_memo_confidential};
 use super::search::fts_query;
 use super::tags::{TAGS_OF_MEMO, memo_has_tag, split};
+use crate::inbound::links::search_text;
 use crate::inbound::tags::filter_key;
 use crate::model::*;
 use crate::now_iso;
@@ -75,10 +77,12 @@ impl Db {
             let confidential = m.confidential || in_secret_project;
             t.execute(
                 "INSERT INTO memos (title, body, search_body, project_id, confidential, source, created_at, updated_at) \
-                 VALUES (?1,?2,?2,?3,?4,?5,?6,?6)",
-                rusqlite::params![m.title, m.body, m.project_id, confidential, m.source, now],
+                 VALUES (?1,?2,?7,?3,?4,?5,?6,?6)",
+                rusqlite::params![m.title, m.body, m.project_id, confidential, m.source, now, search_text(m.body)],
             )?;
-            Ok(t.last_insert_rowid())
+            let id = t.last_insert_rowid();
+            reindex_memo(t, id, m.body)?;
+            Ok(id)
         })?;
         self.memo(id)?.ok_or_else(|| anyhow!("note introuvable"))
     }
@@ -105,19 +109,23 @@ impl Db {
         let changed = self.try_tx(|t| {
             let before = t.query_row(&read, [id], memo_row).optional()?;
             let before = before.context("note introuvable")?;
+            // The body first: a note may drop its last confidential reference and go public in the
+            // same call. Not even rewritten with the same values when neither is given: the
+            // full-text index would be updated for nothing.
+            if change.title.is_some() || change.body.is_some() {
+                t.execute(
+                    "UPDATE memos SET title=coalesce(?2, title), body=coalesce(?3, body) WHERE id=?1",
+                    rusqlite::params![id, change.title, change.body],
+                )?;
+            }
+            if let Some(body) = change.body {
+                reindex_memo(t, id, body)?;
+            }
             if let Some(project) = change.project_id {
                 attach_memo(t, id, project)?;
             }
             if let Some(on) = change.confidential {
                 set_memo_confidential(t, id, on)?;
-            }
-            // Not even rewritten with the same values when neither is given: the full-text index
-            // would be updated for nothing.
-            if change.title.is_some() || change.body.is_some() {
-                t.execute(
-                    "UPDATE memos SET title=coalesce(?2, title), body=coalesce(?3, body), search_body=coalesce(?3, search_body) WHERE id=?1",
-                    rusqlite::params![id, change.title, change.body],
-                )?;
             }
             let after = t.query_row(&read, [id], memo_row)?;
             let changed = (&before.title, &before.body, before.project_id, before.confidential)

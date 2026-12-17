@@ -7,6 +7,7 @@ mod extracts;
 mod instant_tests;
 mod item_sources;
 mod jobs;
+mod links;
 mod maintenance;
 mod meeting_audio;
 mod meetings;
@@ -89,6 +90,13 @@ pub(crate) const MIGRATIONS: &[&str] = &[
     include_str!("migrations/033_memo_links.sql"),
 ];
 
+/// The `user_version` once migration 033 (memo links) has run: its position in [`MIGRATIONS`]
+/// (they number from 1). A database below it has bodies the core has not indexed yet.
+fn memo_links_schema() -> i64 {
+    let position = MIGRATIONS.iter().position(|m| *m == include_str!("migrations/033_memo_links.sql")).unwrap_or(MIGRATIONS.len() - 1);
+    i64::try_from(position + 1).unwrap_or(i64::MAX)
+}
+
 fn migrations() -> Migrations<'static> {
     Migrations::new(MIGRATIONS.iter().map(|sql| M::up(sql)).collect())
 }
@@ -129,9 +137,11 @@ impl Db {
             let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
         }
         let migs = migrations();
+        let mut version_before = 0;
         if existed {
             let current: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
             let known = i64::try_from(MIGRATIONS.len())?;
+            version_before = current;
             if current > known {
                 anyhow::bail!(
                     "la base de données {} a été écrite par une version plus récente de Sténo (schéma {current}, cette version connaît jusqu'au {}) : vos données sont intactes ; réinstallez la version plus récente pour les retrouver",
@@ -156,7 +166,11 @@ impl Db {
             }
         }
         migs.to_latest(&mut conn).context("migration de la base")?;
-        Ok(Db { conn: Arc::new(Mutex::new(conn)), path: Some(path.to_path_buf()) })
+        let db = Db { conn: Arc::new(Mutex::new(conn)), path: Some(path.to_path_buf()) };
+        if (1..memo_links_schema()).contains(&version_before) {
+            db.reindex_memos().context("indexation des références des notes")?;
+        }
+        Ok(db)
     }
 
     /// Opens an existing database read-only, with no migration and no write (MCP server).
