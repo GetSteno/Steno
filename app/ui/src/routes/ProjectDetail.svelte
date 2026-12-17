@@ -16,6 +16,8 @@
   import { confirmDialog, downloadText, promptDialog, refocusList, slug, toast, toastError } from '../lib/ui.svelte';
   import { initial, ownerName, speakerColor } from '../lib/components/speakers';
   import Icon from '../lib/components/Icon.svelte';
+import SourceLinks from '../lib/components/SourceLinks.svelte';
+import { hasSource } from '../lib/sources';
   import Markdown from '../lib/components/Markdown.svelte';
   import Menu, { type MenuItem } from '../lib/components/Menu.svelte';
   import ProjectBrief from '../lib/components/ProjectBrief.svelte';
@@ -964,6 +966,7 @@
                 <div class="grow">
                   <p class="txt">{a.text}</p>
                   <p class="sub small"><a href={href(`/meetings/${a.meeting_id}`)}><Icon name="meetings" size={12} />{a.meeting_title ?? t('Réunion')}</a>{#if a.meeting_started_at}<span class="sep">·</span>{dayLabel(a.meeting_started_at)}{/if}</p>
+                  {#if hasSource(a.source)}<p class="src-row"><SourceLinks mode="link" meetingId={a.meeting_id} source={a.source} label={a.text} /></p>{/if}
                   {#if a.check && a.status === 'open'}
                     <div class="check {a.check.status}" role="group" aria-label={t('Vérification de l’agent')}>
                       <span class="cbadge">{t(CHECK_LABEL[a.check.status])}</span>
@@ -993,6 +996,7 @@
                 <div class="grow">
                   <p class="txt">{d.text}</p>
                   <p class="sub small"><a href={href(`/meetings/${d.meeting_id}`)}><Icon name="meetings" size={12} />{meetings.find((m) => m.id === d.meeting_id)?.title ?? t('Réunion')}</a><span class="sep">·</span>{dayLabel(d.created_at)}</p>
+                  {#if hasSource(d.source)}<p class="src-row"><SourceLinks mode="link" meetingId={d.meeting_id} source={d.source} label={d.text} /></p>{/if}
                   {#if d.replaced_in}
                     <p class="repl small">
                       <span>{t('Remplacée par : {text}', { text: d.replaced_by ?? '' })}</span>
@@ -1236,6 +1240,7 @@
   .sub { color: var(--text-3); font-size: var(--fs-meta); margin-top: 2px; display: flex; align-items: center; flex-wrap: wrap; }
   .sub a { color: var(--text-2); text-decoration: none; display: inline-flex; align-items: center; gap: 5px; }
   .sep { margin: 0 6px; }
+  .src-row { margin: 3px 0 0 -6px; }
   .when { font-size: var(--fs-meta); color: var(--text-3); white-space: nowrap; }
   .rcard { padding: 16px 18px; margin-bottom: 14px; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--shadow-sm); }
   .rcard header { gap: 10px; margin-bottom: 8px; align-items: baseline; }

@@ -62,6 +62,32 @@ afterEach(async () => {
 });
 
 describe('Actions page', () => {
+  it('links a sourced decision and action to their sentences in the transcript', async () => {
+    const src = { segment_ids: [3, 4], t0: 12, t1: 30 };
+    mocks.listActions.mockResolvedValue([{ ...action(1, 'Relancer le fournisseur', 'Inès'), meeting_id: 'm1', source: src }]);
+    mocks.listDecisions.mockResolvedValue([{ ...decision, meeting_id: 'm1', source: src }]);
+    component = mount(Actions, { target });
+    await settle();
+    const link = () => target.querySelector<HTMLAnchorElement>('a[href="#/meetings/m1?tab=transcript&segment=3&sources=3,4"]');
+    expect(link()?.getAttribute('aria-label')).toBe('Voir dans la transcription : Relancer le fournisseur');
+    // Outside the checkbox, so clicking it never toggles the action.
+    expect(link()?.closest('label')).toBeNull();
+    [...target.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((b) => b.textContent === 'Décisions')!.click();
+    await settle();
+    expect(link()?.getAttribute('aria-label')).toBe('Voir dans la transcription : Garder Postgres pour la facturation');
+  });
+
+  it('shows nothing for a decision or an action without source, and never a play button', async () => {
+    mocks.listActions.mockResolvedValue([{ ...action(1, 'Relancer le fournisseur', 'Inès'), source: { segment_ids: [], t0: null, t1: null } }, action(2, 'Mettre à jour la maquette', 'Malo')]);
+    component = mount(Actions, { target });
+    await settle();
+    expect(target.querySelector('.src')).toBeNull();
+    [...target.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((b) => b.textContent === 'Décisions')!.click();
+    await settle();
+    expect(target.querySelector('.src')).toBeNull();
+    expect(target.querySelector('button.play')).toBeNull();
+  });
+
   it('names the meeting of a decision older than the 500 most recent meetings', async () => {
     component = mount(Actions, { target });
     await settle();
