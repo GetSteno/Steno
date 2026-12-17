@@ -1055,6 +1055,14 @@ export function createMockBackend(): Backend {
   };
   const calendarEvents = (): Omit<UpcomingEvent, 'meeting_id'>[] => [
     {
+      id: 'evt-point-equipe', title: 'Point d’équipe', start: iso(at(0, 16, 30)), end: iso(at(0, 17)), all_day: false,
+      location: 'Salle Phare', url: null, notes: null, calendar: 'Travail',
+      attendees: [
+        { name: 'Inès Martin', email: 'ines.martin@exemple.fr', status: 'accepted', organizer: true, me: false },
+        { name: 'Camille', email: 'camille@exemple.fr', status: 'accepted', organizer: false, me: true },
+      ],
+    },
+    {
       id: 'evt-revue-nova', title: 'Revue Nova — v2', start: iso(at(1, 10)), end: iso(at(1, 11)), all_day: false,
       location: 'Teams', url: null, notes: 'Ordre du jour : périmètre de la v2, date de sortie, risques.', calendar: 'Travail',
       attendees: [
@@ -3189,7 +3197,8 @@ export function createMockBackend(): Backend {
     },
     upcoming: () => ({
       planned: planned(),
-      events: permissions.calendar === 'granted' ? calendarEvents().map((e) => ({ ...e, meeting_id: eventLinks.get(e.id) ?? null })) : [],
+      // Like the core (`planning.rs`): the events that have not started yet.
+      events: permissions.calendar === 'granted' ? calendarEvents().filter((e) => Date.parse(e.start) >= Date.now()).map((e) => ({ ...e, meeting_id: eventLinks.get(e.id) ?? null })) : [],
       calendar: permissions.calendar,
     }),
     plan_meeting: (a) => planMeeting(String(a.title ?? ''), String(a.scheduledAt), (a.eventId as string) || undefined),

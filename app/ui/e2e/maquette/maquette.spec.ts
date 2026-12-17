@@ -1332,6 +1332,8 @@ test('phase 3 : prévoir une réunion à la main', async ({ page }) => {
 });
 
 test('upcoming meetings stay compact: three rows, the rest on demand, folded to the header', async ({ page }) => {
+  // After 16:30 the demo's « Point d’équipe » of the day is over and no longer upcoming: four items whatever the hour.
+  await page.clock.install({ time: new Date('2026-11-26T17:30:00+01:00') });
   await open(page, '/meetings');
   const list = page.getByRole('region', { name: 'Liste des réunions' });
   // Two planned meetings on top of the two calendar events: four upcoming items.
