@@ -1,0 +1,560 @@
+[
+ {
+  "name": "double_tap_fires_on_second_down",
+  "bindings": [
+   {
+    "id": "mark",
+    "keys": "Alt+Alt",
+    "hold": false
+   }
+  ],
+  "inputs": [
+   {
+    "t": 0,
+    "down": "alt"
+   },
+   {
+    "t": 80,
+    "up": "alt"
+   },
+   {
+    "t": 300,
+    "down": "alt"
+   }
+  ],
+  "expect": [
+   {
+    "t": 300,
+    "id": "mark",
+    "state": "pressed"
+   },
+   {
+    "t": 300,
+    "id": "mark",
+    "state": "released"
+   }
+  ]
+ },
+ {
+  "name": "double_too_slow",
+  "bindings": [
+   {
+    "id": "mark",
+    "keys": "Alt+Alt",
+    "hold": false
+   }
+  ],
+  "inputs": [
+   {
+    "t": 0,
+    "down": "alt"
+   },
+   {
+    "t": 80,
+    "up": "alt"
+   },
+   {
+    "t": 401,
+    "down": "alt"
+   }
+  ],
+  "expect": []
+ },
+ {
+  "name": "double_exactly_400",
+  "bindings": [
+   {
+    "id": "mark",
+    "keys": "Alt+Alt",
+    "hold": false
+   }
+  ],
+  "inputs": [
+   {
+    "t": 0,
+    "down": "alt"
+   },
+   {
+    "t": 80,
+    "up": "alt"
+   },
+   {
+    "t": 400,
+    "down": "alt"
+   }
+  ],
+  "expect": [
+   {
+    "t": 400,
+    "id": "mark",
+    "state": "pressed"
+   },
+   {
+    "t": 400,
+    "id": "mark",
+    "state": "released"
+   }
+  ]
+ },
+ {
+  "name": "long_first_press_does_not_count",
+  "bindings": [
+   {
+    "id": "mark",
+    "keys": "Alt+Alt",
+    "hold": false
+   }
+  ],
+  "inputs": [
+   {
+    "t": 0,
+    "down": "alt"
+   },
+   {
+    "t": 500,
+    "up": "alt"
+   },
+   {
+    "t": 600,
+    "down": "alt"
+   }
+  ],
+  "expect": []
+ },
+ {
+  "name": "key_between_presses_cancels_double",
+  "bindings": [
+   {
+    "id": "mark",
+    "keys": "Shift+Shift",
+    "hold": false
+   }
+  ],
+  "inputs": [
+   {
+    "t": 0,
+    "down": "shift"
+   },
+   {
+    "t": 30,
+    "other": true
+   },
+   {
+    "t": 60,
+    "up": "shift"
+   },
+   {
+    "t": 200,
+    "down": "shift"
+   }
+  ],
+  "expect": []
+ },
+ {
+  "name": "key_after_first_release_cancels_double",
+  "bindings": [
+   {
+    "id": "mark",
+    "keys": "Alt+Alt",
+    "hold": false
+   }
+  ],
+  "inputs": [
+   {
+    "t": 0,
+    "down": "alt"
+   },
+   {
+    "t": 50,
+    "up": "alt"
+   },
+   {
+    "t": 100,
+    "other": true
+   },
+   {
+    "t": 200,
+    "down": "alt"
+   }
+  ],
+  "expect": []
+ },
+ {
+  "name": "other_modifier_between_cancels_double",
+  "bindings": [
+   {
+    "id": "mark",
+    "keys": "Alt+Alt",
+    "hold": false
+   }
+  ],
+  "inputs": [
+   {
+    "t": 0,
+    "down": "alt"
+   },
+   {
+    "t": 50,
+    "up": "alt"
+   },
+   {
+    "t": 100,
+    "down": "ctrl"
+   },
+   {
+    "t": 150,
+    "up": "ctrl"
+   },
+   {
+    "t": 200,
+    "down": "alt"
+   }
+  ],
+  "expect": []
+ },
+ {
+  "name": "chord_first_press_does_not_count",
+  "bindings": [
+   {
+    "id": "mark",
+    "keys": "Alt+Alt",
+    "hold": false
+   }
+  ],
+  "inputs": [
+   {
+    "t": 0,
+    "down": "alt"
+   },
+   {
+    "t": 20,
+    "down": "shift"
+   },
+   {
+    "t": 40,
+    "up": "shift"
+   },
+   {
+    "t": 60,
+    "up": "alt"
+   },
+   {
+    "t": 200,
+    "down": "alt"
+   }
+  ],
+  "expect": []
+ },
+ {
+  "name": "second_press_in_a_chord_does_not_fire",
+  "bindings": [
+   {
+    "id": "mark",
+    "keys": "Alt+Alt",
+    "hold": false
+   }
+  ],
+  "inputs": [
+   {
+    "t": 0,
+    "down": "alt"
+   },
+   {
+    "t": 50,
+    "up": "alt"
+   },
+   {
+    "t": 100,
+    "down": "ctrl"
+   },
+   {
+    "t": 120,
+    "down": "alt"
+   },
+   {
+    "t": 140,
+    "other": true
+   }
+  ],
+  "expect": []
+ },
+ {
+  "name": "double_hold",
+  "bindings": [
+   {
+    "id": "aside",
+    "keys": "Alt+Alt",
+    "hold": true
+   }
+  ],
+  "inputs": [
+   {
+    "t": 0,
+    "down": "alt"
+   },
+   {
+    "t": 80,
+    "up": "alt"
+   },
+   {
+    "t": 250,
+    "down": "alt"
+   },
+   {
+    "t": 900,
+    "up": "alt"
+   }
+  ],
+  "expect": [
+   {
+    "t": 250,
+    "id": "aside",
+    "state": "pressed"
+   },
+   {
+    "t": 900,
+    "id": "aside",
+    "state": "released"
+   }
+  ]
+ },
+ {
+  "name": "double_hold_ended_by_key",
+  "bindings": [
+   {
+    "id": "aside",
+    "keys": "Alt+Alt",
+    "hold": true
+   }
+  ],
+  "inputs": [
+   {
+    "t": 0,
+    "down": "alt"
+   },
+   {
+    "t": 80,
+    "up": "alt"
+   },
+   {
+    "t": 250,
+    "down": "alt"
+   },
+   {
+    "t": 500,
+    "other": true
+   },
+   {
+    "t": 900,
+    "up": "alt"
+   }
+  ],
+  "expect": [
+   {
+    "t": 250,
+    "id": "aside",
+    "state": "pressed"
+   },
+   {
+    "t": 500,
+    "id": "aside",
+    "state": "released"
+   }
+  ]
+ },
+ {
+  "name": "double_hold_ended_by_modifier",
+  "bindings": [
+   {
+    "id": "aside",
+    "keys": "Alt+Alt",
+    "hold": true
+   }
+  ],
+  "inputs": [
+   {
+    "t": 0,
+    "down": "alt"
+   },
+   {
+    "t": 80,
+    "up": "alt"
+   },
+   {
+    "t": 250,
+    "down": "alt"
+   },
+   {
+    "t": 500,
+    "down": "shift"
+   },
+   {
+    "t": 900,
+    "up": "alt"
+   }
+  ],
+  "expect": [
+   {
+    "t": 250,
+    "id": "aside",
+    "state": "pressed"
+   },
+   {
+    "t": 500,
+    "id": "aside",
+    "state": "released"
+   }
+  ]
+ },
+ {
+  "name": "third_press_needs_new_pair",
+  "bindings": [
+   {
+    "id": "mark",
+    "keys": "Alt+Alt",
+    "hold": false
+   }
+  ],
+  "inputs": [
+   {
+    "t": 0,
+    "down": "alt"
+   },
+   {
+    "t": 50,
+    "up": "alt"
+   },
+   {
+    "t": 100,
+    "down": "alt"
+   },
+   {
+    "t": 150,
+    "up": "alt"
+   },
+   {
+    "t": 200,
+    "down": "alt"
+   }
+  ],
+  "expect": [
+   {
+    "t": 100,
+    "id": "mark",
+    "state": "pressed"
+   },
+   {
+    "t": 100,
+    "id": "mark",
+    "state": "released"
+   }
+  ]
+ },
+ {
+  "name": "repeat_down_ignored",
+  "bindings": [
+   {
+    "id": "mark",
+    "keys": "Alt+Alt",
+    "hold": false
+   }
+  ],
+  "inputs": [
+   {
+    "t": 0,
+    "down": "alt"
+   },
+   {
+    "t": 30,
+    "down": "alt"
+   },
+   {
+    "t": 80,
+    "up": "alt"
+   },
+   {
+    "t": 200,
+    "down": "alt"
+   }
+  ],
+  "expect": [
+   {
+    "t": 200,
+    "id": "mark",
+    "state": "pressed"
+   },
+   {
+    "t": 200,
+    "id": "mark",
+    "state": "released"
+   }
+  ]
+ },
+ {
+  "name": "two_bindings_coexist",
+  "bindings": [
+   {
+    "id": "mark",
+    "keys": "Alt+Alt",
+    "hold": false
+   },
+   {
+    "id": "quick_note",
+    "keys": "Shift+Shift",
+    "hold": false
+   }
+  ],
+  "inputs": [
+   {
+    "t": 0,
+    "down": "alt"
+   },
+   {
+    "t": 50,
+    "up": "alt"
+   },
+   {
+    "t": 100,
+    "down": "alt"
+   },
+   {
+    "t": 150,
+    "up": "alt"
+   },
+   {
+    "t": 1000,
+    "down": "shift"
+   },
+   {
+    "t": 1050,
+    "up": "shift"
+   },
+   {
+    "t": 1100,
+    "down": "shift"
+   }
+  ],
+  "expect": [
+   {
+    "t": 100,
+    "id": "mark",
+    "state": "pressed"
+   },
+   {
+    "t": 100,
+    "id": "mark",
+    "state": "released"
+   },
+   {
+    "t": 1100,
+    "id": "quick_note",
+    "state": "pressed"
+   },
+   {
+    "t": 1100,
+    "id": "quick_note",
+    "state": "released"
+   }
+  ]
+ }
+]

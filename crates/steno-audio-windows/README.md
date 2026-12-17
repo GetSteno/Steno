@@ -34,6 +34,10 @@ type-checked, not yet run on a real machine (issue #958 checks Teams capture the
   `steno-audio-common` runs it through `sonora`, a pure Rust port of WebRTC's audio processing
   (`aec` feature, on by default), because the C++ build of `webrtc-audio-processing` does not
   build with MSVC.
+- **Double-press shortcuts** (`Alt+Alt`, the `hotkeys` command): a low-level keyboard hook
+  (`WH_KEYBOARD_LL`), installed only while at least one double-press shortcut is set and removed
+  with the last one. It never swallows a key (`CallNextHookEx`) and sends only the shortcut's id,
+  never a key. `Fn` bindings are skipped (Windows never sees that key).
 - **Transcription**: the shared pipeline of `steno-audio-common` (Silero VAD, Parakeet v3,
   Canary for retranscription, pyannote diarization), with sherpa-onnx linked statically.
 

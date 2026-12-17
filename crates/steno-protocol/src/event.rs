@@ -123,6 +123,14 @@ pub enum SidecarEvent {
         #[serde(default)]
         recoverable: bool,
     },
+    /// A watched global shortcut went down (`pressed`) or up (`released`); only its id is sent,
+    /// never a key.
+    Hotkey {
+        #[serde(default)]
+        id: String,
+        #[serde(default)]
+        state: String,
+    },
     /// Event type this version does not know.
     #[serde(other)]
     Unknown,
@@ -148,6 +156,11 @@ mod tests {
             parse(r#"{"type":"call","active":true,"app":"slack","title":"Huddle"}"#),
             SidecarEvent::Call { active: true, app: "slack".into(), title: Some("Huddle".into()) }
         );
+        assert_eq!(
+            parse(r#"{"type":"hotkey","id":"aside","state":"pressed"}"#),
+            SidecarEvent::Hotkey { id: "aside".into(), state: "pressed".into() }
+        );
+        assert_eq!(parse(r#"{"type":"hotkey"}"#), SidecarEvent::Hotkey { id: String::new(), state: String::new() });
         assert_eq!(parse(r#"{"type":"ready"}"#), SidecarEvent::Ready { version: String::new(), asr: String::new() });
         assert_eq!(
             parse(r#"{"type":"file_progress","request_id":"r1","stage":"decode","done":12.5,"total":600}"#),

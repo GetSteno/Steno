@@ -319,6 +319,7 @@ fn forward_events(app: tauri::AppHandle, core: Core) {
                 // Le sidecar joue le signal sur la sortie choisie ; sinon, repli sur le son système.
                 CoreEvent::CommandDetected { played: false } => play_feedback(&core),
                 CoreEvent::SettingsChanged(_) => settings_changed(&app, &core),
+                CoreEvent::Hotkey { id, pressed } => shortcuts::on_hotkey(&app, &core, id, *pressed),
                 _ => {}
             }
             if let Some((name, mut payload)) = ev.to_wire() {

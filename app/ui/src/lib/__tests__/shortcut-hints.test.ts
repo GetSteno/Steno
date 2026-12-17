@@ -48,6 +48,14 @@ describe('stop hint (menu bar panel, Live screen)', () => {
     expect(stopHint()).toContain(key());
   });
 
+  it('names a double press as the key pressed twice, never as one press', () => {
+    prefs.toggle = 'Alt+Alt';
+    setShortcutPermissions(macos);
+    expect(toggleShortcut()).toBe(formatShortcut('Alt+Alt'));
+    expect(toggleShortcut()).toMatch(/^(⌥ ⌥|Alt Alt)$/);
+    expect(stopHint()).toContain(`, ${toggleShortcut()}, `);
+  });
+
   it('does not name a shortcut that does nothing (Wayland, registration failed)', () => {
     for (const p of [wayland, x11Failed]) {
       setShortcutPermissions(p);

@@ -1,0 +1,135 @@
+[
+ {
+  "text": "",
+  "kind": "off",
+  "canonical": ""
+ },
+ {
+  "text": "  ",
+  "kind": "off",
+  "canonical": ""
+ },
+ {
+  "text": "Ctrl+D",
+  "kind": "keys",
+  "canonical": "Ctrl+D"
+ },
+ {
+  "text": "Ctrl+Alt+S",
+  "kind": "keys",
+  "canonical": "Ctrl+Alt+S"
+ },
+ {
+  "text": "ctrl+alt+s",
+  "kind": "keys",
+  "canonical": "Ctrl+Alt+S"
+ },
+ {
+  "text": "Cmd+Shift+Space",
+  "kind": "keys",
+  "canonical": "Shift+Cmd+Space"
+ },
+ {
+  "text": "Alt+Ctrl+Space",
+  "kind": "keys",
+  "canonical": "Ctrl+Alt+Space"
+ },
+ {
+  "text": "Super+Shift+N",
+  "kind": "keys",
+  "canonical": "Shift+Cmd+N"
+ },
+ {
+  "text": "Option+Command+K",
+  "kind": "keys",
+  "canonical": "Alt+Cmd+K"
+ },
+ {
+  "text": "Ctrl+f5",
+  "kind": "keys",
+  "canonical": "Ctrl+F5"
+ },
+ {
+  "text": "Alt+Alt",
+  "kind": "double",
+  "canonical": "Alt+Alt"
+ },
+ {
+  "text": "fn+fn",
+  "kind": "double",
+  "canonical": "Fn+Fn"
+ },
+ {
+  "text": "Command+Cmd",
+  "kind": "double",
+  "canonical": "Cmd+Cmd"
+ },
+ {
+  "text": "S",
+  "error": true
+ },
+ {
+  "text": "F5",
+  "error": true
+ },
+ {
+  "text": "Alt",
+  "error": true
+ },
+ {
+  "text": "Ctrl+Alt",
+  "error": true
+ },
+ {
+  "text": "Shift+Ctrl",
+  "error": true
+ },
+ {
+  "text": "Ctrl+Alt+Shift+K",
+  "error": true
+ },
+ {
+  "text": "Ctrl+Alt+Shift",
+  "error": true
+ },
+ {
+  "text": "A+A",
+  "error": true
+ },
+ {
+  "text": "A+B",
+  "error": true
+ },
+ {
+  "text": "Ctrl+A+B",
+  "error": true
+ },
+ {
+  "text": "Ctrl+Ctrl+S",
+  "error": true
+ },
+ {
+  "text": "Alt+Alt+Alt",
+  "error": true
+ },
+ {
+  "text": "Fn+F5",
+  "error": true
+ },
+ {
+  "text": "Ctrl+Fn+K",
+  "error": true
+ },
+ {
+  "text": "Ctrl+",
+  "error": true
+ },
+ {
+  "text": "+",
+  "error": true
+ },
+ {
+  "text": "⌃⌥",
+  "error": true
+ }
+]

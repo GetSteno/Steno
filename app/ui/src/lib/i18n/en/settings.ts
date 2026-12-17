@@ -80,7 +80,7 @@ const en: Record<string, string> = {
   'Vocabulaire': 'Vocabulary',
   'Noms de services, d’équipe, produits : aide la transcription.': 'Service, team and product names: helps transcription.',
   'Raccourcis globaux': 'Global shortcuts',
-  'Ex. Ctrl+Alt+S, Cmd+Shift+Space. La fin d’un appel n’arrête pas l’écoute : bouton, raccourci, barre d’état ou voix.': 'E.g. Ctrl+Alt+S, Cmd+Shift+Space. Ending a call doesn’t stop listening: use the button, a shortcut, the menu bar or your voice.',
+  'Cliquez sur Modifier, puis appuyez sur un ou deux modificateurs et une touche (Ctrl+Alt+S), ou deux fois sur le même modificateur (Alt Alt). La fin d’un appel n’arrête pas l’écoute : bouton, raccourci, barre d’état ou voix.': 'Click Edit, then press one or two modifiers and a key (Ctrl+Alt+S), or the same modifier twice (Alt Alt). Ending a call doesn’t stop listening: use the button, a shortcut, the menu bar or your voice.',
   'Donnez un nom à l’app.': 'Give the app a name.',
   'Indiquez l’identifiant de bundle de l’app (ex. com.example.app).': 'Enter the app’s bundle identifier (e.g. com.example.app).',
   '« {bad} » n’est pas un identifiant de bundle (ex. com.example.app).': '“{bad}” is not a bundle identifier (e.g. com.example.app).',
@@ -448,15 +448,15 @@ const en: Record<string, string> = {
   'Une réunion sans format choisi reprend celui de la dernière réunion du même titre (ex. chaque « Daily équipe »), sinon le format par défaut.': 'A meeting without a chosen format reuses the one from the last meeting with the same title (e.g. every “Team daily”), otherwise the default format.',
   // Linux : serveur son, raccourcis du bureau.
   'Serveur son et capture audio. Sous Linux, aucune autorisation n’est à accorder.': 'Sound server and audio capture. On Linux there is nothing to allow.',
-  'Ex. Ctrl+Alt+S, Super+Shift+Space. La fin d’un appel n’arrête pas l’écoute : bouton, raccourci, icône de la barre d’état ou voix.': 'E.g. Ctrl+Alt+S, Super+Shift+Space. Ending a call doesn’t stop listening: use the button, a shortcut, the status icon or your voice.',
+  'Cliquez sur Modifier, puis appuyez sur un ou deux modificateurs et une touche (Ctrl+Alt+S), ou deux fois sur le même modificateur (Alt Alt). La fin d’un appel n’arrête pas l’écoute : bouton, raccourci, icône de la barre d’état ou voix.': 'Click Edit, then press one or two modifiers and a key (Ctrl+Alt+S), or the same modifier twice (Alt Alt). Ending a call doesn’t stop listening: use the button, a shortcut, the status icon or your voice.',
   'Indiquez le nom du programme ou l’identifiant Flatpak de l’app (ex. zoom, us.zoom.Zoom).': 'Enter the app’s program name or Flatpak ID (e.g. zoom, us.zoom.Zoom).',
   '« {bad} » n’est pas un nom de programme ni un identifiant Flatpak (ex. zoom, us.zoom.Zoom).': '“{bad}” is neither a program name nor a Flatpak ID (e.g. zoom, us.zoom.Zoom).',
   'Programme ou identifiant Flatpak': 'Program or Flatpak ID',
   'Plusieurs valeurs possibles, séparées par des virgules : début du nom du programme (sans casse) ou de l’identifiant Flatpak / Snap. Les processus lancés par l’app sont inclus.': 'Several values allowed, separated by commas: start of the program name (case-insensitive) or of the Flatpak / Snap ID. Processes started by the app are included.',
   'Accès au micro et capture du son des apps. Sous Windows, seul le micro demande une autorisation, dans les Paramètres Windows.':
     'Microphone access and app audio capture. On Windows only the microphone needs a permission, in Windows Settings.',
-  'Ex. Ctrl+Alt+S, Ctrl+Shift+Space. La fin d’un appel n’arrête pas l’écoute : bouton, raccourci, icône de la zone de notification ou voix.':
-    'E.g. Ctrl+Alt+S, Ctrl+Shift+Space. Ending a call doesn’t stop listening: use the button, a shortcut, the notification area icon or your voice.',
+  'Cliquez sur Modifier, puis appuyez sur un ou deux modificateurs et une touche (Ctrl+Alt+S), ou deux fois sur le même modificateur (Alt Alt). La fin d’un appel n’arrête pas l’écoute : bouton, raccourci, icône de la zone de notification ou voix.':
+    'Click Edit, then press one or two modifiers and a key (Ctrl+Alt+S), or the same modifier twice (Alt Alt). Ending a call doesn’t stop listening: use the button, a shortcut, the notification area icon or your voice.',
   'Indiquez le nom du programme de l’app (ex. zoom.exe).': 'Enter the app’s program name (e.g. zoom.exe).',
   '« {bad} » n’est pas un nom de programme (ex. zoom.exe).': '“{bad}” is not a program name (e.g. zoom.exe).',
   'Programme': 'Program',
@@ -499,5 +499,13 @@ const en: Record<string, string> = {
   'Pour réécouter une phrase depuis la transcription. Une seule piste compacte, sans les apartés, qui reste sur cet ordinateur : jamais exportée, partagée ni envoyée à une IA, et jamais pour une réunion confidentielle.': 'To hear a sentence again from the transcript. One compact track, without the asides, that stays on this computer: never exported, shared or sent to an AI, and never for a confidential meeting.',
   'Conserver l’audio des nouvelles réunions': 'Keep the audio of new meetings',
   'Modifiable pour chaque réunion. Informez les participants que la réunion est enregistrée et obtenez leur accord. Supprimé avec la réunion et par la durée de conservation des transcriptions.': 'Can be changed for each meeting. Tell the participants the meeting is recorded and get their consent. Deleted with the meeting and by the transcript retention.',
+  'Un raccourci doit combiner une ou deux touches comme ⌃ ⌥ ⇧ ⌘ avec une autre touche, ou appuyer deux fois sur une touche comme ⌥ ou ⇧':
+    'A shortcut must combine one or two keys such as ⌃ ⌥ ⇧ ⌘ with another key, or press a key such as ⌥ or ⇧ twice',
+  'Ce raccourci est déjà utilisé par « {label} »': 'This shortcut is already used by “{label}”',
+  'Appuyez sur les touches…': 'Press the keys…',
+  'Effacer': 'Clear',
+  'Autorisation Accessibilité nécessaire': 'Accessibility permission needed',
+  'Sous Windows, un appui seul sur Alt ou sur Windows ouvre le menu de l’app ou le menu Démarrer.': 'On Windows, a lone press of Alt or Windows opens the app’s menu bar or the Start menu.',
+  'Fn deux fois ne marche que sur Mac.': 'Fn twice only works on a Mac.',
 };
 export default en;

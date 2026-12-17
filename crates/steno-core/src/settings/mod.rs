@@ -3,6 +3,7 @@
 mod agent;
 mod audio;
 mod locale;
+mod shortcut;
 mod team;
 #[cfg(test)]
 mod tests;
@@ -16,6 +17,7 @@ pub(crate) use audio::{
     too_broad_bundle,
 };
 pub(crate) use locale::system_lang;
+pub use shortcut::{Modifier, SHORTCUT_IDS, ShortcutError, ShortcutKind, parse_shortcut, shortcut_label, sidecar_bindings};
 pub use voice::{Shortcuts, VoiceSettings};
 
 use crate::db::Db;

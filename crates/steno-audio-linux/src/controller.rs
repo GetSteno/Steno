@@ -18,8 +18,10 @@ use crossbeam_channel::{Receiver, Sender, select, unbounded};
 
 use crate::calls::{CallMonitor, CallSnapshot, MonitorEvent};
 use crate::capture::{Session, SessionConfig, TapTargets};
+use crate::hotkeys::Hotkeys;
 use crate::pulse::{DeviceSnapshot, Pulse, PulseEvent, RecordSource};
 use steno_audio_common::calls::resolve_capture;
+use steno_audio_common::hotkeys::supported;
 use steno_audio_common::jobs::{self, FileJobs, StopSignal};
 use steno_audio_common::log;
 use steno_audio_common::models::{self, SpeechModels};
@@ -66,6 +68,8 @@ pub(crate) struct Controller {
     mic_muted: bool,
     input_selection: Option<String>,
     capture_request: Vec<String>,
+    /// Watches the double-press shortcuts (X11 only).
+    hotkeys: Hotkeys,
     devices: DeviceSnapshot,
     last_devices: Option<AudioDevices>,
     devices_due: Option<Instant>,
@@ -96,6 +100,7 @@ impl Controller {
             mic_muted: false,
             input_selection: None,
             capture_request: vec![],
+            hotkeys: Hotkeys::new(),
             devices: DeviceSnapshot::default(),
             last_devices: None,
             devices_due: None,
@@ -295,6 +300,11 @@ impl Controller {
                     if apps.is_empty() { "aucune".into() } else { apps.iter().map(|a| a.id.as_str()).collect::<Vec<_>>().join(", ") }
                 ));
                 self.monitor.set_apps(apps);
+            }
+            Command::Hotkeys(bindings) => {
+                let bindings = supported(bindings);
+                log::info(&format!("hotkeys: {} binding(s)", bindings.len()));
+                self.hotkeys.update(bindings);
             }
             Command::Start(o) => self.start(o),
             Command::SetInput(sel) => {

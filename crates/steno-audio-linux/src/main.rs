@@ -19,6 +19,8 @@ mod controller;
 #[cfg(target_os = "linux")]
 mod devices;
 #[cfg(target_os = "linux")]
+mod hotkeys;
+#[cfg(target_os = "linux")]
 mod procinfo;
 #[cfg(target_os = "linux")]
 mod pulse;

@@ -59,8 +59,8 @@ use crate::events::{CoreEvent, LiveState};
 use crate::live::{LiveCmd, LiveHandle, SidecarSpec};
 use crate::model::*;
 use crate::prompts::Sources;
-use crate::settings::Settings;
-use anyhow::{Context, Result};
+use crate::settings::{SHORTCUT_IDS, Settings, ShortcutKind, parse_shortcut, shortcut_label};
+use anyhow::{Context, Result, bail};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -580,6 +580,7 @@ impl Core {
     }
 
     pub fn save_settings(&self, s: Settings) -> Result<Settings> {
+        self.check_shortcuts(&s)?;
         let s = s.validated()?;
         let before = self.settings().privacy;
         s.save(&self.inner.db)?;
@@ -598,6 +599,38 @@ impl Core {
             }
         }
         Ok(s)
+    }
+
+    /// A shortcut that changed must follow the rules, and no two shortcuts may be the same. A
+    /// value left as it was is not refused, even invalid (saved by an older version): the other
+    /// settings can still be saved.
+    fn check_shortcuts(&self, s: &Settings) -> Result<()> {
+        let before = self.settings();
+        let new = &s.audio.shortcuts;
+        // Id, canonical form, and whether the value differs from the saved one.
+        let mut seen: Vec<(&str, String, bool)> = Vec::new();
+        for (id, _) in SHORTCUT_IDS {
+            let text = new.get(id).unwrap_or_default();
+            let parsed = parse_shortcut(text);
+            let changed = before.audio.shortcuts.get(id) != Some(text);
+            match parsed {
+                Err(e) if changed => bail!(e.message()),
+                Err(_) | Ok(ShortcutKind::Off) => continue,
+                Ok(kind) => seen.push((id, kind.canonical(), changed)),
+            }
+        }
+        // Two equal values are refused only when one of them was just changed: settings saved by
+        // an older version, which had no such check, can still be saved.
+        // The message names the shortcut that was not edited; when both were, the earlier one.
+        for (i, (first, canonical, changed)) in seen.iter().enumerate() {
+            if let Some((second, _, second_changed)) =
+                seen[i + 1..].iter().find(|(_, c, c_changed)| c == canonical && (*changed || *c_changed))
+            {
+                let other = if *changed && !*second_changed { second } else { first };
+                bail!("Ce raccourci est déjà utilisé par « {} »", shortcut_label(other));
+            }
+        }
+        Ok(())
     }
 
     /// Tests of what follows an automatic summary: writes them as before it was a choice.

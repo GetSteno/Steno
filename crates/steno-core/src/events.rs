@@ -93,6 +93,12 @@ pub enum CoreEvent {
     /// The user stopped listening and the window offering context and the summary is to be shown:
     /// the app brings the main window forward, which takes the request (`take_stop_prompt`).
     StopPrompt,
+    /// A double-press shortcut watched by the sidecar went down or up. Internal: the app runs the
+    /// action, the UI never sees it.
+    Hotkey {
+        id: String,
+        pressed: bool,
+    },
     /// Notification système à afficher (titre, corps, route à ouvrir au clic).
     Notify {
         title: String,
@@ -142,7 +148,7 @@ impl CoreEvent {
             CoreEvent::LocalModel(d) => ("steno://local-model", serde_json::to_value(d).ok()?),
             CoreEvent::RecordingImport(r) => ("steno://recording-import", serde_json::to_value(r).ok()?),
             CoreEvent::Notes { meeting_id } => ("steno://notes", serde_json::json!({ "meeting_id": meeting_id })),
-            CoreEvent::Notify { .. } | CoreEvent::CommandDetected { .. } => return None,
+            CoreEvent::Notify { .. } | CoreEvent::CommandDetected { .. } | CoreEvent::Hotkey { .. } => return None,
         })
     }
 }

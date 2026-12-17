@@ -25,7 +25,10 @@ Swift binary launched by the Sténo core. It only turns audio into text:
 - reading of the macOS **calendar** (`calendar_events`, EventKit, read only, optional
   permission) and system permission prompts on request (`request_permission`);
 - listing of **audio devices** (microphones, outputs), microphone selection (at `start` or during
-  capture) and a discreet detection sound cue on the chosen output.
+  capture) and a discreet detection sound cue on the chosen output;
+- **double-press shortcuts** (`Alt+Alt`, the `hotkeys` command): a listen-only event tap, created
+  only while at least one double-press shortcut is set and the Accessibility permission is
+  granted. It never swallows a key and sends only the shortcut's id, never a key.
 
 It talks to the core in **JSON lines** over stdin/stdout, as specified in `docs/contracts.md` §2,
 which lists every command and message (this README does not repeat it).

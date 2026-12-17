@@ -26,7 +26,7 @@ use crate::wake::Detector;
 use crate::wake::assembler::{Assembled, CommandAssembler, Utterance};
 use crate::{db::NewSegment, now_iso};
 use anyhow::{Context, Result, anyhow, bail};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::{mpsc, oneshot};
@@ -174,6 +174,13 @@ struct Session {
     /// Failure of the capture the user was told about (the sidecar stopped, a sentence was not
     /// saved), shown in `last_error` until a sentence is saved again.
     capture_failure: Option<String>,
+    /// Ids of the double-press shortcuts last sent to the sidecar: it is trusted for these only.
+    hotkey_ids: BTreeSet<String>,
+    /// The double-press shortcuts last sent to the sidecar (`None` before the first time).
+    sent_hotkeys: Option<Vec<steno_protocol::HotkeyBinding>>,
+    /// Shortcuts reported `pressed` and not yet `released`: released when the sidecar goes or their
+    /// binding leaves the list.
+    held_hotkeys: BTreeSet<String>,
 }
 
 /// `close_stale`: close a meeting left live by a crash. False when another process (the app)
@@ -225,6 +232,9 @@ impl Session {
             close_stale,
             model_notice: None,
             capture_failure: None,
+            hotkey_ids: BTreeSet::new(),
+            sent_hotkeys: None,
+            held_hotkeys: BTreeSet::new(),
         }
     }
 }

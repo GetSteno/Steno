@@ -89,6 +89,15 @@ pub struct WatchApp {
     pub bundles: Vec<String>,
 }
 
+/// Global shortcut the sidecar watches (`hotkeys` command): `keys` is a double press of one
+/// modifier (`"Alt+Alt"`); `hold` keeps the shortcut active while the second press is held.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct HotkeyBinding {
+    pub id: String,
+    pub keys: String,
+    pub hold: bool,
+}
+
 /// Length, in characters, of the longest of `prefixes` that `candidate` starts with, case
 /// ignored; `None` when none does (an empty prefix matches nothing). This is how a
 /// [`WatchApp`]'s `bundles` match a process or an installed app (`docs/contracts.md` §2): the

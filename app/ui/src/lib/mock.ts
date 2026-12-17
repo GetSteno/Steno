@@ -1,6 +1,7 @@
 // Faux backend en mémoire : utilisé automatiquement hors de Tauri (développement, captures).
 // Il imite les commandes et les événements de docs/contracts.md §5.
 
+import { checkShortcut, SHORTCUT_IDS, SHORTCUT_REFUSAL } from './shortcuts';
 import type { Backend, Unlisten } from './api';
 import type {
   Action, ActionFilter, DoctorItem, EventMap, EventName, LiveState, Meeting, MeetingAudio, MeetingDetail,
@@ -148,6 +149,25 @@ export function createMockBackend(): Backend {
     const p = projects.find((x) => x.id === Number(id));
     if (!p) throw 'Projet introuvable.';
     return p;
+  };
+  /** Like the core (R3): a changed invalid shortcut, or a value used twice when one of them changed, is refused. */
+  const refuseShortcuts = (before: Settings, next: Settings) => {
+    const seen: { label: string; canonical: string; changed: boolean }[] = [];
+    for (const { id, label } of SHORTCUT_IDS) {
+      const text = next.audio.shortcuts[id] ?? '';
+      const changed = before.audio.shortcuts[id] !== text;
+      const c = checkShortcut(text);
+      if ('error' in c) {
+        if (changed) throw SHORTCUT_REFUSAL;
+        continue;
+      }
+      if (c.kind !== 'off') seen.push({ label, canonical: c.canonical, changed });
+    }
+    // Names the shortcut that was not edited; when both were, the earlier one (as the core).
+    seen.forEach((a, i) => {
+      const b = seen.slice(i + 1).find((x) => x.canonical === a.canonical && (a.changed || x.changed));
+      if (b) throw `Ce raccourci est déjà utilisé par « ${a.changed && !b.changed ? b.label : a.label} »`;
+    });
   };
   /** Like the core: every field of the contract, and no other one. */
   const strictSettings = (s: unknown) => {
@@ -2771,6 +2791,7 @@ export function createMockBackend(): Backend {
     },
     get_settings: () => clone(settings),
     save_settings: (a) => {
+      refuseShortcuts(settings, a.settings as Settings);
       settings = clone(a.settings as Settings);
       // Comme le cœur : formats perso nommés, identifiant unique dérivé du nom.
       if (settings.report) {

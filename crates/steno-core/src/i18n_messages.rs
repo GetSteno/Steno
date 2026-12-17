@@ -12,6 +12,15 @@ use std::sync::OnceLock;
 /// (motif français, modèle anglais).
 static TABLE: &[(&str, &str)] = &[
     // ------------------------------------------------------------ core/
+    (
+        "Un raccourci doit combiner une ou deux touches comme ⌃ ⌥ ⇧ ⌘ avec une autre touche, ou appuyer deux fois sur une touche comme ⌥ ou ⇧",
+        "A shortcut must combine one or two keys such as ⌃ ⌥ ⇧ ⌘ with another key, or press a key such as ⌥ or ⇧ twice",
+    ),
+    ("Ce raccourci est déjà utilisé par « Démarrer / arrêter l’écoute »", "This shortcut is already used by “Start / stop listening”"),
+    ("Ce raccourci est déjà utilisé par « Aparté (maintenir) »", "This shortcut is already used by “Aside (hold)”"),
+    ("Ce raccourci est déjà utilisé par « Note rapide »", "This shortcut is already used by “Quick note”"),
+    ("Ce raccourci est déjà utilisé par « Marquer ce moment »", "This shortcut is already used by “Mark this moment”"),
+    ("Ce raccourci est déjà utilisé par « {} »", "This shortcut is already used by “{}”"),
     ("agent inconnu", "unknown agent"),
     // `steno listen`.
     ("projet introuvable ou archivé : {}", "project not found or archived: {}"),

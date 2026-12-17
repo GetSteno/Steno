@@ -380,6 +380,7 @@ it. How the core reads the sidecar's lines and log
 {"type":"call","active":true,"app":"slack","title":"Huddle dans #equipe-flotte"}
 {"type":"teams_call","active":true,"title":"Daily CYGNE"}
 {"type":"segment","ts":"2026-11-26T10:41:12+01:00","t0":668.2,"t1":672.9,"channel":"me","text":"Sténo, cherche…","private":false}
+{"type":"hotkey","id":"aside","state":"pressed"}
 {"type":"level","me":-32.5,"them":-24.1}
 {"type":"devices","inputs":[{"id":"BuiltInMicrophoneDevice","name":"Micro du MacBook Pro","default":true,"transport":"builtin"}],"outputs":[{"id":"AirPodsUID","name":"AirPods Pro","default":true,"transport":"bluetooth"}]}
 {"type":"state","state":"listening"}
@@ -408,6 +409,16 @@ it. How the core reads the sidecar's lines and log
 - `call`: a call starts or ends in a watched app (see `watch`). `app` is the app's id
   (`teams`, `slack`, `zoom`…); `title` may be `null` (accessibility denied or title not found).
   One event per app: several calls may be active at the same time.
+- `hotkey`: a global shortcut the sidecar watches (see `hotkeys`) went down (`state`
+  `"pressed"`) or up (`"released"`). `id` is the shortcut's id (`aside`, `toggle`…). The
+  sidecar always sends the pair, `pressed` then `released`, even for a shortcut that is not a
+  hold one (its two events go together; the app acts on `pressed`). It only observes: it never
+  swallows a key, and it sends nothing but this id, never a key code or typed text; its log
+  holds nothing more than `hotkey <id> pressed`.
+  The core keeps an event only for an id it sent in the last `hotkeys` command, and turns it into
+  the internal `CoreEvent::Hotkey` (never sent to the UI), which the app answers with the same
+  action as the global shortcut plugin. When the sidecar sends `ready` again or exits, the core
+  emits `released` for any shortcut still held, so that the aside never stays on.
 - `teams_call`: **former format**, still accepted by the core; same as
   `{"type":"call","app":"teams",…}`.
 - `devices`: available microphones (`inputs`) and outputs (`outputs`). `id` = Core Audio UID
@@ -451,6 +462,7 @@ it. How the core reads the sidecar's lines and log
 
 ```json
 {"cmd":"watch","apps":[{"id":"teams","name":"Microsoft Teams","bundles":["com.microsoft.teams2","com.microsoft.teams"]},{"id":"slack","name":"Slack","bundles":["com.tinyspeck.slackmacgap"]}]}
+{"cmd":"hotkeys","keys":[{"id":"aside","keys":"Alt+Alt","hold":true}]}
 {"cmd":"start","vocabulary":["Sténo","Atlas"],"silence_ms":1000,"keep_audio":false,"audio_dir":"/…/Caches/Steno/<meeting_id>","apps":["slack"],"input_device":null}
 {"cmd":"start",…,"apps":[],"room":true}   // in person: microphone only, no tap and no voice processing
 {"cmd":"start",…,"language":"en"}          // spoken language hint for live transcription (see below)
@@ -480,6 +492,17 @@ it. How the core reads the sidecar's lines and log
   bundle **starts with** a prefix belongs to the app, helper processes included). Sent by the
   core right after `ready`, then on every settings change. Before the first `watch`, the
   sidecar watches Teams only.
+- `hotkeys`: the global shortcuts the sidecar watches, as a list of `{id, keys, hold}`; each
+  command replaces the previous list (a hold shortcut still held is released first), and an
+  empty list means none. Sent by the core when the sidecar starts and when it is ready, then on a
+  settings change that changes the list. Only double presses are sent: `keys` is the
+  same modifier twice (`"Alt+Alt"`; modifier names `Ctrl`, `Alt`, `Shift`, `Cmd`, `Fn`, case
+  ignored, with the usual aliases such as `Option`, `Command`, `Super`). A binding of any other
+  form is skipped (the app keeps it), the others are kept, and an empty `id` is skipped. A
+  missing `keys` array is a `bad_command`. `hold` keeps the shortcut active while the second
+  press is held. The Linux and Windows sidecars skip an `Fn` binding (`Fn` exists on the Mac
+  keyboard only) and log `hotkey <id> skipped: Fn`. The sidecar answers with `hotkey` events. It
+  watches the keyboard only while the list holds a binding it can watch.
 - `start.silence_ms`: silence, in milliseconds, that ends an utterance. Both sidecars clamp it
   to 300–3000 (`SILENCE_RANGE` in `steno-protocol`); the core sends `audio.silence_ms`, itself
   kept within 500–3000.
@@ -1061,6 +1084,10 @@ Structure (default values):
   detaching it (`delete_project` without its meetings) queues its export again, so the file is
   rewritten under its new name. Switching `auto_export_vault` or `auto_export_wikilinks` (same
   folder) queues the export of every summarized, non-confidential meeting in the new format.
+- `audio.shortcuts` (`toggle`, `aside`, `quick_note`, `mark`): each is empty (off) or one of two forms.
+  - One or two different modifiers (`Ctrl`, `Alt`/`Option`, `Shift`, `Cmd`/`Command`/`Super`) and exactly one other key: `Ctrl+Alt+D`, `Cmd+Shift+Space`. Names are case-insensitive; the canonical order is Ctrl, Alt, Shift, Cmd, then the key. Fn is not accepted with a key.
+  - The same modifier twice, a double press (second press within 400 ms): `Alt+Alt`, `Fn+Fn` (macOS only). The audio sidecar watches it; the global shortcut plugin cannot.
+  - Everything else is refused (a key alone, modifiers only, three modifiers, two regular keys). `save_settings` refuses a shortcut that changed and is invalid, or equal (once canonical) to another shortcut's, with the message « Un raccourci doit combiner… » or « Ce raccourci est déjà utilisé par « <label> » ». An unchanged invalid value saved by an older version passes, and `import_settings` and loading never refuse: the app reports it when registering the shortcuts and leaves it unregistered. The rules are `settings/shortcut.rs`, copied in the UI and kept identical by `fixtures/shortcuts/rules.json`.
 - TOML import/export: same sections, **without** `profile.name`, `privacy.auto_export_dir`,
   or repositories (no path, no personal data).
   The fields that belong to the user or to their computer are left out of the export and
@@ -2527,6 +2554,9 @@ kinds). Unknown fields and event types are ignored. Then, per event:
 - `error`: `code` on a single line, at most 64 characters; `message` on a single line, at most 300
   characters, before it reaches steno.log, the live state or a notification.
 - `ready`: `version` and `asr` on a single line, at most 64 characters each.
+- `hotkey`: `state` is `pressed` or `released`, otherwise the event is dropped; `id` on a single line,
+  at most 32 characters. The core then keeps the event only for an id it sent in its last `hotkeys`
+  command.
 
 The sidecar's standard error is its log: each of its lines is copied to steno.log on a single line,
 at most 2,000 characters, bytes that are not UTF-8 replaced by U+FFFD; an empty line is left out. A read error on either

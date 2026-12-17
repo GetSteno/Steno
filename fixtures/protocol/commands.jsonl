@@ -1,4 +1,6 @@
 {"cmd":"watch","apps":[{"id":"teams","name":"Microsoft Teams","bundles":["com.microsoft.teams2","com.microsoft.teams"]},{"id":"meet","name":"Google Meet","bundles":["com.google.Chrome"]}]}
+{"cmd":"hotkeys","keys":[{"id":"aside","keys":"Alt+Alt","hold":true}]}
+{"cmd":"hotkeys","keys":[]}
 {"cmd":"start","vocabulary":["Hublot","Kubernetes"],"silence_ms":1000,"keep_audio":true,"audio_dir":"/tmp/steno/2026-11-26-daily","apps":["teams"],"input_device":null,"language":"fr"}
 {"cmd":"start","vocabulary":[],"silence_ms":800,"keep_audio":false,"audio_dir":"/tmp/steno/2026-11-27-atelier","apps":[],"input_device":"usb-casque-42","room":true,"language":"en"}
 {"cmd":"start","vocabulary":[],"silence_ms":1200,"keep_audio":false,"audio_dir":"/tmp/steno/2026-11-28-point","apps":[],"input_device":null}

@@ -39,6 +39,7 @@ pub mod calls;
 pub mod devices;
 pub mod filejob;
 pub mod filters;
+pub mod hotkeys;
 pub mod ical;
 pub mod levels;
 pub mod log;

@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, Sender, select, unbounded};
 use steno_audio_common::calls::resolve_capture;
+use steno_audio_common::hotkeys::supported;
 use steno_audio_common::jobs::{self, FileJobs, StopSignal};
 use steno_audio_common::log;
 use steno_audio_common::models::{self, SpeechModels};
@@ -24,6 +25,7 @@ use wasapi::DeviceEventRegistration;
 
 use crate::calls::{self, CallEvent, CallTracker};
 use crate::devices::{self, DeviceSnapshot, DevicesChanged};
+use crate::hotkeys::Hotkeys;
 use crate::session::Session;
 use crate::stream::{self, Ended, Source};
 use crate::targets::{self, CaptureTarget};
@@ -57,6 +59,7 @@ pub(crate) struct Controller {
     input_selection: Option<String>,
     /// `start.apps`, resolved against `watched` at each scan.
     capture_request: Vec<String>,
+    hotkeys: Hotkeys,
     watched: Vec<WatchedApp>,
     devices: DeviceSnapshot,
     last_devices: Option<AudioDevices>,
@@ -93,6 +96,7 @@ impl Controller {
             mic_muted: false,
             input_selection: None,
             capture_request: vec![],
+            hotkeys: Hotkeys::start(),
             watched: WatchedApp::defaults(),
             devices: DeviceSnapshot::default(),
             last_devices: None,
@@ -288,6 +292,11 @@ impl Controller {
                 }
                 self.watched = apps;
                 self.next_call_scan = Instant::now();
+            }
+            Command::Hotkeys(bindings) => {
+                let bindings = supported(bindings);
+                log::info(&format!("hotkeys: {} binding(s)", bindings.len()));
+                self.hotkeys.update(bindings);
             }
             Command::Start(o) => self.start(o),
             Command::SetInput(sel) => {

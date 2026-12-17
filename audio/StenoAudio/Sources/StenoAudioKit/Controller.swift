@@ -15,6 +15,8 @@ actor Controller {
     private let deviceWatcher = AudioDeviceWatcher()
     private let feedback = FeedbackPlayer()
     private var session: CaptureSession?
+    /// Watches the double-press shortcuts of the `hotkeys` command (listen-only event tap).
+    private lazy var hotkeyMonitor = HotkeyMonitor(send: { [output] in output.send($0) })
     /// Micro coupé dans Sténo : appliqué aussi à la capture suivante.
     private var micMuted = false
     /// Capture drain owns the WAV files until their final headers are written and
@@ -125,6 +127,10 @@ actor Controller {
             monitor.setApps(apps)
             Log.info("apps surveillées : \(apps.isEmpty ? "aucune" : apps.map(\.id).joined(separator: ", "))")
 
+        case let .hotkeys(bindings):
+            hotkeyMonitor.update(bindings)
+            Log.info("hotkeys: \(bindings.count) binding(s)")
+
         case let .start(options):
             await start(options)
 
@@ -204,6 +210,8 @@ actor Controller {
 
         case .permissions:
             output.send(.permissions(permissions.snapshot()))
+            // The Accessibility permission may have just been granted.
+            hotkeyMonitor.retryIfNeeded()
 
         case let .calendarEvents(from, to):
             let start = from ?? Date()
@@ -216,6 +224,7 @@ actor Controller {
             Task {
                 await tracker.request(kind)
                 out.send(.permissions(tracker.snapshot()))
+                self.hotkeyMonitor.retryIfNeeded()
             }
 
         case .shutdown:
@@ -633,6 +642,9 @@ actor Controller {
         shuttingDown = true
         Log.info("arrêt (\(reason))")
         monitor.stop()
+        // The release events hop to the main queue and may not go out before the process exits;
+        // the core releases held hotkeys itself when the sidecar goes away (R6).
+        hotkeyMonitor.update([])
         deviceWatcher.stop()
         feedback.stop()
         for job in jobProcesses.values {

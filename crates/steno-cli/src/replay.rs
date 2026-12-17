@@ -117,6 +117,11 @@ fn transcribe_file(c: &Value, events: &[Value]) {
     emit(&json!({"type": "file_done", "request_id": id, "duration": total, "turns": turns}));
 }
 
+/// Commands a replay accepts and does nothing with.
+fn is_ignored(cmd: &str) -> bool {
+    matches!(cmd, "watch" | "set_input" | "play" | "mute" | "hotkeys")
+}
+
 pub(crate) fn run(file: &Path, speed: f64, exit_at_end: bool) -> Result<()> {
     // Read with a bound: the size a file declares says nothing of a device or a pipe.
     let bytes = steno_core::read_bounded_file(file, MAX_REPLAY_BYTES).with_context(|| format!("lecture de {}", file.display()))?;
@@ -173,7 +178,7 @@ pub(crate) fn run(file: &Path, speed: f64, exit_at_end: bool) -> Result<()> {
             "aside" => *aside = c.get("on").and_then(|x| x.as_bool()).unwrap_or(false),
             // Liste des apps surveillées : le rejeu annonce les appels du fichier tels quels.
             // Micro coupé : sans effet sur un rejeu (les phrases du fichier sont déjà écrites).
-            "watch" | "set_input" | "play" | "mute" => {}
+            c if is_ignored(c) => {}
             "devices" => emit(&fake_devices()),
             "wake_test" => emit(&json!({"type": "wake_test", "text": "Sténo, cherche quelque chose."})),
             // The core recognises the failure by its code, whatever the message says.
@@ -279,6 +284,14 @@ pub(crate) fn run(file: &Path, speed: f64, exit_at_end: bool) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hotkeys_are_accepted_without_effect() {
+        for cmd in ["watch", "set_input", "play", "mute", "hotkeys"] {
+            assert!(is_ignored(cmd), "{cmd}");
+        }
+        assert!(!is_ignored("nonsense"));
+    }
 
     /// A replayed sentence carries the time it is sent at; the other
     /// fields are kept, and a line without a date gets none.

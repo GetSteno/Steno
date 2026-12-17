@@ -26,7 +26,7 @@ anyhow = { workspace = true }
 crossbeam-channel = "0.5"
 dirs = { workspace = true }
 libpulse-binding = "2.30"
-x11rb = { version = "0.14", default-features = false }
+x11rb = { version = "0.14", default-features = false, features = ["xinput"] }
 ureq = { version = "2.12", default-features = false, features = ["tls", "native-certs", "proxy-from-env"] }
 rusqlite = { workspace = true }
 

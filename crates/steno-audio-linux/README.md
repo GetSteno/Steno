@@ -85,9 +85,18 @@ file permissions (`cfg(unix)`).
 This crate keeps what depends on Linux: PulseAudio / PipeWire (`pulse.rs`, the streams of
 `capture.rs`, the
 transport and headphone guesses of `devices.rs`), `/proc` (`procinfo.rs`), the call monitor
-(`calls.rs`), X11 windows (`x11.rs`), the Evolution and `calendars.txt` sources (`calendar.rs`),
+(`calls.rs`), X11 windows (`x11.rs`), double-press shortcuts (`hotkeys.rs`), the Evolution and `calendars.txt` sources (`calendar.rs`),
 the protocol controller (`controller.rs`, which drives these) and the command-line tools
 (`tools.rs`).
+
+## Double-press shortcuts
+
+Shortcuts such as `Alt+Alt` (the `hotkeys` command) work in **X11 sessions only**: `hotkeys.rs`
+listens to XInput 2.1+ raw key events, which never swallow a key, and only while at least one
+double-press shortcut is set (no X connection otherwise). In a Wayland session (even with
+XWayland, which sees keys only while an X11 window has the focus) or without an X server, the
+sidecar logs `hotkeys unavailable: ...` once and the desktop actions remain. `Fn` bindings are
+skipped. Only the binding id is logged and sent, never a key.
 
 ## Models
 

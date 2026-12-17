@@ -27,6 +27,8 @@ const MAX_CALL_TITLE_CHARS: usize = 200;
 const MAX_ERROR_MESSAGE_CHARS: usize = 300;
 /// Longest identifier kept (error code, app, version, recognizer), in characters.
 const MAX_NAME_CHARS: usize = 64;
+/// Longest shortcut id kept in a `hotkey` event.
+const MAX_HOTKEY_ID_CHARS: usize = 32;
 /// Longest `ts` kept, in bytes: an RFC 3339 time with nanoseconds and an offset holds 35.
 const MAX_TS_BYTES: usize = 64;
 
@@ -66,6 +68,10 @@ pub(crate) fn checked(ev: SidecarEvent) -> SidecarEvent {
             recoverable,
         },
         SidecarEvent::Calendar { events } => SidecarEvent::Calendar { events: crate::planning::checked_events(events) },
+        SidecarEvent::Hotkey { id, state } if state == "pressed" || state == "released" => {
+            SidecarEvent::Hotkey { id: single_line(&id, MAX_HOTKEY_ID_CHARS), state }
+        }
+        SidecarEvent::Hotkey { .. } => SidecarEvent::Unknown,
         other => other,
     }
 }
@@ -524,6 +530,18 @@ mod tests {
         assert_eq!(ready, SidecarEvent::Ready { version: "0.1.0 [steno] forged".into(), asr: format!("{}…", "x".repeat(MAX_NAME_CHARS)) });
         // Other events are kept as they are.
         assert_eq!(checked(SidecarEvent::Level { me: -3.0, them: -4.5 }), SidecarEvent::Level { me: -3.0, them: -4.5 });
+    }
+
+    #[test]
+    fn a_hotkey_event_keeps_a_known_state_and_a_short_id() {
+        let hk = |id: &str, state: &str| SidecarEvent::Hotkey { id: id.into(), state: state.into() };
+        assert_eq!(checked(hk("aside", "pressed")), hk("aside", "pressed"));
+        assert_eq!(checked(hk("aside", "released")), hk("aside", "released"));
+        assert_eq!(checked(hk("aside", "held")), SidecarEvent::Unknown);
+        assert_eq!(checked(hk("aside", "")), SidecarEvent::Unknown);
+        let long = format!("a\nb{}", "x".repeat(60));
+        let SidecarEvent::Hotkey { id, .. } = checked(hk(&long, "pressed")) else { panic!() };
+        assert!(id.starts_with("a b") && id.chars().count() == MAX_HOTKEY_ID_CHARS + 1 && !id.contains('\n'), "{id}");
     }
 
     #[test]
