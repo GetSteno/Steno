@@ -84,7 +84,7 @@ function filterLabel(choice: FilterChoice): string {
   }
 }
 
-const setFilter = StateEffect.define<{ from: number; choice: FilterChoice }>();
+const setFilter = StateEffect.define<{ from: number; choice: FilterChoice } | null>();
 
 /** The filter chosen for the trigger at `from`; forgotten once the cursor leaves that trigger. */
 export const referenceFilter = StateField.define<{ from: number; choice: FilterChoice } | null>({
@@ -99,11 +99,15 @@ export const referenceFilter = StateField.define<{ from: number; choice: FilterC
   },
 });
 
+/** The filter chosen for `trigger`, or `null` when none was. */
+function chosenFor(state: EditorState, trigger: Trigger): FilterChoice | null {
+  const chosen = state.field(referenceFilter, false);
+  return chosen && chosen.from === trigger.from ? chosen.choice : null;
+}
+
 /** The filter in effect for `trigger`: the chosen one, else notes for `[[` and the rest for `@`. */
 function choiceFor(state: EditorState, trigger: Trigger): FilterChoice {
-  const chosen = state.field(referenceFilter, false);
-  if (chosen && chosen.from === trigger.from) return chosen.choice;
-  return trigger.mark === '[[' ? 'note' : 'all';
+  return chosenFor(state, trigger) ?? (trigger.mark === '[[' ? 'note' : 'all');
 }
 
 function chooseFilter(view: EditorView, from: number, choice: FilterChoice): void {
@@ -111,11 +115,25 @@ function chooseFilter(view: EditorView, from: number, choice: FilterChoice): voi
   startCompletion(view);
 }
 
-/** The open reference menu's trigger, or `null` (no menu, or the `/` menu). */
+/**
+ * The trigger of the open reference menu, or `null` (no menu, or the `/` menu). A filter chosen
+ * for the trigger keeps it open with no list: a kind with no result must not trap the user.
+ */
 function openTrigger(state: EditorState): Trigger | null {
-  if (completionStatus(state) === null) return null;
-  return referenceTrigger(state, state.selection.main.head);
+  const open = completionStatus(state) !== null;
+  if (!open && !state.field(referenceFilter, false)) return null;
+  const trigger = referenceTrigger(state, state.selection.main.head);
+  return trigger && (open || chosenFor(state, trigger) !== null) ? trigger : null;
 }
+
+/** Escape with a chosen filter: closes the menu and its bar, and forgets the choice. */
+const dismiss: Command = (view) => {
+  const trigger = openTrigger(view.state);
+  if (!trigger || chosenFor(view.state, trigger) === null) return false;
+  view.dispatch({ effects: setFilter.of(null) });
+  closeCompletion(view);
+  return true;
+};
 
 function stepFilter(step: number): Command {
   return (view) => {
@@ -313,7 +331,10 @@ export const referenceOptionParts = [
   },
 ];
 
-/** What the reference menu adds next to its source: filter state and bar, creations, keys. */
+/**
+ * What the reference menu adds next to its source: filter state and bar, creations, keys. Put
+ * before `autocompletion()`, so its Escape runs before the completion keymap's.
+ */
 export function referenceMenu(): Extension {
   return [
     referenceFilter,
@@ -323,6 +344,7 @@ export function referenceMenu(): Extension {
       keymap.of([
         { key: 'Alt-ArrowRight', run: nextFilter },
         { key: 'Alt-ArrowLeft', run: previousFilter },
+        { key: 'Escape', run: dismiss },
       ]),
     ),
   ];

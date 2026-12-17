@@ -230,6 +230,51 @@ describe('reference menu', () => {
     expect(h.find).toHaveBeenCalledTimes(calls);
   });
 
+  it('keeps the filters usable when the chosen kind has no result', async () => {
+    const h = host({
+      find: vi.fn(async (_query: string, kinds: string[]) =>
+        kinds.includes('decision') && kinds.length === 1
+          ? []
+          : kinds.map((kind, i) => target({ kind: kind as LinkTarget['kind'], target: `${i + 1}`, title: `Budget ${kind}` })),
+      ),
+    });
+    const view = editor('[[bud', h);
+    view.focus();
+    await settle();
+    await open(view);
+    const button = (label: string) =>
+      [...view.dom.querySelectorAll<HTMLButtonElement>('[role="toolbar"] button')].find((b) => b.textContent === label);
+    const pressed = () => [...view.dom.querySelectorAll('[role="toolbar"] button[aria-pressed="true"]')].map((b) => b.textContent);
+
+    button('Décisions')?.click();
+    await tick();
+    expect(h.find).toHaveBeenLastCalledWith('bud', ['decision']);
+    expect(completionStatus(view.state)).toBeNull();
+    // No list, but the bar stays, with the empty choice pressed.
+    expect(pressed()).toEqual(['Décisions']);
+
+    expect(key(view, 'ArrowLeft', { altKey: true }).defaultPrevented).toBe(true);
+    await tick();
+    expect(h.find).toHaveBeenLastCalledWith('bud', ['action']);
+    expect(labels(view)).toEqual(['Budget action']);
+
+    button('Décisions')?.click();
+    await tick();
+    expect(completionStatus(view.state)).toBeNull();
+    button('Notes')?.click();
+    await tick();
+    expect(labels(view)).toEqual(['Budget note', 'Créer la note « bud »']);
+
+    // Escape on an empty choice hides the bar and goes back to the default filter.
+    button('Décisions')?.click();
+    await tick();
+    expect(key(view, 'Escape').defaultPrevented).toBe(true);
+    expect(view.dom.querySelector('[role="toolbar"]')).toBeNull();
+    expect(view.hasFocus).toBe(true);
+    await open(view);
+    expect(h.find).toHaveBeenLastCalledWith('bud', ['note']);
+  });
+
   it('slash and reference sources coexist', async () => {
     const h = host({ find: vi.fn(async () => [target({ kind: 'person', target: 'ines-garnier', title: 'Inès Garnier' })]) });
     const view = editor('/', h);

@@ -17,5 +17,5 @@ export function noteAutocomplete(host?: ReferenceHost): Extension {
     activateOnTypingDelay: QUERY_AFTER_MS,
     addToOptions: referenceOptionParts,
   });
-  return host ? [config, referenceMenu()] : config;
+  return host ? [referenceMenu(), config] : config;
 }
