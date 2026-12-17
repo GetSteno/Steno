@@ -213,7 +213,6 @@ pub(crate) enum ItemRef {
     Action(usize),
 }
 
-#[cfg_attr(not(test), expect(dead_code, reason = "wired into `write` with the summary's sources (#1099)"))]
 impl MomentJson {
     /// The item named by `item` ([`ItemRef::read`]).
     pub(crate) fn item_ref(&self) -> Option<ItemRef> {
@@ -243,7 +242,6 @@ impl ItemRef {
 }
 
 /// The sentences each decision and action of a summary comes from, by position in its lists.
-#[cfg_attr(not(test), expect(dead_code, reason = "wired into `write` with the summary's sources (#1099)"))]
 #[derive(Debug, Default, PartialEq)]
 pub(crate) struct ItemSources {
     pub decisions: Vec<Vec<i64>>,
@@ -254,7 +252,6 @@ pub(crate) struct ItemSources {
 /// moments that name them (`item`), anchored in the transcript `lines` as suggestions are
 /// ([`suggestions`]), in the transcript's order, each once. A moment that names no item, or one past
 /// the lists, or whose passage points nowhere, adds nothing.
-#[cfg_attr(not(test), expect(dead_code, reason = "wired into `write` with the summary's sources (#1099)"))]
 pub(crate) fn moment_sources(
     moments: &[MomentJson],
     lines: &[crate::prompts::TranscriptLine],
@@ -1173,6 +1170,10 @@ async fn write(inner: &Inner, meeting: &Meeting, limit: Option<&RunOrigin>, supe
     // rule whatever the answer holds).
     let chapters = chapters(&parsed.topics, &lines);
     let suggestions = if meeting.confidential { vec![] } else { suggestions(&parsed.moments, &lines) };
+    // Sources point inside the meeting only, so a confidential meeting keeps them too.
+    let sources = moment_sources(&parsed.moments, &lines, parsed.decisions.len(), parsed.actions.len());
+    // In the order of `new`; a continued action keeps its own row and gets none.
+    let action_sources: Vec<Vec<i64>> = new.iter().map(|(pos, _)| sources.actions.get(*pos).cloned().unwrap_or_default()).collect();
     let sent_text = |id: i64| ctx.carried.as_ref().and_then(|c| c.actions.iter().find(|a| a.id == id)).map(|a| a.text.clone());
     let continued: Vec<ContinuedAction> = continued
         .iter()
@@ -1212,9 +1213,8 @@ async fn write(inner: &Inner, meeting: &Meeting, limit: Option<&RunOrigin>, supe
             replaced: &replaced_decisions(&parsed.replaces, &standing_ids),
             chapters: &chapters,
             suggestions: &suggestions,
-            // Wired in with the summary's moments (#1099).
-            decision_sources: &[],
-            action_sources: &[],
+            decision_sources: &sources.decisions,
+            action_sources: &action_sources,
         })
         .map_err(|e| SourcesChanged::with_origin(e, origin.clone()))?;
     for (label, name) in proposed_names(&speakers, &parsed.speakers) {

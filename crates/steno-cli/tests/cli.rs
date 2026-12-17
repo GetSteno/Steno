@@ -128,6 +128,15 @@ fn serveur_mcp_lecture_seule() {
         serde_json::json!({"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"list_actions","arguments":{"owner":"Marie"}}}),
     );
     assert!(r["result"]["content"][0]["text"].as_str().unwrap().contains("APP-1234"));
+    // #1099: an action says which sentences it comes from.
+    let marie = &r["result"]["structuredContent"]["actions"][0];
+    assert!(marie["source"]["t0"].is_number(), "{marie}");
+    assert!(!marie["source"]["segment_ids"].as_array().unwrap().is_empty(), "{marie}");
+    // The report itself is unchanged.
+    let r = call(serde_json::json!({"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"get_report","arguments":{"id": id}}}));
+    let mut keys: Vec<&str> = r["result"]["structuredContent"].as_object().unwrap().keys().map(String::as_str).collect();
+    keys.sort_unstable();
+    assert_eq!(keys, ["correlated", "id", "markdown", "version"]);
     drop(stdin);
     let _ = child.wait();
 }

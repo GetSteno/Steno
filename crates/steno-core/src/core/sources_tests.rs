@@ -6,8 +6,9 @@
 //! deleted is left out, and a database not migrated yet (opened read-only by `steno mcp`) still
 //! lists. Invented data only.
 
-use super::chapters_tests::{ID, atlas, core};
+use super::chapters_tests::{ID, atlas, core, summarize};
 use crate::Db;
+use crate::agents::fake::FakeAgent;
 use crate::db::NewSummary;
 use crate::model::*;
 use rusqlite::params;
@@ -308,4 +309,126 @@ async fn deleting_sentences_or_the_meeting_removes_the_sources() {
     core.delete_meeting(ID).unwrap();
     assert!(stored(db, "decision_sources").is_empty());
     assert!(stored(db, "action_sources").is_empty());
+}
+
+// ------------------------------------------------------------------ the summary job
+
+/// A summary answer: `decisions`, `actions` and `moments` in its block.
+fn block_answer(decisions: serde_json::Value, actions: serde_json::Value, moments: serde_json::Value) -> String {
+    let block = serde_json::json!({ "decisions": decisions, "actions": actions, "topics": [], "moments": moments });
+    format!("# Revue Atlas\n\n## En bref\n- Devis et date de mise en production.\n\n```json\n{block}\n```\n")
+}
+
+fn moments_with_items() -> serde_json::Value {
+    serde_json::json!([
+        { "from": "01:25", "title": "Décaler la mise en production", "item": "d1" },
+        { "from": "00:50", "to": "00:58", "title": "Comparer le devis au budget", "item": "D2" },
+        { "from": "00:58", "title": "Envoyer le devis", "item": " a1 " },
+        { "from": "02:20", "title": "Sans item" },
+        { "from": "01:32", "title": "Dans l'aparté", "item": "a1" },
+        { "from": "02:20", "to": "00:50", "title": "À l'envers", "item": "d1" },
+        { "from": "00:50", "title": "Hors liste", "item": "d3" },
+        { "from": "00:50", "title": "Pas un texte", "item": 1 },
+    ])
+}
+
+fn decisions_json() -> serde_json::Value {
+    serde_json::json!(["Décaler la mise en production au 12 janvier", "Comparer le devis au budget"])
+}
+
+fn actions_json() -> serde_json::Value {
+    serde_json::json!([{ "owner": "Moi", "text": "Envoyer le devis", "due": null, "continues": null }])
+}
+
+fn without_items(moments: &serde_json::Value) -> serde_json::Value {
+    let mut moments = moments.clone();
+    for m in moments.as_array_mut().unwrap() {
+        m.as_object_mut().unwrap().remove("item");
+    }
+    moments
+}
+
+fn suggested(core: &super::Core) -> Vec<(String, Vec<i64>)> {
+    core.list_extract_suggestions(ID).unwrap().into_iter().map(|x| (x.title, x.sentences.iter().map(|y| y.segment_id).collect())).collect()
+}
+
+#[tokio::test]
+async fn an_agents_moments_become_sources_of_its_decisions_and_actions() {
+    let core = core();
+    let mut agent = FakeAgent::install(&core);
+    let s = atlas(&core, false);
+    let moments = moments_with_items();
+    summarize(&core, &mut agent, &block_answer(decisions_json(), actions_json(), moments.clone())).await;
+
+    let db = core.db();
+    assert_eq!(sentences(&decision_sources(db)), [Some(vec![s[2].id]), Some(vec![s[0].id, s[1].id])]);
+    assert_eq!(sentences(&action_sources(db)), [Some(vec![s[1].id])]);
+
+    // The same moments are still suggested as extracts, item or not.
+    let with = suggested(&core);
+    assert!(!with.is_empty());
+    let other = super::chapters_tests::core();
+    let mut agent = FakeAgent::install(&other);
+    atlas(&other, false);
+    summarize(&other, &mut agent, &block_answer(decisions_json(), actions_json(), without_items(&moments))).await;
+    assert_eq!(with, suggested(&other));
+}
+
+#[tokio::test]
+async fn a_summary_without_items_leaves_no_source_and_regeneration_clears_them() {
+    let core = core();
+    let mut agent = FakeAgent::install(&core);
+    atlas(&core, false);
+    let moments = moments_with_items();
+    summarize(&core, &mut agent, &block_answer(decisions_json(), actions_json(), moments.clone())).await;
+    assert!(decision_sources(core.db()).iter().all(|d| d.2.is_some()));
+
+    summarize(&core, &mut agent, &block_answer(decisions_json(), actions_json(), without_items(&moments))).await;
+    let db = core.db();
+    assert_eq!(sentences(&decision_sources(db)), [None, None]);
+    assert_eq!(sentences(&action_sources(db)), [None]);
+
+    // An older agent: no `moments` at all.
+    let text = "# Revue Atlas\n\n## En bref\n- x\n\n```json\n{\"decisions\":[\"Décaler la mise en production au 12 janvier\"],\"actions\":[]}\n```\n";
+    summarize(&core, &mut agent, text).await;
+    assert_eq!(sentences(&decision_sources(db)), [None]);
+}
+
+#[tokio::test]
+async fn a_continued_action_gets_no_source_and_the_others_do_not_shift() {
+    let core = core();
+    let mut agent = FakeAgent::install(&core);
+    let s = atlas(&core, false);
+    let db = core.db();
+    let project = core.create_project("Cygne").unwrap().project.id;
+    db.with(|c| c.execute("UPDATE meetings SET project_id = ?1 WHERE id = ?2", params![project, ID])).unwrap();
+    db.insert_meeting(&Meeting {
+        id: "earlier".into(),
+        title: Some("Comité Cygne".into()),
+        started_at: "2026-11-16T09:30:00+01:00".into(),
+        ended_at: None,
+        status: "done".into(),
+        project_id: Some(project),
+        ..db.get_meeting(ID).unwrap().unwrap()
+    })
+    .unwrap();
+    db.replace_decisions_actions("earlier", &[], &[NewAction { owner: Some("Marie".into()), text: "Corriger APP-1234".into(), due: None }])
+        .unwrap();
+    let carried = db.actions("earlier").unwrap()[0].id;
+
+    let actions = serde_json::json!([
+        { "owner": "Marie", "text": "Corriger APP-1234", "due": "lundi", "continues": carried },
+        { "owner": "Moi", "text": "Nouvelle", "due": null, "continues": null },
+    ]);
+    let moments = serde_json::json!([
+        { "from": "00:50", "title": "Suite", "item": "a1" },
+        { "from": "00:58", "title": "Nouvelle", "item": "a2" },
+    ]);
+    summarize(&core, &mut agent, &block_answer(serde_json::json!([]), actions, moments)).await;
+
+    let new = db.actions(ID).unwrap();
+    assert_eq!(new.iter().map(|a| a.text.as_str()).collect::<Vec<_>>(), ["Nouvelle"]);
+    assert_eq!(new[0].source.as_ref().map(|x| x.segment_ids.clone()), Some(vec![s[1].id]));
+    let kept = db.actions("earlier").unwrap();
+    assert_eq!((kept.len(), kept[0].source.is_none()), (1, true), "the carried action gets none");
 }

@@ -43,10 +43,12 @@ demandes fournies. Format exact :
   commence sur aucune ligne est ignoré.
 - `moments` donne, pour chaque décision et chaque action, le passage où elle a été prise : de la
   ligne `"from"` à la ligne `"to"` (horodatages exacts de la transcription ; `"to"` vide pour une
-  seule ligne) et un titre (`"title"`, la décision ou l'action). L'utilisateur choisit ceux qu'il
-  garde comme extraits ; en cas de doute, ne mets rien.
+  seule ligne) et un titre (`"title"`, la décision ou l'action). Chaque moment porte `"item"`, qui
+  nomme ce qu'il appuie : `"d1"` pour la 1re décision du bloc, `"a2"` pour la 2e action (position
+  dans `decisions` / `actions`, à partir de 1). Un moment qui n'appuie rien de ces listes n'a pas
+  d'`"item"`. L'utilisateur choisit ceux qu'il garde comme extraits ; en cas de doute, ne mets rien.
 - Termine par un bloc ```json``` (il sera retiré du compte rendu) :
   `{"decisions": ["…"], "actions": [{"owner": "…", "text": "…", "due": null, "continues": null}], "replaces": [],
     "speakers": {"Eux-1": "Marie"}, "drafts": [{"kind": "jira_comment", "target": "APP-1234", "body": "…"}],
     "topics": [{"at": "00:05", "title": "Tour de table"}],
-    "moments": [{"from": "12:40", "to": "13:10", "title": "…"}]}`
+    "moments": [{"from": "12:40", "to": "13:10", "title": "…", "item": "d1"}]}`

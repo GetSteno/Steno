@@ -57,7 +57,7 @@ import re
 clocks = list(dict.fromkeys(re.findall(r"^\[([0-9:]+)\] ", job.get("user", ""), re.M)))
 if clocks:
     summary["topics"] = [{"at": clocks[0], "title": "Ouverture"}, {"at": clocks[len(clocks) // 2], "title": "Verrou de créneau"}]
-    summary["moments"] = [{"from": clocks[len(clocks) // 2], "to": "", "title": "On garde le verrou de créneau jusqu'à la v2"}]
+    summary["moments"] = [{"from": clocks[len(clocks) // 2], "to": "", "title": "On garde le verrou de créneau jusqu'à la v2", "item": "d1"}]
 print("# Daily CYGNE\n\n## En bref\nPoint sur le verrou de créneau et les erreurs 409.\n\n"
       "## Décisions\n- On garde le verrou de créneau jusqu'à la v2\n\n"
       "## Actions — qui / quoi / échéance\n- **Marie** — Corriger APP-1234 — vendredi\n- **Moi** — Relire la MR du verrou — —\n\n"
