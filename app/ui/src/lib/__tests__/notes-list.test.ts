@@ -9,7 +9,8 @@ import { referenceText } from '../references';
 import Notes from '../../routes/Notes.svelte';
 
 // The Notes screen: the list (most recently updated first, lock, project chip), its filters and
-// search, the routes, and the reload on `steno://memos`, coalesced.
+// search, the routes, its pages, the row patched from `steno://memos` and the reload, coalesced,
+// when an event names no note.
 
 const mocks = vi.hoisted(() => ({
   listMemos: vi.fn(),
@@ -36,6 +37,47 @@ function summary({ body, ...m }: Memo): MemoSummary {
   return { ...m, first_line, excerpt };
 }
 
+/** `steno://memos` when several notes changed at once: the list reads again. */
+const MANY = { id: null, change: 'meta', memo: null };
+const emitMemos = (payload: unknown) => {
+  for (const f of mocks.handlers.get('steno://memos') ?? []) f(payload);
+};
+const seedSummary = (id: number, extra: Partial<MemoSummary> = {}): MemoSummary => ({ ...summary(seedMemos().find((m) => m.id === id)!), ...extra });
+
+/** 120 notes, one minute apart, answered by pages as the core does (keyset after `(updated_at, id)`). */
+const many: MemoSummary[] = Array.from({ length: 120 }, (_, k) => ({
+  id: 120 - k, title: `Note numéro ${120 - k}`, first_line: '', excerpt: '', project_id: null, confidential: false, source: 'typed', tags: [],
+  created_at: '2026-12-01T09:00:00.000Z', updated_at: new Date(Date.UTC(2026, 11, 10, 12, 0) - k * 60_000).toISOString(),
+}));
+function paged(f: MemoFilter = {}): MemoPage {
+  const a = f.after;
+  const rest = a ? many.filter((m) => m.updated_at < a.updated_at || (m.updated_at === a.updated_at && m.id < a.id)) : many;
+  const memos = rest.slice(0, f.ranked ? 200 : (f.limit ?? 50));
+  const last = memos[memos.length - 1];
+  return { memos, next: !f.ranked && rest.length > memos.length && last ? { updated_at: last.updated_at, id: last.id } : null, total: many.length };
+}
+/** The list's end sentinel watchers: jsdom has no `IntersectionObserver`. */
+let observers: { cb: IntersectionObserverCallback; seen: Element[] }[] = [];
+class FakeObserver {
+  entry: { cb: IntersectionObserverCallback; seen: Element[] };
+  constructor(cb: IntersectionObserverCallback) {
+    this.entry = { cb, seen: [] };
+    observers.push(this.entry);
+  }
+  observe(el: Element) {
+    this.entry.seen.push(el);
+  }
+  unobserve() {}
+  disconnect() {
+    this.entry.seen = [];
+  }
+}
+/** The sentinel comes into view. */
+const reachEnd = () => {
+  for (const o of observers) for (const el of o.seen) o.cb([{ isIntersecting: true, target: el } as unknown as IntersectionObserverEntry], o as never);
+};
+const afterCalls = () => mocks.listMemoSummaries.mock.calls.filter(([f]) => (f as MemoFilter | undefined)?.after);
+
 let components: ReturnType<typeof mount>[] = [];
 let target: HTMLElement;
 async function settle(ms = 0) {
@@ -59,6 +101,8 @@ async function open(path = '/notes') {
 }
 
 beforeEach(() => {
+  observers = [];
+  vi.stubGlobal('IntersectionObserver', FakeObserver);
   target = document.createElement('div');
   document.body.appendChild(target);
   mocks.handlers.clear();
@@ -89,6 +133,7 @@ afterEach(async () => {
   for (const c of components) await unmount(c);
   components = [];
   target.remove();
+  vi.unstubAllGlobals();
 });
 
 describe('Notes list', () => {
@@ -140,7 +185,7 @@ describe('Notes list', () => {
     await open();
     choose(target.querySelector<HTMLSelectElement>('select[aria-label="Projet"]')!, '1');
     await settle();
-    for (let i = 0; i < 3; i++) for (const f of mocks.handlers.get('steno://memos') ?? []) f(null);
+    for (let i = 0; i < 3; i++) emitMemos(MANY);
     await settle(450);
     expect(mocks.listMemoSummaries).toHaveBeenCalled();
     expect(mocks.listMemos).not.toHaveBeenCalled();
@@ -169,8 +214,98 @@ describe('Notes list', () => {
   it('reloads once for a burst of steno://memos events', async () => {
     await open();
     const calls = mocks.listMemoSummaries.mock.calls.length;
-    for (let i = 0; i < 3; i++) for (const f of mocks.handlers.get('steno://memos') ?? []) f(null);
+    for (let i = 0; i < 3; i++) emitMemos(MANY);
     await settle(450);
     expect(mocks.listMemoSummaries.mock.calls.length).toBe(calls + 1);
+  });
+
+  it('a note saved elsewhere moves to the top of the list without a call', async () => {
+    await open();
+    expect(mocks.listMemoSummaries).toHaveBeenCalledTimes(1);
+    emitMemos({ id: 2, change: 'body', memo: seedSummary(2, { first_line: 'Un atelier long.', updated_at: new Date().toISOString() }) });
+    await settle(450);
+    expect(titles()[0]).toBe('Atelier du jeudi');
+    expect(titles()).toHaveLength(4);
+    expect(mocks.listMemoSummaries).toHaveBeenCalledTimes(1);
+  });
+
+  it('a patched note that leaves the filter disappears; search results update in place', async () => {
+    await open();
+    choose(target.querySelector<HTMLSelectElement>('select[aria-label="Étiquette"]')!, 'idée');
+    await settle();
+    expect(titles()).toEqual(['Atelier du jeudi']);
+    const calls = mocks.listMemoSummaries.mock.calls.length;
+    emitMemos({ id: 2, change: 'meta', memo: seedSummary(2, { tags: [] }) });
+    await settle(450);
+    expect(titles()).toEqual([]);
+    expect(mocks.listMemoSummaries.mock.calls.length).toBe(calls);
+
+    choose(target.querySelector<HTMLSelectElement>('select[aria-label="Étiquette"]')!, '');
+    // Best match first, not the most recent first.
+    mocks.listMemoSummaries.mockImplementation(async (): Promise<MemoPage> => ({ memos: [seedSummary(4), seedSummary(2), seedSummary(1)], next: null, total: 3 }));
+    const field = target.querySelector<HTMLInputElement>('input[type="search"]')!;
+    field.value = 'budget';
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+    await settle(300);
+    expect(titles()).toEqual(['Idées pour la reprise sur erreur', 'Atelier du jeudi', 'Pistes pour la réservation de salles']);
+    const searched = mocks.listMemoSummaries.mock.calls.length;
+    emitMemos({ id: 2, change: 'body', memo: seedSummary(2, { title: 'Atelier budget', updated_at: new Date().toISOString() }) });
+    // A note the search did not find is never added.
+    emitMemos({ id: 3, change: 'body', memo: seedSummary(3, { updated_at: new Date().toISOString() }) });
+    await settle(450);
+    expect(titles()).toEqual(['Idées pour la reprise sur erreur', 'Atelier budget', 'Pistes pour la réservation de salles']);
+    expect(mocks.listMemoSummaries.mock.calls.length).toBe(searched);
+  });
+
+  it('scrolling to the end loads the next page once', async () => {
+    mocks.listMemoSummaries.mockImplementation(async (f?: MemoFilter) => paged(f));
+    await open();
+    expect(titles()).toHaveLength(50);
+    const first = paged({ limit: 50 });
+    reachEnd();
+    reachEnd();
+    await settle();
+    expect(afterCalls()).toHaveLength(1);
+    expect(afterCalls()[0][0]).toEqual(expect.objectContaining({ after: first.next, limit: 50 }));
+    const ids = [...target.querySelectorAll('.mlist a.mitem')].map((a) => a.getAttribute('href'));
+    expect(ids).toHaveLength(100);
+    expect(new Set(ids).size).toBe(100);
+    expect(titles()[50]).toBe('Note numéro 70');
+  });
+
+  it('ArrowDown on the last loaded row loads the next page and moves to it', async () => {
+    mocks.listMemoSummaries.mockImplementation(async (f?: MemoFilter) => paged(f));
+    await open();
+    const rows = () => [...target.querySelectorAll<HTMLAnchorElement>('.mlist a.mitem')];
+    rows()[49].focus();
+    rows()[49].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
+    rows()[49].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
+    await settle();
+    expect(afterCalls()).toHaveLength(1);
+    expect(rows()).toHaveLength(100);
+    expect(document.activeElement).toBe(rows()[50]);
+    expect(rows()[50].getAttribute('href')).toBe('#/notes/70');
+  });
+
+  it('offers « Afficher les notes plus anciennes » while there is a next page', async () => {
+    mocks.listMemoSummaries.mockImplementation(async (f?: MemoFilter) => paged(f));
+    await open();
+    const more = () => [...target.querySelectorAll('button')].find((b) => b.textContent?.includes('Afficher les notes plus anciennes'));
+    more()!.click();
+    await settle();
+    expect(titles()).toHaveLength(100);
+    more()!.click();
+    await settle();
+    expect(titles()).toHaveLength(120);
+    expect(more()).toBeUndefined();
+  });
+
+  it('the result count says the total', async () => {
+    mocks.listMemoSummaries.mockImplementation(async (f?: MemoFilter) => paged(f));
+    await open();
+    choose(target.querySelector<HTMLSelectElement>('select[aria-label="Étiquette"]')!, 'idée');
+    await settle();
+    expect(titles()).toHaveLength(50);
+    expect(target.querySelector('[role="status"]')?.textContent).toBe('120 notes trouvées');
   });
 });

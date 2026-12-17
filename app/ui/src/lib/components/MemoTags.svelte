@@ -47,7 +47,13 @@
   }
   onMount(() => {
     void loadKnown();
-    const offs = [onEvent('steno://memos', () => void loadKnown()), onEvent('steno://meetings', () => void loadKnown())];
+    const offs = [
+      // A body change never changes a tag.
+      onEvent('steno://memos', (ev) => {
+        if (ev.change !== 'body' || ev.id === null) void loadKnown();
+      }),
+      onEvent('steno://meetings', () => void loadKnown()),
+    ];
     return () => offs.forEach((off) => off());
   });
 

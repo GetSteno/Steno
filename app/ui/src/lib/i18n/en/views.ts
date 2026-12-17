@@ -153,6 +153,7 @@ const en: Record<string, string> = {
   '{n} notes trouvées': '{n} notes found',
   'Aucune note ne correspond.': 'No note matches.',
   'Aucune note pour l’instant.': 'No notes yet.',
+  'Afficher les notes plus anciennes': 'Show older notes',
   'Détail de la note': 'Note details',
   'Choisissez une note': 'Choose a note',
   'Notes': 'Notes',

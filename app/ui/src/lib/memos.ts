@@ -1,7 +1,7 @@
 // Notes outside meetings (#1081): what the list shows for a note.
 import { t } from './i18n.svelte';
 import { referenceText } from './references';
-import type { Memo, MemoSummary, SearchHit } from './types';
+import type { Memo, MemoSummary, MemosChanged, SearchHit } from './types';
 
 /**
  * First line of a body that holds text, trimmed, with its references shown as their labels;
@@ -61,6 +61,52 @@ export function memoListLabel(m: Pick<MemoSummary, 'title' | 'first_line' | 'cre
  */
 export function memoHitLabel(h: Pick<SearchHit, 'title' | 'snippet' | 'started_at'>, lang: string): string {
   return memoLabel({ title: h.title ?? '', first_line: memoFirstLine(h.snippet.replace(/^\s*(…|\.\.\.)/, '')), created_at: h.started_at }, lang);
+}
+
+export type MemoListOrder = 'recent' | 'fixed';
+
+/** `recent` order: most recently updated first, then the highest id (as `list_memo_summaries`). */
+const recentFirst = (a: MemoSummary, b: MemoSummary) =>
+  a.updated_at < b.updated_at ? 1 : a.updated_at > b.updated_at ? -1 : b.id - a.id;
+
+/**
+ * The list after one `steno://memos` event, or `null` when the caller must fetch again: the event
+ * names no note, or a row left a list that was full at `limit`. `recent`: by (updated_at, id) desc,
+ * a row sorting after the last one is left for a later page unless `complete`. `fixed`: rows are
+ * only replaced or removed, never inserted or moved (search results).
+ */
+export function applyMemoChange(
+  list: readonly MemoSummary[],
+  ev: MemosChanged,
+  opts: { keep?: (m: MemoSummary) => boolean; order?: MemoListOrder; complete?: boolean; limit?: number } = {},
+): MemoSummary[] | null {
+  const { keep = () => true, order = 'recent', complete = false, limit } = opts;
+  if (ev.id === null) return null;
+  const memo = ev.change === 'deleted' ? null : ev.memo;
+  // A change without the note as stored now: nothing to patch with.
+  if (ev.change !== 'deleted' && !memo) return null;
+  const at = list.findIndex((m) => m.id === ev.id);
+  const full = limit !== undefined && list.length >= limit;
+  if (!memo || !keep(memo)) {
+    if (at < 0) return [...list];
+    // The row that would come next is not loaded: only the core knows it.
+    if (full) return null;
+    return list.filter((_, i) => i !== at);
+  }
+  if (order === 'fixed') {
+    if (at < 0) return [...list];
+    const out = [...list];
+    out[at] = memo;
+    return out;
+  }
+  const rest = at < 0 ? [...list] : list.filter((_, i) => i !== at);
+  const before = rest.findIndex((m) => recentFirst(memo, m) < 0);
+  if (before >= 0) rest.splice(before, 0, memo);
+  else if (complete) rest.push(memo);
+  // Sorting after every loaded row: it belongs to a later page. Moved there from a full list, the
+  // row that takes its place is not loaded.
+  else if (at >= 0 && full) return null;
+  return limit === undefined ? rest : rest.slice(0, limit);
 }
 
 /** What the user types in a note: its title and its body. */

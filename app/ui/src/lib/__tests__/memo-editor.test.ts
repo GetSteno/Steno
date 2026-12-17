@@ -91,8 +91,9 @@ function hideWindow() {
   Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
   document.dispatchEvent(new Event('visibilitychange'));
 }
+/** `steno://memos` as when several notes changed at once: every listener reads again. */
 const emit = (name: string) => {
-  for (const f of mocks.handlers.get(name) ?? []) f(null);
+  for (const f of mocks.handlers.get(name) ?? []) f(name === 'steno://memos' ? { id: null, change: 'meta', memo: null } : null);
 };
 async function edit(id: number | null, oncreated?: (id: number) => void) {
   const c = mount(MemoEditor, { target, props: { id, oncreated } });

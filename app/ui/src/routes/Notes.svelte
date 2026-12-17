@@ -1,10 +1,10 @@
 <script lang="ts">
-  import { onMount, untrack } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
   import { api, onEvent } from '../lib/api';
   import { router, href, navigate } from '../lib/router.svelte';
-  import type { MemoFilter, MemoSummary, TagCount } from '../lib/types';
+  import type { MemoCursor, MemoFilter, MemosChanged, MemoSummary, TagCount } from '../lib/types';
   import { debounce, isoDate, shortDate, time } from '../lib/format';
-  import { memoLabel } from '../lib/memos';
+  import { applyMemoChange, memoLabel } from '../lib/memos';
   import { toastError } from '../lib/ui.svelte';
   import Icon from '../lib/components/Icon.svelte';
   import { i18n, t, tn } from '../lib/i18n.svelte';
@@ -30,6 +30,8 @@
   const PAGE_SIZE = 50;
   /** What the list shows: summaries (no body), replaced whole, never mutated. */
   let list = $state.raw<MemoSummary[]>([]);
+  /** Where the next page starts; `null` once every note is loaded, and for a search (one page). */
+  let next = $state.raw<MemoCursor | null>(null);
   let loading = $state(true);
   let resultsStatus = $state('');
   let seq = 0;
@@ -78,6 +80,7 @@
       const page = await api.listMemoSummaries({ ...filter(), limit: PAGE_SIZE, ranked: !!query.trim() });
       if (my !== seq) return;
       list = page.memos;
+      next = page.next;
       if (announceResult) {
         resultsStatus = !filtered ? '' : page.total ? tn(page.total, '{n} note trouvée', '{n} notes trouvées') : t('Aucune note ne correspond.');
       }
@@ -88,6 +91,49 @@
     }
   }
   const loadSoon = debounce(() => load(true), 180);
+
+  /** The page being read: the sentinel and the keyboard share it, so a page is asked for once. */
+  let more: Promise<void> | null = null;
+  /** Reads the next page and adds it after the rows already shown. */
+  function loadMore(): Promise<void> {
+    if (more) return more;
+    if (!next || !list.length) return Promise.resolve();
+    const my = seq;
+    // After the last row shown rather than the core's cursor: a patch may have moved that row up,
+    // and a note between the two would then never be shown.
+    const last = list[list.length - 1];
+    more = (async () => {
+      try {
+        const page = await api.listMemoSummaries({ ...filter(), limit: PAGE_SIZE, after: { updated_at: last.updated_at, id: last.id } });
+        if (my !== seq) return;
+        const shown = new Set(list.map((m) => m.id));
+        list = [...list, ...page.memos.filter((m) => !shown.has(m.id))];
+        next = page.next;
+      } catch (e) {
+        if (my === seq) toastError(e);
+      } finally {
+        more = null;
+      }
+    })();
+    return more;
+  }
+
+  /** Loads the next page when the end of the list comes into view. */
+  function watchEnd(el: HTMLElement) {
+    if (typeof IntersectionObserver === 'undefined') return;
+    const io = new IntersectionObserver((entries) => {
+      if (entries.some((x) => x.isIntersecting)) void loadMore();
+    }, { root: el.closest('.mlist'), rootMargin: '0px 0px 200px 0px' });
+    io.observe(el);
+    return () => io.disconnect();
+  }
+
+  /** Whether a note belongs in the list under the filters chosen (the text query aside). */
+  function matchesFilter(m: MemoSummary): boolean {
+    if (project === 'none' && m.project_id !== null) return false;
+    if (project !== 'all' && project !== 'none' && m.project_id !== Number(project)) return false;
+    return !tag || m.tags.some((x) => tagKey(x) === tagKey(tag));
+  }
 
   $effect(() => {
     // Reload on every filter change. The text query goes through the debounce (`loadSoon`).
@@ -105,27 +151,56 @@
       void loadTags();
     }, RELOAD_DELAY_MS);
   }
+  let tagsTimer: ReturnType<typeof setTimeout> | undefined;
+  /** One note changed: its row is patched (a search keeps its order and never gains a row). */
+  function memosChanged(ev: MemosChanged) {
+    const patched = applyMemoChange(list, ev, { keep: matchesFilter, order: query.trim() ? 'fixed' : 'recent', complete: next === null });
+    if (!patched) return scheduleReload();
+    list = patched;
+    // A body change leaves the tags alone.
+    if (ev.change !== 'body') {
+      clearTimeout(tagsTimer);
+      tagsTimer = setTimeout(() => void loadTags(), RELOAD_DELAY_MS);
+    }
+  }
   onMount(() => {
     void loadTags();
-    const off = onEvent('steno://memos', scheduleReload);
+    const off = onEvent('steno://memos', memosChanged);
     return () => {
       off();
       clearTimeout(reloadTimer);
+      clearTimeout(tagsTimer);
     };
   });
 
   /** The time for a note updated today, the date otherwise. */
   const when = (m: MemoSummary) => (isoDate(new Date(m.updated_at)) === isoDate(new Date()) ? time(m.updated_at) : shortDate(m.updated_at));
 
-  function listKeydown(e: KeyboardEvent) {
+  const rows = () => [...document.querySelectorAll<HTMLAnchorElement>('.mlist a.mitem')];
+  function go(link: HTMLAnchorElement | undefined) {
+    link?.focus();
+    link?.click();
+  }
+  async function listKeydown(e: KeyboardEvent) {
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
-    const links = [...document.querySelectorAll<HTMLAnchorElement>('.mlist a.mitem')];
+    const links = rows();
     const i = links.indexOf(document.activeElement as HTMLAnchorElement);
-    const next = links[e.key === 'ArrowDown' ? Math.min(links.length - 1, i + 1) : Math.max(0, i - 1)];
-    if (next) {
+    // Down from the last row loaded: the next page first, then the row after it.
+    if (e.key === 'ArrowDown' && i >= 0 && i === links.length - 1 && next) {
       e.preventDefault();
-      next.focus();
-      next.click();
+      const from = links[i];
+      await loadMore();
+      await tick();
+      if (document.activeElement !== from) return;
+      const now = rows();
+      const at = now.indexOf(from);
+      if (at >= 0) go(now[at + 1]);
+      return;
+    }
+    const to = links[e.key === 'ArrowDown' ? Math.min(links.length - 1, i + 1) : Math.max(0, i - 1)];
+    if (to) {
+      e.preventDefault();
+      go(to);
     }
   }
 </script>
@@ -202,6 +277,11 @@
           {/if}
         </a>
       {/each}
+      {#if next && list.length}
+        <div class="more" {@attach watchEnd}>
+          <button type="button" class="btn ghost sm" onclick={() => void loadMore()}>{t('Afficher les notes plus anciennes')}</button>
+        </div>
+      {/if}
     </div>
   </section>
 
@@ -252,7 +332,11 @@
     position: relative;
     transition: background var(--t-fast) var(--ease), box-shadow var(--t-fast) var(--ease);
     animation: appear var(--t) var(--ease) both;
+    /* Rows out of view skip layout and paint: the list only grows as it is scrolled (#1111). */
+    content-visibility: auto;
+    contain-intrinsic-size: auto 64px;
   }
+  .more { display: flex; justify-content: center; padding: 8px 0 4px; }
   .mitem:hover { background: var(--hover); }
   .mitem.sel { background: var(--surface); box-shadow: 0 0 0 1px var(--accent-line), var(--shadow-md); }
   .mitem.sel::before { content: ''; position: absolute; left: 0; top: 12px; bottom: 12px; width: 3px; border-radius: 0 3px 3px 0; background: var(--accent); }
