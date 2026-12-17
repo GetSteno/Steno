@@ -3,7 +3,7 @@
 use super::{R, er, main_window_only};
 use crate::AppState;
 use steno_core::core::MemoInput;
-use steno_core::model::{Memo, MemoFilter};
+use steno_core::model::{LinkKind, LinkRef, LinkTarget, Memo, MemoFilter, ResolvedLink};
 use tauri::State;
 
 #[tauri::command(async)]
@@ -69,6 +69,27 @@ pub(crate) fn delete_memo(window: tauri::WebviewWindow, st: State<'_, AppState>,
 pub(crate) fn set_memo_tags(window: tauri::WebviewWindow, st: State<'_, AppState>, id: i64, tags: Vec<String>) -> R<Vec<String>> {
     main_window_only(&window)?;
     st.core.set_memo_tags(id, &tags).map_err(er)
+}
+
+/// What a note can cite whose title matches `query` (the `[[` and `@` autocomplete).
+#[tauri::command(async)]
+pub(crate) fn find_link_targets(
+    window: tauri::WebviewWindow,
+    st: State<'_, AppState>,
+    query: String,
+    kinds: Option<Vec<LinkKind>>,
+    project_id: Option<i64>,
+    limit: Option<usize>,
+) -> R<Vec<LinkTarget>> {
+    main_window_only(&window)?;
+    st.core.find_link_targets(&query, kinds.as_deref(), project_id, limit).map_err(er)
+}
+
+/// What each chip shows of the references it is given, in the same order.
+#[tauri::command(async)]
+pub(crate) fn resolve_links(window: tauri::WebviewWindow, st: State<'_, AppState>, links: Vec<LinkRef>) -> R<Vec<ResolvedLink>> {
+    main_window_only(&window)?;
+    st.core.resolve_links(&links).map_err(er)
 }
 
 /// `Some(Some(p))`: file in `p`; `Some(None)`: no project; `None`: leave it. `clearProject` wins

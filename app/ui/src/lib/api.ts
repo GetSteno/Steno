@@ -14,7 +14,7 @@ import type {
   AgentCapabilities, LocalModelStatus, ImportOutcome, OpenedMeetingFile, SharePreview, BulkOutcome,
   ProjectFilePreview, ProjectFileExport, ProjectImportOutcome, MergeOutcome,
   ShareSelection, SelectionShare, SelectionArchive, SavedSelectionArchive, ArchivePreview, ArchiveImportOutcome, Extract,
-  RecordingImport, RecordingPreview, TranscriptPreview, TranscriptImported, TranscriptBatchPreview, TranscriptBatchOutcome, Chapter, ExtractSuggestion, TagCount, Person, PersonSummary, Memo, MemoFilter,
+  RecordingImport, RecordingPreview, TranscriptPreview, TranscriptImported, TranscriptBatchPreview, TranscriptBatchOutcome, Chapter, ExtractSuggestion, TagCount, Person, PersonSummary, Memo, MemoFilter, LinkKind, LinkTarget, LinkRef, ResolvedLink,
 } from './types';
 import { normalizeLiveState, normalizeSettings } from './listening';
 import { ApiError, apiError } from './errors';
@@ -407,6 +407,10 @@ export const api = {
   deleteMemo: (id: number) => call<null>('delete_memo', { id }),
   /** Gives the note exactly these tags; returns them as saved. */
   setMemoTags: (id: number, tags: string[]) => call<string[]>('set_memo_tags', { id, tags }),
+  /** What a note can cite whose title matches `query` (#1092); every kind when `kinds` is absent, none for an empty list. */
+  findLinkTargets: (q: { query: string; kinds?: LinkKind[]; projectId?: number; limit?: number }) => call<LinkTarget[]>('find_link_targets', q),
+  /** What each chip shows of these references (500 at most), in the same order. */
+  resolveLinks: (links: LinkRef[]) => call<ResolvedLink[]>('resolve_links', { links }),
   /** The note as Markdown. */
   exportMemo: (id: number) => call<string>('export_memo', { id }),
   /** A person's page (#1035): their meetings, open actions and decisions; null when no meeting holds that name. */

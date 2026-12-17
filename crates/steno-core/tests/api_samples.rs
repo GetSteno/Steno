@@ -70,6 +70,33 @@ fn memo(full: bool) -> Memo {
     }
 }
 
+fn link_target(full: bool) -> LinkTarget {
+    LinkTarget {
+        kind: LinkKind::Extract,
+        target: "4".into(),
+        title: "Verrou de créneau".into(),
+        date: full.then(|| AT.into()),
+        meeting: full.then(|| "Daily CYGNE".into()),
+        project_id: full.then_some(1),
+        project: full.then(|| "CYGNE".into()),
+        confidential: full,
+    }
+}
+
+fn resolved_link(full: bool) -> ResolvedLink {
+    ResolvedLink {
+        kind: LinkKind::Extract,
+        target: "4".into(),
+        status: LinkStatus::Found,
+        title: full.then(|| "Verrou de créneau".into()),
+        date: full.then(|| AT.into()),
+        meeting_id: full.then(|| "m1".into()),
+        segment_id: full.then_some(12),
+        person_key: full.then(|| "ines garnier".into()),
+        confidential: full,
+    }
+}
+
 fn meeting(full: bool) -> Meeting {
     Meeting {
         id: "m1".into(),
@@ -988,6 +1015,11 @@ fn nested_samples() -> Value {
         "ActionFilter": json!([action_filter]),
         "Memo": pair(memo(true), memo(false)),
         "MemoFilter": json!([memo_filter]),
+        "LinkKind": variants!(LinkKind: Note, Meeting, Extract, Person, Project, Action, Decision),
+        "LinkRef": json!([LinkRef { kind: LinkKind::Action, target: "m1/7".into() }]),
+        "LinkTarget": pair(link_target(true), link_target(false)),
+        "LinkStatus": variants!(LinkStatus: Found, Deleted, NotInReport),
+        "ResolvedLink": pair(resolved_link(true), resolved_link(false)),
     })
 }
 

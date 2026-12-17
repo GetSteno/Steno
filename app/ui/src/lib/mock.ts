@@ -13,6 +13,7 @@ import type {
   LeftOutMeeting, ProjectFileExport, ProjectFilePreview, ProjectImportOutcome, MergeCandidate, MergeOutcome,
   ArchiveFileOutcome, ArchiveFilePreview, ArchiveImportOutcome, ArchivePreview, SelectionArchive, SelectionShare, Extract,
   RecordingImport, RecordingPreview, TranscriptPreview, TranscriptImported, TranscriptBatchPreview, TranscriptBatchItem, TranscriptBatchOutcome, MeetingOrigin, Chapter, ExtractSuggestion, Person, PersonRef, PersonSummary, TagCount,
+  LinkKind, LinkRef, LinkTarget, ResolvedLink,
 } from './types';
 import type { PersonRole } from './people';
 import {
@@ -1469,6 +1470,142 @@ export function createMockBackend(): Backend {
     return p.id;
   };
 
+  // --- References in notes (#1092): `steno:` addresses, what the autocomplete offers, what a chip shows ---
+  const LINK_KINDS: LinkKind[] = ['note', 'meeting', 'extract', 'person', 'project', 'action', 'decision'];
+  const LINK_TITLE_MAX = 120;
+  const MAX_RESOLVED_LINKS = 500;
+  const cutTitle = (t: string) => ([...t].length > LINK_TITLE_MAX ? `${[...t].slice(0, LINK_TITLE_MAX - 1).join('')}…` : t);
+  const projectConfidential = (id: number | null | undefined) => !!projects.find((p) => p.id === id)?.confidential;
+  const meetingConfidential = (s: MeetingStore) => s.meeting.confidential || projectConfidential(s.meeting.project_id);
+  const noteTitle = (m: Memo) => {
+    const firstLine = m.body.split('\n').map((l) => l.trim()).find(Boolean);
+    return m.title.trim() || firstLine || `Note du ${new Date(m.created_at).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })}`;
+  };
+  const extractFirstSentence = (x: MockExtract, s: MeetingStore) =>
+    s.segments.filter((g) => x.segment_ids.includes(g.id)).sort((p, q) => (p.t0 ?? 0) - (q.t0 ?? 0) || p.seq - q.seq)[0];
+  const extractLinkTitle = (x: MockExtract, s: MeetingStore) =>
+    x.title ?? (cutTitle(extractFirstSentence(x, s)?.text ?? '') || 'Extrait');
+  const lastMet = (root: string, seen: ReturnType<typeof namesSeen>) => seen.find((x) => personRoot(x.key) === root)?.m.meeting.started_at ?? null;
+  /** Everything a note can cite, with its current title; the confidential ones included, flagged. */
+  const linkCandidates = (): LinkTarget[] => {
+    const out: LinkTarget[] = [];
+    const named = (id: number | null | undefined) => (id == null ? { project_id: null, project: null } : { project_id: id, project: projects.find((p) => p.id === id)?.name ?? null });
+    for (const m of memos) {
+      out.push({ kind: 'note', target: String(m.id), title: cutTitle(noteTitle(m)), date: m.updated_at, meeting: null, ...named(m.project_id),
+        confidential: m.confidential || projectConfidential(m.project_id) });
+    }
+    for (const s of meetings) {
+      const meeting = s.meeting.title || 'Réunion';
+      const where = { ...named(s.meeting.project_id), confidential: meetingConfidential(s) };
+      out.push({ kind: 'meeting', target: s.meeting.id, title: meeting, date: s.meeting.started_at, meeting: null, ...where });
+      for (const x of extracts.filter((e) => e.meeting_id === s.meeting.id)) {
+        out.push({ kind: 'extract', target: String(x.id), title: extractLinkTitle(x, s), date: s.meeting.started_at, meeting, ...where });
+      }
+      for (const a of s.actions.filter((a) => a.text)) out.push({ kind: 'action', target: `${s.meeting.id}/${a.id}`, title: a.text, date: s.meeting.started_at, meeting, ...where });
+      for (const d of s.decisions.filter((d) => d.text)) out.push({ kind: 'decision', target: `${s.meeting.id}/${d.id}`, title: d.text, date: s.meeting.started_at, meeting, ...where });
+    }
+    for (const p of projects) {
+      out.push({ kind: 'project', target: String(p.id), title: p.name, date: null, meeting: null, project_id: p.id, project: p.name, confidential: !!p.confidential });
+    }
+    const seen = namesSeen();
+    for (const root of new Set(seen.map((x) => personRoot(x.key)))) {
+      out.push({ kind: 'person', target: root, title: personFound(root, seen).name, date: lastMet(root, seen), meeting: null, project_id: null, project: null, confidential: false });
+    }
+    return out;
+  };
+  const titleWords = (s: string) => fold(s).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  const findLinkTargets = (a: Args): LinkTarget[] => {
+    const query = String(a.query ?? '');
+    if ([...query].length > 200) throw 'Requête trop longue (plus de 200 caractères).';
+    const kinds = a.kinds === undefined || a.kinds === null ? LINK_KINDS : (a.kinds as LinkKind[]);
+    for (const k of kinds) if (!LINK_KINDS.includes(k)) throw 'argument « kinds » invalide';
+    const limit = Math.min(50, Math.max(1, a.limit === undefined || a.limit === null ? 20 : Number(a.limit)));
+    const asked = a.projectId === undefined || a.projectId === null ? null : Number(a.projectId);
+    const words = titleWords(query);
+    const outside = (t: LinkTarget) => asked === null || !(t.project_id === asked || (t.kind === 'project' && t.target === String(asked)));
+    // As the core, without the typo: every word of the query starts a word of the title.
+    return linkCandidates()
+      .filter((t) => kinds.includes(t.kind))
+      .filter((t) => {
+        const tw = titleWords(t.title);
+        return words.every((w) => tw.some((x) => x.startsWith(w)));
+      })
+      .sort((x, y) =>
+        Number(outside(x)) - Number(outside(y)) ||
+        (y.date ? Date.parse(y.date) : -Infinity) - (x.date ? Date.parse(x.date) : -Infinity) ||
+        fold(x.title).localeCompare(fold(y.title)) || x.kind.localeCompare(y.kind) || x.target.localeCompare(y.target))
+      .slice(0, limit);
+  };
+  const validLink = (r: LinkRef) => {
+    if (!LINK_KINDS.includes(r.kind) || typeof r.target !== 'string') return false;
+    const id = /^[1-9]\d{0,18}$/;
+    const meetingId = /^[A-Za-z0-9][\w.-]*$/;
+    switch (r.kind) {
+      case 'note': case 'extract': case 'project': return id.test(r.target);
+      case 'meeting': return meetingId.test(r.target) && !r.target.includes('..');
+      case 'person': return r.target.trim() !== '' && [...r.target].length <= 200;
+      default: {
+        const [m, n, ...rest] = r.target.split('/');
+        return !rest.length && meetingId.test(m ?? '') && id.test(n ?? '');
+      }
+    }
+  };
+  const resolveLink = (r: LinkRef): ResolvedLink => {
+    const gone: ResolvedLink = { kind: r.kind, target: r.target, status: 'deleted', title: null, date: null, meeting_id: null, segment_id: null, person_key: null, confidential: false };
+    if (!validLink(r)) return gone;
+    const found = (over: Partial<ResolvedLink>): ResolvedLink => ({ ...gone, status: 'found', ...over });
+    switch (r.kind) {
+      case 'note': {
+        const m = memos.find((x) => x.id === Number(r.target));
+        return m ? found({ title: cutTitle(noteTitle(m)), date: m.updated_at, confidential: m.confidential || projectConfidential(m.project_id) }) : gone;
+      }
+      case 'meeting': {
+        const s = meetings.find((x) => x.meeting.id === r.target);
+        return s ? found({ title: s.meeting.title || 'Réunion', date: s.meeting.started_at, meeting_id: s.meeting.id, confidential: meetingConfidential(s) }) : gone;
+      }
+      case 'extract': {
+        const x = extracts.find((e) => e.id === Number(r.target));
+        const s = x && meetings.find((m) => m.meeting.id === x.meeting_id);
+        if (!x || !s) return gone;
+        return found({ title: extractLinkTitle(x, s), date: s.meeting.started_at, meeting_id: s.meeting.id, segment_id: extractFirstSentence(x, s)?.id ?? null, confidential: meetingConfidential(s) });
+      }
+      case 'project': {
+        const p = projects.find((x) => x.id === Number(r.target));
+        return p ? found({ title: p.name, confidential: !!p.confidential }) : gone;
+      }
+      case 'person': {
+        const root = personRoot(personKey(r.target));
+        const seen = namesSeen();
+        const f = personFound(root, seen);
+        return root && f.met.size ? found({ title: f.name, person_key: root, date: lastMet(root, seen) }) : gone;
+      }
+      default: {
+        const [meetingId, n] = r.target.split('/');
+        const s = meetings.find((x) => x.meeting.id === meetingId);
+        if (!s) return gone;
+        const item = (r.kind === 'action' ? s.actions : s.decisions).find((x) => x.id === Number(n));
+        const here = { date: s.meeting.started_at, meeting_id: s.meeting.id, confidential: meetingConfidential(s) };
+        return item ? found({ ...here, title: item.text }) : { ...gone, ...here, status: 'not_in_report' };
+      }
+    }
+  };
+  /** The labels of the confidential targets a body cites (a note citing itself never counts): a small scan of `[label](steno:…)`. */
+  const confidentialCited = (body: string, selfId?: number): string[] => {
+    const labels: string[] = [];
+    for (const m of body.matchAll(/\[((?:\\.|[^\]\\])*)\]\(steno:([a-z]+)\/([^)\s]+)\)/g)) {
+      let target = m[3];
+      try { target = decodeURIComponent(target); } catch { /* kept as written */ }
+      const ref = { kind: m[2] as LinkKind, target };
+      if (ref.kind === 'note' && Number(target) === selfId) continue;
+      if (resolveLink(ref).confidential) labels.push(`« ${m[1].replace(/\\(.)/g, '$1')} »`);
+    }
+    return labels;
+  };
+  const refuseConfidentialCitations = (labels: string[]) => {
+    const shown = labels.slice(0, 5).join(', ');
+    return `cette note cite du contenu confidentiel : ${shown}${labels.length > 5 ? ', …' : ''}`;
+  };
+
   const handlers: Record<string, (a: Args) => unknown> = {
     list_memos: (a) => {
       const f = (a.filter ?? {}) as MemoFilter;
@@ -1493,7 +1630,9 @@ export function createMockBackend(): Backend {
       const now = iso(new Date());
       const m: Memo = {
         id: nextMemoId++, title, body, project_id,
-        confidential: Boolean(a.confidential) || !!projects.find((p) => p.id === project_id)?.confidential, source: 'typed', tags: [],
+        // A note citing confidential content is confidential from its first save.
+        confidential: Boolean(a.confidential) || !!projects.find((p) => p.id === project_id)?.confidential || confidentialCited(body).length > 0,
+        source: 'typed', tags: [],
         created_at: now, updated_at: now,
       };
       memos.push(m);
@@ -1509,6 +1648,12 @@ export function createMockBackend(): Backend {
       // As the core: a confidential project makes the note confidential, and it cannot be made public there.
       if (project_id !== null && projects.find((p) => p.id === project_id)?.confidential) {
         if (a.confidential === false) throw 'Le projet de cette note est confidentiel.';
+        confidential = true;
+      }
+      // As the core: a note citing confidential content becomes confidential, and cannot be made public while it does.
+      const cited = confidentialCited(body, m.id);
+      if (cited.length) {
+        if (a.confidential === false) throw refuseConfidentialCitations(cited);
         confidential = true;
       }
       if (title !== m.title || body !== m.body || project_id !== m.project_id || confidential !== m.confidential) {
@@ -1531,6 +1676,13 @@ export function createMockBackend(): Backend {
       m.updated_at = iso(new Date());
       emit('steno://memos', null);
       return sortTags(m.tags);
+    },
+    find_link_targets: (a) => clone(findLinkTargets(a)),
+    resolve_links: (a) => {
+      const links = a.links;
+      if (!Array.isArray(links)) throw 'argument « links » invalide';
+      if (links.length > MAX_RESOLVED_LINKS) throw `trop de références à la fois (${MAX_RESOLVED_LINKS} au plus)`;
+      return clone(links.map((r) => resolveLink(r as LinkRef)));
     },
     export_memo: (a) => {
       const m = findMemo(a.id);
