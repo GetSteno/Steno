@@ -324,7 +324,7 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
   filter and project pages find them, and "Export as Markdown" saves one as a file. Retention
   never deletes notes; "Delete everything" does. Your agent reads the non-confidential ones
   through `steno mcp` (`list_notes`, `get_note`). Saving a note only redoes what changed, and the
-  `[[` menu never reads note texts, so many or very large notes stay quick to edit and cite.
+  `[[` menu never reads note texts.
   A note can cite other content: type `[[` to cite a note, or `@` to cite a meeting, an extract, a
   person, a project, an action or a decision, and pick it from the menu (filter by kind with
   Alt-← / Alt-→). The reference shows as a chip with the target's current title, and a click opens
