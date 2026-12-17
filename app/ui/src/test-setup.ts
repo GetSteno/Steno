@@ -17,3 +17,11 @@ if (typeof Range !== 'undefined') {
 if (typeof document !== 'undefined') {
   document.elementFromPoint ??= () => null;
 }
+
+// Svelte's size bindings (`bind:clientWidth`) observe the element with ResizeObserver, which jsdom
+// lacks: a stub that never reports, so a bound size keeps its initial value.
+globalThis.ResizeObserver ??= class {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+} as unknown as typeof ResizeObserver;

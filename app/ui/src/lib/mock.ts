@@ -3376,12 +3376,14 @@ export function createMockBackend(): Backend {
 
   /** Test helper: commands that fail (see `mockApi.fail`). */
   const failing = new Set<string>();
+  /** Test helper: extra time a command takes to answer (see `mockApi.slow`). */
+  const slowed = new Map<string, number>();
   /** Test helper: how many times each command has been invoked (see `mockApi.callCount`). */
   const invoked = new Map<string, number>();
   const backend: Backend = {
     async invoke<T>(cmd: string, args: Record<string, unknown> = {}): Promise<T> {
       invoked.set(cmd, (invoked.get(cmd) ?? 0) + 1);
-      await sleep(25 + Math.random() * 40);
+      await sleep(25 + Math.random() * 40 + (slowed.get(cmd) ?? 0));
       if (failing.has(cmd)) throw `Échec simulé : ${cmd}`;
       const h = handlers[cmd];
       if (!h) throw `Commande inconnue du faux backend : ${cmd}`;
@@ -3448,6 +3450,11 @@ export function createMockBackend(): Backend {
     fail(cmd: string, on = true): void {
       if (on) failing.add(cmd);
       else failing.delete(cmd);
+    },
+    /** Test helper: makes a command answer `ms` later (0 to restore). */
+    slow(cmd: string, ms: number): void {
+      if (ms > 0) slowed.set(cmd, ms);
+      else slowed.delete(cmd);
     },
     /** Test helper: how many times a command has been invoked since the page loaded. */
     callCount(cmd: string): number {

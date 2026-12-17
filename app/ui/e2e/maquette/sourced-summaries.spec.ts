@@ -8,17 +8,20 @@ const DECISION = 'Le batch de stations (APP-1251) passe en pagination par 500, a
 const ACTION = 'Ajouter la reprise sur erreur dans ms-booking';
 
 const detail = (page: Page) => page.getByRole('region', { name: 'Détail de la réunion' });
+const panel = (page: Page) => page.locator('#transcript-panel');
 
+/** The meeting page scrolled to its summary, the transcript panel closed. */
 async function openReport(page: Page) {
   await page.goto('/#/meetings/daily-cygne?tab=report');
-  await expect(detail(page).getByRole('tab', { name: /Compte rendu/ })).toHaveAttribute('aria-selected', 'true');
+  await expect(detail(page).locator('#report-title')).toBeInViewport();
+  await expect(panel(page)).toHaveCount(0);
 }
 
 test.describe('sourced summaries', () => {
   test('a decision opens the transcript at its sentences, highlighted', async ({ page }) => {
     await openReport(page);
     await detail(page).getByRole('button', { name: `Voir dans la transcription : ${DECISION}`, exact: true }).click();
-    await expect(detail(page).getByRole('tab', { name: /Transcription/ })).toHaveAttribute('aria-selected', 'true');
+    await expect(panel(page)).toBeVisible();
     const sources = detail(page).locator('li.seg.source');
     await expect(sources).toHaveCount(3);
     await expect(sources.first()).toContainText('Sur APP-1251, je propose');
@@ -30,19 +33,22 @@ test.describe('sourced summaries', () => {
     const play = detail(page).getByRole('button', { name: `Écouter le passage : ${ACTION}`, exact: true });
     await expect(play).toBeVisible();
     await play.click();
-    await expect(detail(page).getByRole('tab', { name: /Compte rendu/ })).toHaveAttribute('aria-selected', 'true');
+    // Playing does not open the transcript.
+    await expect(panel(page)).toHaveCount(0);
     const group = detail(page).getByRole('group', { name: 'Audio de la réunion' });
     await expect(group).toBeVisible();
     // Playback started: the group's play button became « Pause ».
     await expect(group.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
 
     await page.goto('/#/meetings/daily-cygne?tab=transcript');
+    await expect(panel(page)).toBeVisible();
+    await panel(page).getByRole('button', { name: 'Fermer la transcription' }).click();
     const player = detail(page).getByRole('group', { name: 'Audio de la réunion' });
     await player.getByRole('button', { name: 'Supprimer l’audio' }).click();
     await page.getByRole('dialog').getByRole('button', { name: 'Supprimer l’audio' }).click();
     await expect(player).toHaveCount(0);
 
-    await detail(page).getByRole('tab', { name: /Compte rendu/ }).click();
+    await detail(page).locator('#report-title').scrollIntoViewIfNeeded();
     await expect(detail(page).getByRole('button', { name: /^Écouter le passage/ })).toHaveCount(0);
     await expect(detail(page).getByRole('button', { name: `Voir dans la transcription : ${ACTION}`, exact: true })).toBeVisible();
     await expect(detail(page).getByRole('button', { name: `Voir dans la transcription : ${DECISION}`, exact: true })).toBeVisible();

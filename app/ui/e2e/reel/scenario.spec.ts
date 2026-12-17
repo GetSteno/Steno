@@ -87,8 +87,10 @@ test('réunion complète : écoute manuelle, demandes, compte rendu, corrélatio
   // The agent's moments name the action they support: its row shows where it comes from.
   const sourced = actions.locator('li', { hasText: 'APP-1234' }).getByRole('button', { name: /^Voir dans la transcription/ });
   await sourced.click();
+  await expect(page.locator('#transcript-panel')).toBeVisible();
   await expect(detail.locator('li.seg.source').first()).toBeVisible();
-  await detail.getByRole('tab', { name: /Compte rendu/ }).click();
+  await detail.getByRole('button', { name: 'Fermer la transcription' }).click();
+  await expect(page.locator('#transcript-panel')).toHaveCount(0);
 
   // Corrélation → version 2.
   await detail.getByRole('button', { name: 'Corréler' }).click();
@@ -134,11 +136,11 @@ test('réunion complète : écoute manuelle, demandes, compte rendu, corrélatio
   await openMeeting(page, /Daily CYGNE/);
 
   // Transcription et demandes de la réunion.
-  await detail.getByRole('tab', { name: /Demandes/ }).click();
+  await detail.locator('#requests-title').scrollIntoViewIfNeeded();
   await expect(detail.locator('article.req', { hasText: 'Poste ça sur Slack' }).getByText('Refusée', { exact: true })).toBeVisible();
 
   // Export markdown.
-  await detail.getByRole('tab', { name: /Compte rendu/ }).click();
+  await detail.locator('#report-title').scrollIntoViewIfNeeded();
   await detail.getByRole('button', { name: 'Exporter' }).click();
   const [download] = await Promise.all([
     page.waitForEvent('download'),
@@ -149,7 +151,8 @@ test('réunion complète : écoute manuelle, demandes, compte rendu, corrélatio
   expect(md).toContain('verrou de créneau');
   await expect(page.getByText(/Enregistré : .*daily-cygne\.md/)).toBeVisible();
   // Transcription en sous-titres.
-  await detail.getByRole('tab', { name: /Transcription/ }).click();
+  await detail.getByRole('button', { name: 'Transcription', exact: true }).click();
+  await expect(page.locator('#transcript-panel')).toBeVisible();
   await detail.getByRole('button', { name: /Exporter la transcription/ }).click();
   const [srt] = await Promise.all([page.waitForEvent('download'), detail.getByRole('menuitem', { name: /SRT/ }).click()]);
   expect(srt.suggestedFilename()).toMatch(/transcription\.srt$/);

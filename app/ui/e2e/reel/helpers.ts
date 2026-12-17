@@ -24,5 +24,5 @@ export async function passOnboarding(page: Page): Promise<void> {
 export async function openMeeting(page: Page, title: string | RegExp): Promise<void> {
   await nav(page).getByRole('link', { name: 'Réunions', exact: true }).click();
   await page.getByRole('region', { name: 'Liste des réunions' }).getByRole('link', { name: title }).first().click();
-  await expect(page.getByRole('region', { name: 'Détail de la réunion' }).getByRole('tablist')).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Détail de la réunion' }).locator('#report-title')).toBeVisible();
 }

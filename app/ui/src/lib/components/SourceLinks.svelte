@@ -1,11 +1,13 @@
 <script lang="ts">
   // Where a decision or an action comes from (#1099). On its meeting's page (`here`): ▶ plays the
-  // passage when the audio is kept, and « Voir dans la transcription » opens the Transcript tab at
-  // its sentences. Elsewhere (`link`): only the link to the meeting's transcript, no ▶.
+  // passage when the audio is kept, and « Voir dans la transcription » opens the transcript panel at
+  // its sentences, in a new history entry (Back closes it). Elsewhere (`link`): only the link to the
+  // meeting's transcript, no ▶.
   import { canPlay, playFrom } from '../audioPlayer.svelte';
   import { t } from '../i18n.svelte';
-  import { href, setQuery } from '../router.svelte';
-  import { sourceQuery, sourceRoute } from '../sources';
+  import { href } from '../router.svelte';
+  import { goToTranscript } from '../openTranscript.svelte';
+  import { sourceRoute } from '../sources';
   import type { ItemSource } from '../types';
   import Icon from './Icon.svelte';
 
@@ -20,7 +22,7 @@
     {#if playable}
       <button class="sl play" type="button" onclick={() => source.t0 != null && playFrom(source.t0)} title={t('Écouter le passage')} aria-label={t('Écouter le passage : {text}', { text: label })}><Icon name="play" size={10} /></button>
     {/if}
-    <button class="sl" type="button" onclick={() => setQuery(sourceQuery(source))} aria-label={showLabel}>{t('Voir dans la transcription')}</button>
+    <button class="sl" type="button" onclick={(e) => goToTranscript(sourceRoute(meetingId, source), e.currentTarget)} aria-label={showLabel}>{t('Voir dans la transcription')}</button>
   {:else}
     <a class="sl" href={href(sourceRoute(meetingId, source))} aria-label={showLabel}>{t('Voir dans la transcription')}</a>
   {/if}

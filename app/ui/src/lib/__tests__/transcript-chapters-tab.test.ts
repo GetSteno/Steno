@@ -1,5 +1,5 @@
-// The Transcript tab with chapters and suggested extracts (#1030): a table of contents and a
-// heading at each chapter, and suggestions the user keeps or dismisses (nothing saved before).
+// The Transcript tab with chapters (#1030): a table of contents and a heading at each chapter.
+// The suggested extracts are in the document (`extracts-section.test.ts`).
 // Invented data only.
 import { flushSync, mount, tick, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -118,22 +118,9 @@ describe('chapters in the Transcript tab', () => {
     expect(items).toEqual(['# Accueil', 'seg', 'seg', '# Livraison des parapluies', 'seg']);
   });
 
-  it('keeps or dismisses a suggestion only when asked', async () => {
+  it('leaves the extracts and suggestions to the document', async () => {
     await open();
-    expect(target.textContent).toContain('Extraits suggérés');
-    expect(target.querySelectorAll('li.suggestion')).toHaveLength(2);
-    expect(backend.kept).toEqual([]);
-
-    target.querySelector<HTMLButtonElement>('li[data-suggestion="4"] button.primary')!.click();
-    await settle();
-    expect(backend.kept).toEqual([4]);
-    expect(toasts.list.map((t) => t.text)).toContain('Extrait enregistré : Livrer lundi');
-    expect(target.querySelectorAll('li.suggestion')).toHaveLength(1);
-
-    button('Écarter')!.click();
-    await settle();
-    expect(backend.dismissed).toEqual([5]);
-    expect(target.textContent).not.toContain('Extraits suggérés');
-    expect(backend.kept, 'dismissing saves nothing').toEqual([4]);
+    expect(target.textContent).not.toContain('Extraits');
+    expect(target.querySelector('li.suggestion')).toBeNull();
   });
 });

@@ -8,7 +8,7 @@
   import { t } from '../../lib/i18n.svelte';
   import { modKey } from '../../lib/platform';
   import { extractLabel, extractRoute } from '../../lib/extracts';
-  import { navigate } from '../../lib/router.svelte';
+  import { goToTranscript, openTranscript } from '../../lib/openTranscript.svelte';
 
   let { detail }: { detail: MeetingDetail } = $props();
   const m = $derived(detail.meeting);
@@ -70,7 +70,7 @@
     try {
       const e = await api.createExtract(m.id, { noteId: n.id });
       toast(t('Extrait enregistré : {name}', { name: extractLabel(e) }), 'info', {
-        action: { label: t('Voir'), run: () => navigate(extractRoute(e)) },
+        action: { label: t('Voir'), run: () => goToTranscript(extractRoute(e)) },
       });
     } catch (err) {
       toastError(err);
@@ -114,7 +114,7 @@
     toast(t('La note que vous modifiiez a été supprimée ailleurs. Votre texte est dans le champ « Ajouter une note », prêt à être ajouté.'));
   });
 
-  // Leaving the tab or the meeting does not blur the field: save what is still unsaved.
+  // Leaving the meeting does not blur the field: save what is still unsaved.
   onDestroy(() => {
     for (const id of Object.keys(edits).map(Number)) void save(id);
   });
@@ -126,7 +126,7 @@
     {#each detail.notes as n (n.id)}
       <li>
         <div class="meta">
-          <span>{time(n.ts)}</span>
+          <button class="tbtn" aria-label={t('Voir la transcription à {time}', { time: time(n.ts) })} onclick={(e) => openTranscript({ at: n.ts }, e.currentTarget)}>{time(n.ts)}</button>
           {#if n.source === 'voice'}<span class="src" title={t('Dictée à Sténo')}><Icon name="mic" size={11} /></span>{/if}
           {#if n.kind === 'mark'}<span class="src" title={t('Moment marqué')}><Icon name="clock" size={11} /></span>{/if}
           {#if n.private}<span class="src" title={t('Notée pendant un aparté : exclue du compte rendu')}><Icon name="lock" size={11} /></span>{/if}
@@ -163,6 +163,9 @@
   .acts { display: flex; gap: 2px; margin-top: 4px; }
   .notes li { display: grid; grid-template-columns: 64px 1fr auto; gap: 8px; align-items: start; padding: 4px 0; border-bottom: 1px solid var(--line); }
   .notes li:last-child { border-bottom: 0; }
+  .tbtn { all: unset; color: inherit; cursor: pointer; border-radius: 4px; padding: 0 2px; margin: 0 -2px; }
+  .tbtn:hover { color: var(--text); text-decoration: underline; }
+  .tbtn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
   .meta { display: flex; gap: 5px; align-items: center; color: var(--text-3); font-size: var(--fs-meta); padding-top: 9px; font-variant-numeric: tabular-nums; }
   .src { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: var(--accent-soft); color: var(--accent-text); }
   .note {

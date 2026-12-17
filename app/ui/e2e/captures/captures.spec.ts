@@ -102,12 +102,13 @@ test('captures', async ({ page, browser }) => {
   await page.keyboard.press('Escape');
   await expect(palette).toBeHidden();
 
-  await detail.getByRole('tab', { name: /Transcription/ }).click();
+  await detail.getByRole('button', { name: 'Transcription', exact: true }).click();
   await expect(detail.locator('ol.segs li').first()).toBeVisible();
   await detail.getByText('Sténo, cherche les erreurs Datadog sur ms-booking depuis hier.').evaluate((el) => el.scrollIntoView({ block: 'center' }));
   await shot(page, 'detail-transcription');
 
-  await detail.getByRole('tab', { name: /Demandes/ }).click();
+  await detail.getByRole('button', { name: 'Fermer la transcription' }).click();
+  await detail.locator('#requests-title').evaluate((el) => el.scrollIntoView({ block: 'start' }));
   await expect(detail.locator('article.req').first()).toBeVisible();
   await shot(page, 'detail-demandes');
 

@@ -76,8 +76,16 @@ test('narrow window: the settings put each label above its control', async ({ pa
 test('smallest window zoomed in: the meeting and project pages do not scroll sideways', async ({ page }) => {
   await open(page, '/meetings/daily-cygne', 430);
   const detail = page.getByRole('region', { name: 'Détail de la réunion' });
-  await expect(detail.getByRole('tab', { name: /Notes/ })).toBeInViewport();
+  const transcript = detail.getByRole('button', { name: 'Transcription', exact: true });
+  await expect(transcript).toBeInViewport();
+  await noSideScroll(page);
+  // The summary's toolbar, at the top of its section.
+  await open(page, '/meetings/daily-cygne?tab=report', 430);
   await expect(detail.getByRole('button', { name: 'Régénérer' })).toBeInViewport();
+  await noSideScroll(page);
+  // The transcript panel covers the page, and can be closed.
+  await open(page, '/meetings/daily-cygne?tab=transcript', 430);
+  await expect(detail.getByRole('button', { name: 'Fermer la transcription' })).toBeInViewport();
   await noSideScroll(page);
   await open(page, '/projects/1', 430);
   await noSideScroll(page);

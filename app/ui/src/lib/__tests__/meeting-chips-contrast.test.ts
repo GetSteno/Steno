@@ -107,8 +107,6 @@ interface Chip {
 // The main content area (Shell.svelte) is painted with --bg; the meeting and project screens add no
 // background of their own under these chips.
 const chips: Chip[] = [
-  { name: 'meeting tab counter', file: 'routes/MeetingDetail.svelte', selector: '.cnt' },
-  { name: 'meeting selected tab counter', file: 'routes/MeetingDetail.svelte', selector: ".tabs button[aria-selected='true'] .cnt" },
   { name: 'project tab counter', file: 'routes/ProjectDetail.svelte', selector: '.cnt' },
   { name: 'project selected tab counter', file: 'routes/ProjectDetail.svelte', selector: ".tabs button[aria-selected='true'] .cnt" },
   { name: 'report block counter', file: 'routes/meeting/ReportTab.svelte', selector: '.bc' },

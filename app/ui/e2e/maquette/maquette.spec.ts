@@ -223,7 +223,7 @@ test.describe('palette de commandes', () => {
 });
 
 test.describe('réunions', () => {
-  test('liste, détail et onglets', async ({ page }) => {
+  test('liste, détail et sections', async ({ page }) => {
     await open(page);
     const list = page.getByRole('region', { name: 'Liste des réunions' });
     await expect(list.getByRole('heading', { name: "Aujourd'hui" })).toBeVisible();
@@ -232,8 +232,9 @@ test.describe('réunions', () => {
     const detail = page.getByRole('region', { name: 'Détail de la réunion' });
     await expect(detail.getByRole('heading', { name: 'Daily CYGNE' })).toBeVisible();
 
-    const tabs = detail.getByRole('tablist', { name: 'Sections de la réunion' });
-    await expect(tabs.getByRole('tab', { name: /Compte rendu/ })).toHaveAttribute('aria-selected', 'true');
+    // One document, no tabs: the summary is on the page.
+    await expect(detail.getByRole('tablist')).toHaveCount(0);
+    await expect(detail.locator('#report-title')).toBeVisible();
     await expect(detail.getByText('Liens avec le code et les outils').first()).toBeVisible();
     // Compte rendu : « En bref » mis en avant, décisions et actions en cartes (cases à cocher).
     await expect(detail.getByRole('region', { name: 'En bref' })).toContainText('APP-1251 bloqué');
@@ -246,23 +247,32 @@ test.describe('réunions', () => {
     await box.uncheck();
     await expect(box).not.toBeChecked();
 
-    await tabs.getByRole('tab', { name: /Transcription/ }).click();
+    const transcript = detail.getByRole('button', { name: 'Transcription', exact: true });
+    await transcript.click();
     await expect(page).toHaveURL(/tab=transcript/);
+    await expect(detail.locator('#transcript-panel')).toBeVisible();
     await expect(detail.getByText('Sténo, cherche les erreurs Datadog sur ms-booking depuis hier soir.')).toBeVisible();
     // L'aparté est masqué par défaut.
     await expect(detail.getByText('Il faut que je pense à relancer Thomas')).toHaveCount(0);
     await detail.getByLabel(/Afficher les phrases privées/).check();
     await expect(detail.getByText('Il faut que je pense à relancer Thomas pour mon entretien annuel.')).toBeVisible();
 
-    await tabs.getByRole('tab', { name: /Demandes/ }).click();
+    await detail.getByRole('button', { name: 'Fermer la transcription' }).click();
+    await expect(detail.locator('#transcript-panel')).toHaveCount(0);
+
+    await detail.locator('#requests-title').scrollIntoViewIfNeeded();
+    await expect(detail.locator('#requests-title')).toBeInViewport();
     await expect(detail.getByText('37 timeouts').first()).toBeVisible();
 
-    await tabs.getByRole('tab', { name: /Notes/ }).click();
+    await detail.locator('#notes-title').scrollIntoViewIfNeeded();
+    await expect(detail.locator('#notes-title')).toBeInViewport();
     await expect(detail.getByLabel('Nouvelle note')).toBeVisible();
 
-    // Navigation au clavier entre les onglets.
-    await tabs.getByRole('tab', { name: /Notes/ }).press('ArrowLeft');
-    await expect(tabs.getByRole('tab', { name: /Demandes/ })).toHaveAttribute('aria-selected', 'true');
+    // The Transcription toggle works from the keyboard.
+    await expect(transcript).toBeFocused();
+    await transcript.press('Enter');
+    await expect(transcript).toHaveAttribute('aria-expanded', 'true');
+    await expect(detail.locator('#transcript-panel')).toBeVisible();
   });
 
   test('kept audio: a sentence plays from its time, and the audio can be deleted', async ({ page }) => {
@@ -305,7 +315,7 @@ test.describe('réunions', () => {
     // Conservé au rechargement du détail.
     await page.getByRole('region', { name: 'Liste des réunions' }).getByRole('link', { name: /Revue d'architecture/ }).click();
     await page.getByRole('region', { name: 'Liste des réunions' }).getByRole('link', { name: /Daily CYGNE/ }).click();
-    await page.getByRole('tab', { name: /Transcription/ }).click();
+    await detail.getByRole('button', { name: 'Transcription', exact: true }).click();
     await expect(detail.locator('.toolbar').getByRole('button', { name: /Paul/ })).toBeVisible();
   });
 
@@ -415,7 +425,7 @@ test.describe('écoute', () => {
     await expect(page).toHaveURL(/#\/meetings\/./);
     await stopWindow(page).getByRole('button', { name: 'Plus tard' }).click();
     await expect(main(page).getByRole('button', { name: 'Générer le compte rendu', exact: true })).toBeVisible();
-    await page.getByRole('tab', { name: /Demandes/ }).click();
+    await main(page).locator('#requests-title').scrollIntoViewIfNeeded();
     await expect(page.getByText('Arrêt de l’écoute')).toBeVisible();
     await nav(page).getByRole('link', { name: 'En direct', exact: true }).click();
     await expect(live.getByText('Appel Teams détecté :')).toBeVisible({ timeout: 8000 });
@@ -480,7 +490,7 @@ test.describe('écoute', () => {
     await live.getByRole('button', { name: 'Arrêter l’écoute' }).click();
     await expect(stopWindow(page)).toBeVisible();
     await stopWindow(page).getByRole('button', { name: 'Plus tard' }).click();
-    await page.getByRole('tab', { name: /Notes/ }).click();
+    await expect(main(page).locator('#notes-title')).toBeVisible();
     const notes = main(page).locator('textarea.note');
     await expect(notes).toHaveCount(3);
     // Listed in the order the core created them: a mark can overtake a line still being created.
@@ -1219,7 +1229,7 @@ test('a meeting stopped by mistake is resumed, from the window or from its page'
   await nav(page).getByRole('button', { name: 'Démarrer l’écoute' }).click();
   await expect(nav(page).getByRole('button', { name: 'Arrêter l’écoute' })).toBeVisible();
   await page.evaluate((hash) => (location.hash = hash), earlier);
-  await expect(page.getByRole('region', { name: 'Détail de la réunion' }).getByRole('tablist')).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Détail de la réunion' }).locator('#report-title')).toBeVisible();
   await expect(main(page).getByRole('button', { name: 'Reprendre l’écoute' })).toHaveCount(0);
 });
 

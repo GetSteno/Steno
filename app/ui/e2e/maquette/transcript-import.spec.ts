@@ -30,7 +30,8 @@ test('importer une transcription comme réunion', async ({ page }) => {
   await expect(page.getByText('Transcription importée.', { exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Atelier Hublot lot deux' }).first()).toBeVisible();
   await expect(page.getByText(/Importée du fichier atelier-hublot\.vtt le/)).toBeVisible();
-  await page.getByRole('tab', { name: 'Transcription', exact: true }).click();
+  await page.getByRole('region', { name: 'Détail de la réunion' }).getByRole('button', { name: 'Transcription', exact: true }).click();
+  await expect(page.locator('#transcript-panel')).toBeVisible();
   await expect(page.getByText('La maquette est prête, il manque encore la recette.', { exact: true })).toBeVisible();
 
   // A Markdown file with an id, imported twice: the second time opens the meeting already there.

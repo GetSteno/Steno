@@ -10,6 +10,9 @@ const mocks = vi.hoisted(() => ({
   getMeeting: vi.fn(),
   getTranscript: vi.fn(),
   getMeetingContext: vi.fn(),
+  // What the summary section reads.
+  getSettings: async () => ({}),
+  listReportTemplates: async () => [],
   handlers: {} as Record<string, ((p: unknown) => void)[]>,
 }));
 vi.mock('../api', () => ({
@@ -71,7 +74,7 @@ beforeEach(() => {
   mocks.handlers = {};
   mocks.getMeeting.mockReset().mockImplementation(async () => detail());
   mocks.getTranscript.mockReset().mockImplementation(async () => []);
-  mocks.getMeetingContext.mockReset().mockImplementation(async () => null);
+  mocks.getMeetingContext.mockReset().mockImplementation(async () => ({ meeting_id: ID, text: '', template: null, files: [] }));
   toasts.list = [];
   projects.list = [];
   projects.loaded = true;

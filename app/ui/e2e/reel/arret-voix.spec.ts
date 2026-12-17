@@ -27,14 +27,16 @@ test('« Sténo, arrête l’écoute » termine la réunion', async ({ page }) =
   // Rien n'a été transcrit après l'arrêt.
   await openMeeting(page, /Point mise en production/);
   const detail = page.getByRole('region', { name: 'Détail de la réunion' });
-  await detail.getByRole('tab', { name: /Transcription/ }).click();
+  await detail.getByRole('button', { name: 'Transcription', exact: true }).click();
+  await expect(page.locator('#transcript-panel')).toBeVisible();
   await expect(detail.getByText('Parfait, on déploie mardi matin comme prévu.')).toBeVisible();
   await expect(detail.getByText('Sténo, arrête l’écoute.').or(detail.getByText("Sténo, arrête l'écoute."))).toBeVisible();
   await expect(detail.getByText(/Phrase dite après l'arrêt/)).toHaveCount(0);
   await expect(detail.getByText('Encore une phrase après l’arrêt.')).toHaveCount(0);
   await expect(detail.locator('.badge.live')).toHaveCount(0);
 
-  await detail.getByRole('tab', { name: /Demandes/ }).click();
+  await detail.getByRole('button', { name: 'Fermer la transcription' }).click();
+  await detail.locator('#requests-title').scrollIntoViewIfNeeded();
   const stop = detail.locator('article.req', { hasText: 'Arrêt de l’écoute' });
   await expect(stop.getByText('Terminée', { exact: true })).toBeVisible();
 });

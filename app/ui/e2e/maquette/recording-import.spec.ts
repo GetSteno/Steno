@@ -24,7 +24,8 @@ test('importer un enregistrement comme réunion', async ({ page }) => {
   await expect(dialog).toBeHidden();
   await expect(page.getByText('Enregistrement importé.', { exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Atelier Hublot lot deux' }).first()).toBeVisible();
-  await page.getByRole('tab', { name: 'Transcription', exact: true }).click();
+  await page.getByRole('region', { name: 'Détail de la réunion' }).getByRole('button', { name: 'Transcription', exact: true }).click();
+  await expect(page.locator('#transcript-panel')).toBeVisible();
   await expect(page.getByText('On commence par le planning du lot deux.', { exact: true })).toBeVisible();
 });
 

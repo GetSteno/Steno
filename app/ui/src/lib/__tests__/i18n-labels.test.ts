@@ -85,13 +85,13 @@ describe('English labels of French homonyms', () => {
     expect(text('.field-label')).toContainEqual(expect.stringMatching(/^Checking for updates/));
   });
 
-  it('names the meeting tab "Transcript" and the audio settings group "Transcription"', async () => {
+  it('names the meeting’s transcript button "Transcript" and the audio settings group "Transcription"', async () => {
     router.route = { path: `/meetings/${ID}`, parts: ['meetings', ID], query: { tab: 'report' } };
     projects.list = [];
     projects.loaded = true;
     component = mount(MeetingDetailView, { target, props: { id: ID } });
     await settle();
-    expect(text('[role="tab"]')).toContain('Transcript');
+    expect(text('button[aria-controls="transcript-panel"]')).toContain('Transcript');
     await unmount(component);
 
     component = mount(AudioSection, { target, props: { settings: defaultSettings() } });

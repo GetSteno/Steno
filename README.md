@@ -55,17 +55,20 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
 - **End-of-meeting re-transcription** with a more accurate model and a fixed language (the
   interface language by default): no more French/English mix from the live pass.
 - **Speakers**: identified at the end of the meeting ("Speaker 1, 2…"), and renamable.
-- **Speaking time** (Transcript tab): each speaker's share and the total, worked out on your
+- **A meeting page that is one document**: your notes, the summary, the extracts and the requests
+  follow one another on a single page, and the transcript opens in a side panel (beside the page,
+  or over it when narrow) from a note's time or from a summary source, at the right sentence.
+- **Speaking time** (transcript panel): each speaker's share and the total, worked out on your
   computer from the sentences' times. Until the speakers are told apart at the end of the meeting:
   you against the others. Asides, echoes and silences do not count; when two people talk at once,
   that moment is split between them. It follows a renamed speaker, a deleted sentence and the
   re-transcription; no AI call, nothing sent anywhere, shown for confidential meetings too, and not
   in the summary, the exports or `steno mcp`.
-- **Correct a sentence by hand** once the meeting is over (Transcript tab, pencil): search, exports,
+- **Correct a sentence by hand** once the meeting is over (transcript panel, pencil): search, exports,
   `.steno` files and a new summary read the correction; the transcribed text can be restored, the
   end-of-meeting re-transcription never undoes it, and the word you fixed can be added to the
   vocabulary in one click.
-- **Edit the summary by hand** (Summary tab, « Modify »): your text is saved as a new version, and the
+- **Edit the summary by hand** (Summary section, « Modify »): your text is saved as a new version, and the
   agent's versions stay in the history; « Restore this version » makes an earlier one current again, as
   a copy. Exports, the copy for chat and mail, `.steno` files and `steno mcp` read the edited text.
   « Regenerate » asks before it replaces your edits. The decisions and actions tables do not change with
@@ -194,9 +197,10 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
 - **Extracts**: keep just the important moment of a meeting. In the transcript, "Choose a
   passage" puts a checkbox on each sentence (Space ticks one, Shift+Space every sentence since the
   last one ticked, Escape leaves); type an optional title or comment and "Save as an extract". A
-  marked moment of the notepad becomes one too (its button in the Notes tab: the sentences said
+  marked moment of the notepad becomes one too (its button in the Notes section: the sentences said
   30 s before and after it, its label as the title). Asides can never be chosen. Extracts are
-  listed above the transcript and in the project's "Extracts" tab, and Search finds them by title.
+  listed in the meeting's "Extracts" section and in the project's "Extracts" tab, and Search finds
+  them by title.
   Each one can be copied or saved as text with its context line ("Weekly committee, 12 March 2026,
   10:42–10:44"), as Markdown, or as a `.steno` file (a short meeting holding only its sentences,
   optionally protected by a password; the recipient opens it like any meeting file), renamed or
@@ -217,7 +221,7 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
   without you. Asides are never in a chapter or a suggestion. A confidential meeting gets chapters
   only from the local AI, and never a suggested extract.
 - **Sourced summaries**: each decision and action of a summary points at the sentences it comes
-  from, with no extra AI call. In the Summary tab, ▶ plays them when the audio is kept and "Show in
+  from, with no extra AI call. In the Summary section, ▶ plays them when the audio is kept and "Show in
   the transcript" opens the transcript at them, highlighted; the Decisions & actions and project
   pages link to them too. A decision gets them only when its line is the summary's own wording;
   editing the summary by hand keeps them, writing it again replaces them.

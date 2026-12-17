@@ -10,6 +10,11 @@ const mocks = vi.hoisted(() => ({
   getMeeting: vi.fn(),
   updateNote: vi.fn(),
   addNote: vi.fn(),
+  // What the summary section (on the same page) reads.
+  getMeetingContext: async () => ({ meeting_id: 'm-450', text: '', template: null, files: [] }),
+  getSettings: async () => ({}),
+  getTranscript: async () => [],
+  listReportTemplates: async () => [],
   handlers: {} as Record<string, ((p: unknown) => void)[]>,
 }));
 vi.mock('../api', () => ({
@@ -25,6 +30,7 @@ vi.mock('../api', () => ({
       mocks.handlers[name] = mocks.handlers[name].filter((f) => f !== fn);
     };
   },
+  onResync: () => () => {},
 }));
 
 const ID = 'm-450';
@@ -138,9 +144,19 @@ describe('a note being edited when the meeting reloads', () => {
     expect(stored[0].text).toBe('Ma version');
   });
 
-  it('saves an unsaved edit when the tab is left without blurring the field', async () => {
+  it('keeps an unsaved edit when the route goes to another section or opens the transcript', async () => {
     typeIn(notes()[0], 'Relancer Iris lundi');
     router.route = { ...router.route, query: { tab: 'report' } };
+    await settle();
+    router.route = { ...router.route, query: { tab: 'transcript' } };
+    await settle();
+    expect(notes()[0].value).toBe('Relancer Iris lundi');
+  });
+
+  it('saves an unsaved edit when the meeting is left without blurring the field', async () => {
+    typeIn(notes()[0], 'Relancer Iris lundi');
+    await unmount(component!);
+    component = null;
     await settle();
     expect(mocks.updateNote).toHaveBeenCalledWith(1, 'Relancer Iris lundi');
   });
@@ -149,7 +165,8 @@ describe('a note being edited when the meeting reloads', () => {
     notes()[0].focus();
     notes()[0].dispatchEvent(new FocusEvent('blur'));
     await emit('steno://meetings');
-    router.route = { ...router.route, query: { tab: 'report' } };
+    await unmount(component!);
+    component = null;
     await settle();
     expect(mocks.updateNote).not.toHaveBeenCalled();
   });

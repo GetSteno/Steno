@@ -4,6 +4,7 @@
   import { api } from '../api';
   import type { Meeting, MeetingAudio } from '../types';
   import { confirmDialog, toast, toastError } from '../ui.svelte';
+  import { onDestroy } from 'svelte';
   import { audioSize, audioTime, clockTime, player } from '../audioPlayer.svelte';
   import { i18n, t } from '../i18n.svelte';
   import Icon from './Icon.svelte';
@@ -48,6 +49,25 @@
 
   $effect(() => {
     if (el) el.playbackRate = speed;
+  });
+
+  // Shared with the transcript panel, whose play/pause button drives this same element.
+  $effect(() => {
+    player.ready = !!src;
+    player.playing = playing;
+    player.current = current;
+  });
+  let lastToggle = player.toggle;
+  $effect(() => {
+    const n = player.toggle;
+    if (n === lastToggle) return;
+    lastToggle = n;
+    toggle();
+  });
+  onDestroy(() => {
+    player.ready = false;
+    player.playing = false;
+    player.current = 0;
   });
 
   function toggle() {
