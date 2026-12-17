@@ -9,9 +9,47 @@ use anyhow::Result;
 use rusqlite::{Connection, OptionalExtension, Transaction};
 use std::collections::{HashMap, HashSet};
 
+/// The one rule of a confidential target, as an SQL condition on a reference of kind `kind` to
+/// the address `target` (two SQL expressions: columns or parameters): a confidential meeting or
+/// project, a confidential note (its flag or its project's: [`MEMO_CONFIDENTIAL`]), an extract of
+/// a confidential meeting, and any action or decision address whose meeting is confidential,
+/// whether that row exists or not. [`spread`] and [`reindex_links`] both apply it with the one
+/// statement of [`flag_links`], so a reference the spread would flag is always flagged when it is
+/// indexed.
+fn secret_target(kind: &str, target: &str) -> String {
+    format!(
+        "(({kind}='meeting' AND {target} IN (SELECT id FROM meetings WHERE confidential <> 0)) \
+          OR ({kind}='project' AND {target} IN (SELECT CAST(id AS TEXT) FROM projects WHERE confidential <> 0)) \
+          OR ({kind}='note' AND {target} IN (SELECT CAST(id AS TEXT) FROM memos WHERE {MEMO_CONFIDENTIAL})) \
+          OR ({kind}='extract' AND {target} IN (SELECT CAST(e.id AS TEXT) FROM extracts e JOIN meetings m ON m.id = e.meeting_id \
+                                               WHERE m.confidential <> 0)) \
+          OR ({kind} IN ('action','decision') \
+              AND substr({target}, 1, instr({target}, '/') - 1) IN (SELECT id FROM meetings WHERE confidential <> 0)))"
+    )
+}
+
+/// The statement that flags the public references whose target is confidential by
+/// [`secret_target`] (never a note's reference to itself): every row for [`spread`], or the rows
+/// of one memo (`?1`) for [`reindex_links`]. Returns its SQL.
+fn flag_links(one_memo: bool) -> &'static str {
+    static ALL: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    static ONE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    let sql = |filter: &str| {
+        format!(
+            "UPDATE memo_links SET confidential=1 WHERE confidential=0{filter} \
+             AND NOT (kind='note' AND target = CAST(memo_id AS TEXT)) AND {}",
+            secret_target("kind", "target")
+        )
+    };
+    if one_memo { ONE.get_or_init(|| sql(" AND memo_id=?1")) } else { ALL.get_or_init(|| sql("")) }
+}
+
 /// Whether the target of `r` is confidential: `None` when it does not exist. An action or a
 /// decision answers with its meeting's flag (the row must belong to that meeting); a person is
-/// never confidential, whatever the key (no lookup: migration 030's promise).
+/// never confidential, whatever the key (no lookup: migration 030's promise). [`reindex_links`]
+/// then applies [`secret_target`], the rule of [`spread`], to the rows it wrote, so a reference
+/// is never indexed public when the spread would flag it (an action or a decision of a
+/// confidential meeting whose row is gone, for one).
 pub(super) fn target_confidential(c: &Connection, r: &LinkRef) -> rusqlite::Result<Option<bool>> {
     let id = || r.target.parse::<i64>().ok();
     let by_id = |sql: &str| -> rusqlite::Result<Option<bool>> {
@@ -139,6 +177,11 @@ pub(super) fn reindex_links(t: &Transaction<'_>, memo_id: i64, body: &str) -> ru
             .execute(rusqlite::params![memo_id, key.0, key.1, key.2])?;
         diff.changed = true;
     }
+    // The rule of the spread, on this memo's rows: what it would flag is flagged now.
+    if t.prepare_cached(flag_links(true))?.execute([memo_id])? > 0 {
+        diff.changed = true;
+        diff.any_confidential = true;
+    }
     Ok(diff)
 }
 
@@ -154,30 +197,39 @@ pub(super) fn mark_extracts_of(t: &Transaction<'_>, meeting_id: &str) -> rusqlit
 }
 
 /// The one rule of confidentiality by reference: a note that cites confidential content is
-/// confidential. Flags the references whose existing target is confidential (a meeting, a project,
-/// another note, an action or a decision of a confidential meeting), then the notes holding such a
-/// reference, and starts again until no note changes: a note made confidential this way makes its
-/// own citers confidential. Flags only go from 0 to 1, so it ends, cycles included; a note citing
-/// itself is never its own reason. Never makes anything public. Returns the notes it flagged.
+/// confidential. Flags the references whose target is confidential by [`secret_target`] (a
+/// meeting, a project, another note, an extract, an action or a decision of a confidential
+/// meeting), then the notes holding such a reference, and starts again until no note changes: a
+/// note made confidential this way makes its own citers confidential. Flags only go from 0 to 1, so
+/// it ends, cycles included; a note citing itself is never its own reason. Never makes anything
+/// public. Returns the notes it flagged.
 ///
-/// Runs at the end of [`Db::withdraw`] (every meeting or project privacy change, project merges
-/// included) and of [`reindex_all`]. [`Db::insert_memo`] runs it when the new note is confidential
-/// or cites confidential content, and [`Db::update_memo`] when the note's references changed
-/// ([`LinkDiff::changed`]) or it became confidential (project moves and the confidential switch
-/// included): any other save leaves every flag where the last spread put it, since nothing it
-/// reads changed.
-pub(super) fn spread(t: &Transaction<'_>) -> rusqlite::Result<Vec<i64>> {
+/// The invariant: after every committed transaction, running it again changes nothing
+/// (`core::links_tests::every_write_leaves_nothing_to_spread`). So every write that can make
+/// [`secret_target`] true for a reference, or add a reference it is true for, runs it before it
+/// commits:
+/// - [`Db::withdraw`]: a meeting made confidential (or public), a project's settings (made
+///   confidential), a meeting moved between projects or joining its series' project, meeting and
+///   project deletions, project merges;
+/// - a project created confidential (`projects::insert_project`: `insert_project_with`, so a
+///   template's `import_project`, and a shared project's import);
+/// - a meeting created confidential (`Db::insert_meeting`, a shared meeting's import in
+///   `shares::create`, a recording's import): its id is never one a note cites as a meeting, but an
+///   action or a decision address may already name it;
+/// - [`Db::insert_memo`], when the new note is confidential (a note may cite its id ahead) or one
+///   of its references is ([`LinkDiff::any_confidential`]);
+/// - [`Db::update_memo`], when the note's references changed ([`LinkDiff::changed`], the body's
+///   or the recheck of `set_memo_confidential`'s) or the note became confidential (its flag, or
+///   its project's: a move or the confidential switch);
+/// - [`reindex_all`] (the one-time fill and `reindex_all_memos`).
+///
+/// Nothing else can make the rule true: making something public, deleting a note (its id is never
+/// given again), a public project or meeting created, a title, a body whose references are the
+/// same, tags, an extract (never made in a confidential meeting).
+pub(super) fn spread(t: &Connection) -> rusqlite::Result<Vec<i64>> {
     let mut flagged = Vec::new();
     loop {
-        t.prepare_cached(&format!(
-            "UPDATE memo_links SET confidential=1 WHERE confidential=0 AND ( \
-               (kind='meeting' AND target IN (SELECT id FROM meetings WHERE confidential=1)) \
-               OR (kind='project' AND target IN (SELECT CAST(id AS TEXT) FROM projects WHERE confidential=1)) \
-               OR (kind='note' AND target <> CAST(memo_id AS TEXT) AND target IN (SELECT CAST(id AS TEXT) FROM memos WHERE {MEMO_CONFIDENTIAL})) \
-               OR (kind IN ('action','decision') \
-                   AND substr(target, 1, instr(target, '/') - 1) IN (SELECT id FROM meetings WHERE confidential=1)))"
-        ))?
-        .execute([])?;
+        t.prepare_cached(flag_links(false))?.execute([])?;
         let ids: Vec<i64> = t
             .prepare_cached(
                 "UPDATE memos SET confidential=1 WHERE confidential=0 \
@@ -674,6 +726,13 @@ impl Db {
         })
     }
 
+    /// Runs [`spread`] once, in its own transaction; returns the notes it flagged. For the tests of
+    /// the invariant that every write already ran it.
+    #[cfg(test)]
+    pub(crate) fn spread_now(&self) -> Result<Vec<i64>> {
+        self.tx(|t| spread(t))
+    }
+
     /// Rewrites what the core derives from every note, in one transaction: `search_body`,
     /// `memo_links`, `first_line`, `excerpt` and `title_key`; then runs `spread` once.
     pub fn reindex_all_memos(&self) -> Result<()> {
@@ -1069,6 +1128,118 @@ mod tests {
         let public = db.insert_memo(&new("Public")).unwrap();
         assert_eq!(public.id, in_project.id + 2);
         assert!(!secret(&db, ahead.id) && !public.confidential);
+    }
+
+    /// Review fix 1: an action or a decision address of a confidential meeting is confidential
+    /// whether its row exists or not, as the spread reads it, so a new note citing one is
+    /// confidential at once.
+    #[test]
+    fn a_new_note_citing_an_action_of_a_confidential_meeting_is_confidential() {
+        let db = Db::open_in_memory().unwrap();
+        meeting(&db, "secret", true);
+        for body in ["[X](steno:action/secret/42)", "[Y](steno:decision/secret/7)"] {
+            let m = db.insert_memo(&new(body)).unwrap();
+            assert!(m.confidential, "{body}");
+            let flag: bool =
+                db.with(|c| c.query_row("SELECT confidential FROM memo_links WHERE memo_id=?1", [m.id], |r| r.get(0))).unwrap();
+            assert!(flag, "{body}");
+        }
+        assert!(db.spread_now().unwrap().is_empty());
+    }
+
+    /// A reference is indexed (`reindex_memo`) with exactly the flag the spread gives it: for
+    /// every kind of address, existing or not, both read one rule (`secret_target`).
+    #[test]
+    fn indexing_and_spread_read_one_rule() {
+        let db = Db::open_in_memory().unwrap();
+        meeting(&db, "secret", true);
+        meeting(&db, "open", false);
+        let hidden = project(&db, "Cygne", true);
+        let shown = project(&db, "Hublot", false);
+        let filed = db.insert_memo(&NewMemo { project_id: Some(shown), ..new("Plan") }).unwrap();
+        let secret_note = db.insert_memo(&NewMemo { confidential: true, ..new("Secret") }).unwrap();
+        db.with(|c| {
+            c.execute("INSERT INTO actions (meeting_id, text) VALUES ('open', 'Relire')", [])?;
+            c.execute("INSERT INTO decisions (meeting_id, text) VALUES ('open', 'Geler')", [])?;
+            c.execute(
+                "INSERT INTO extracts (meeting_id, created_at, updated_at) VALUES ('open', '2026-03-12T12:00:00Z', '2026-03-12T12:00:00Z')",
+                [],
+            )
+        })
+        .unwrap();
+        let mut refs: Vec<(LinkKind, String)> = vec![
+            (LinkKind::Meeting, "secret".into()),
+            (LinkKind::Meeting, "open".into()),
+            (LinkKind::Meeting, "missing".into()),
+            (LinkKind::Project, hidden.to_string()),
+            (LinkKind::Project, shown.to_string()),
+            (LinkKind::Project, "999".into()),
+            (LinkKind::Note, secret_note.id.to_string()),
+            (LinkKind::Note, filed.id.to_string()),
+            (LinkKind::Note, "999".into()),
+            (LinkKind::Extract, "1".into()),
+            (LinkKind::Extract, "999".into()),
+            (LinkKind::Person, "ines-garnier".into()),
+        ];
+        for kind in [LinkKind::Action, LinkKind::Decision] {
+            for target in ["secret/1", "secret/42", "open/1", "open/42", "missing/1"] {
+                refs.push((kind, target.into()));
+            }
+        }
+        let flag = |memo: i64, kind: LinkKind, target: &str| -> bool {
+            db.with(|c| {
+                c.query_row(
+                    "SELECT confidential FROM memo_links WHERE memo_id=?1 AND kind=?2 AND target=?3",
+                    rusqlite::params![memo, kind.as_str(), target],
+                    |r| r.get(0),
+                )
+            })
+            .unwrap()
+        };
+        // One note holds a public row for each, as if indexed before anything was confidential;
+        // the spread then flags them.
+        let spread_holder = db.insert_memo(&new("Porteur")).unwrap();
+        db.with(|c| {
+            for (kind, target) in &refs {
+                c.execute(
+                    "INSERT INTO memo_links (memo_id, kind, target, embed, confidential) VALUES (?1, ?2, ?3, 0, 0)",
+                    rusqlite::params![spread_holder.id, kind.as_str(), target],
+                )?;
+            }
+            Ok(())
+        })
+        .unwrap();
+        db.spread_now().unwrap();
+        // Another is indexed with a body citing each, and no spread.
+        let indexed = db.insert_memo(&new("Indexé")).unwrap();
+        let body: String = refs.iter().map(|(k, t)| format!("[x](steno:{}/{t})\n", k.as_str())).collect();
+        db.with(|c| {
+            let t = c.unchecked_transaction()?;
+            reindex_memo(&t, indexed.id, &body)?;
+            t.commit()
+        })
+        .unwrap();
+        let mut flagged = Vec::new();
+        for (kind, target) in &refs {
+            let by_spread = flag(spread_holder.id, *kind, target);
+            assert_eq!(flag(indexed.id, *kind, target), by_spread, "{kind:?} {target}");
+            if by_spread {
+                flagged.push(format!("{}/{target}", kind.as_str()));
+            }
+        }
+        // The rule itself, for the record.
+        assert_eq!(
+            flagged,
+            [
+                "meeting/secret".to_string(),
+                format!("project/{hidden}"),
+                format!("note/{}", secret_note.id),
+                "action/secret/1".into(),
+                "action/secret/42".into(),
+                "decision/secret/1".into(),
+                "decision/secret/42".into(),
+            ]
+        );
     }
 
     #[test]

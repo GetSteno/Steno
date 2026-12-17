@@ -46,9 +46,11 @@ impl Db {
         self.with(|c| new_meeting_id(c, start, title))
     }
 
-    /// Inserts a meeting, confidential if it says so or if its project is.
+    /// Inserts a meeting, confidential if it says so or if its project is. A meeting created
+    /// confidential runs the spread: an action or a decision address may already name its id
+    /// (`links::spread`).
     pub fn insert_meeting(&self, m: &Meeting) -> Result<()> {
-        self.with(|c| {
+        self.tx(|c| {
             c.execute(
                 &format!(
                     "INSERT INTO meetings ({MEETING_COLS}) VALUES (?1,?2,?3,?4,?5,?6,\
@@ -68,7 +70,11 @@ impl Db {
                     m.call_app,
                     m.project_id
                 ],
-            )
+            )?;
+            if c.query_row("SELECT confidential <> 0 FROM meetings WHERE id=?1", [&m.id], |r| r.get::<_, bool>(0))? {
+                super::links::spread(c)?;
+            }
+            Ok(())
         })?;
         Ok(())
     }

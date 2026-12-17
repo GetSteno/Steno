@@ -160,12 +160,13 @@ impl Db {
     /// Creates a project with its context, format, language and settings, all at once.
     pub(crate) fn insert_project_with(&self, p: &NewProject<'_>) -> Result<i64> {
         let json = SettingsJson::new(p.settings)?;
-        self.with(|c| insert_project(c, p, &json))
+        self.tx(|t| insert_project(t, p, &json))
     }
 }
 
-/// [`Db::insert_project_with`] on a connection (a transaction that writes more with it); `json`:
-/// the JSON columns of `p.settings`.
+/// [`Db::insert_project_with`] in a transaction (that may write more with it); `json`: the JSON
+/// columns of `p.settings`. A project created confidential runs the spread: a note may already
+/// cite its id (`links::spread`).
 pub(super) fn insert_project(c: &rusqlite::Connection, p: &NewProject<'_>, json: &SettingsJson) -> rusqlite::Result<i64> {
     let s = p.settings;
     c.execute(
@@ -185,7 +186,11 @@ pub(super) fn insert_project(c: &rusqlite::Connection, p: &NewProject<'_>, json:
             now_iso()
         ],
     )?;
-    Ok(c.last_insert_rowid())
+    let id = c.last_insert_rowid();
+    if s.confidential {
+        super::links::spread(c)?;
+    }
+    Ok(id)
 }
 
 impl Db {

@@ -67,6 +67,7 @@ impl Db {
             if !crate::paths::valid_meeting_id(&id) {
                 bail!("identifiant de réunion invalide");
             }
+            let confidential = r.confidential || project_confidential;
             let at = |seconds: f64| {
                 // Offsets are finite and non-negative (checked by `recording_import::follow`); an
                 // absurdly large one saturates rather than failing the whole import.
@@ -81,7 +82,7 @@ impl Db {
                     r.title,
                     steno_protocol::iso8601(&r.started_at),
                     at(r.duration),
-                    (r.confidential || project_confidential) as i64,
+                    confidential as i64,
                     r.correlation,
                     r.project_id
                 ],
@@ -127,6 +128,10 @@ impl Db {
                     "INSERT INTO meeting_context (meeting_id, text, template, updated_at) VALUES (?1,?2,NULL,?3)",
                     params![id, r.context.trim(), now],
                 )?;
+            }
+            // A note may already cite an action or a decision of this id (`links::spread`).
+            if confidential {
+                super::links::spread(t)?;
             }
             Ok(id)
         })

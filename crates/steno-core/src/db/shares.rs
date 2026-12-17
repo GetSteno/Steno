@@ -138,6 +138,7 @@ fn create(t: &Transaction<'_>, m: &ImportedMeeting<'_>) -> Result<String> {
     if !crate::paths::valid_meeting_id(&id) {
         bail!("identifiant de réunion invalide");
     }
+    let confidential = m.confidential || project_confidential;
     t.execute(
         "INSERT INTO meetings (id, title, title_source, started_at, ended_at, status, confidential, correlation, call_app, project_id) \
          VALUES (?1,?2,'user',?3,?4,'done',?5,?6,?7,?8)",
@@ -146,7 +147,7 @@ fn create(t: &Transaction<'_>, m: &ImportedMeeting<'_>) -> Result<String> {
             title,
             steno_protocol::iso8601(&start),
             s.ended_at.as_deref().map(local_text),
-            (m.confidential || project_confidential) as i64,
+            confidential as i64,
             m.correlation,
             s.call_app,
             m.options.project_id
@@ -157,6 +158,10 @@ fn create(t: &Transaction<'_>, m: &ImportedMeeting<'_>) -> Result<String> {
         "INSERT INTO meeting_shares (meeting_id, share_id, imported_from, imported_at, exported_at) VALUES (?1,?2,?3,?4,?5)",
         params![id, s.share_id, m.manifest.sender, now_iso(), m.manifest.exported_at],
     )?;
+    // A note may already cite an action or a decision of this id (`links::spread`).
+    if confidential {
+        super::links::spread(t)?;
+    }
     Ok(id)
 }
 

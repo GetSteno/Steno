@@ -227,6 +227,21 @@ fn narrow(t: &Connection, id: i64) -> rusqlite::Result<Option<Narrow>> {
     .optional()
 }
 
+/// Writes a body that differs from the memo's, and its `search_body` only when that differs too
+/// (an edit of a reference's address only leaves the full-text index alone). A memo without a body
+/// row (never written by the core) gets one.
+fn write_body(t: &Connection, id: i64, body: &str) -> rusqlite::Result<()> {
+    let search = search_text(body);
+    let both = t
+        .prepare_cached("UPDATE memo_bodies SET body=?2, search_body=?3 WHERE memo_id=?1 AND search_body <> ?3")?
+        .execute(rusqlite::params![id, body, search])?;
+    if both == 0 && t.prepare_cached("UPDATE memo_bodies SET body=?2 WHERE memo_id=?1")?.execute(rusqlite::params![id, body])? == 0 {
+        t.prepare_cached("INSERT INTO memo_bodies (memo_id, body, search_body) VALUES (?1, ?2, ?3)")?
+            .execute(rusqlite::params![id, body, search])?;
+    }
+    Ok(())
+}
+
 /// Writes the title of the memo `id` and its summary columns (`first_line`, `excerpt`,
 /// `title_key`) for `title` and `body`; nothing when none of them changes (the full-text index is
 /// not touched for a title written again either).
@@ -319,11 +334,7 @@ impl Db {
                     .optional()?
                     .unwrap_or(true);
                 if body_changed {
-                    t.prepare_cached(
-                        "INSERT INTO memo_bodies (memo_id, body, search_body) VALUES (?1, ?2, ?3) \
-                         ON CONFLICT(memo_id) DO UPDATE SET body=excluded.body, search_body=excluded.search_body",
-                    )?
-                    .execute(rusqlite::params![id, body, search_text(body)])?;
+                    write_body(t, id, body)?;
                     links_changed = reindex_links(t, id, body)?.changed;
                     lines = Some(memo_lines(body));
                 }
@@ -333,8 +344,12 @@ impl Db {
             match &lines {
                 Some(lines) => {
                     let title_key = memo_title_key(title, &lines.first_line, &before.created_at);
-                    t.prepare_cached("UPDATE memos SET title=?2, first_line=?3, excerpt=?4, title_key=?5 WHERE id=?1")?
-                        .execute(rusqlite::params![id, title, lines.first_line, lines.excerpt, title_key])?;
+                    // An edit past the first lines leaves the summary as it is: not rewritten.
+                    t.prepare_cached(
+                        "UPDATE memos SET title=?2, first_line=?3, excerpt=?4, title_key=?5 \
+                         WHERE id=?1 AND NOT (title=?2 AND first_line=?3 AND excerpt=?4 AND title_key=?5)",
+                    )?
+                    .execute(rusqlite::params![id, title, lines.first_line, lines.excerpt, title_key])?;
                 }
                 None if title != before.title => {
                     let title_key = memo_title_key(title, &before.first_line, &before.created_at);
@@ -511,6 +526,38 @@ mod tests {
         assert!(write.changed && !write.body_changed);
         assert_eq!((moved.title.as_str(), moved.first_line.as_str(), moved.project_id), ("Idée Hublot", "Trois écrans", Some(pid)));
         assert_eq!(db.memo(m.id).unwrap().unwrap().body, "Trois écrans");
+    }
+
+    /// A body edit rewrites only what differs: an edit past the summary leaves `first_line`,
+    /// `excerpt` and `title_key` unwritten, and an edit of an address only leaves `search_body`
+    /// (and so the full-text index) unwritten.
+    #[test]
+    fn a_body_edit_rewrites_only_what_differs() {
+        let db = Db::open_in_memory().unwrap();
+        let long = format!("{}\nDeuxième ligne", "x".repeat(300));
+        let m = db.insert_memo(&new("Idée", &long)).unwrap();
+        db.with(|c| {
+            c.execute_batch(
+                "CREATE TEMP TABLE log (what TEXT); \
+                 CREATE TEMP TRIGGER log_summary AFTER UPDATE OF first_line, excerpt, title_key ON main.memos \
+                   BEGIN INSERT INTO log VALUES ('summary'); END; \
+                 CREATE TEMP TRIGGER log_search AFTER UPDATE OF search_body ON main.memo_bodies \
+                   BEGIN INSERT INTO log VALUES ('search'); END;",
+            )
+        })
+        .unwrap();
+        let log = || -> Vec<String> { db.with(|c| c.prepare("SELECT what FROM log")?.query_map([], |r| r.get(0))?.collect()).unwrap() };
+        let (_, write) =
+            db.update_memo(m.id, &MemoChange { body: Some(&format!("{long}\nTroisième ligne")), ..Default::default() }).unwrap();
+        assert!(write.body_changed);
+        assert_eq!(log(), ["search"], "the summary is the same: not rewritten");
+        db.with(|c| c.execute("DELETE FROM log", [])).unwrap();
+        db.update_memo(m.id, &MemoChange { body: Some("[Point](steno:meeting/m1)"), ..Default::default() }).unwrap();
+        db.with(|c| c.execute("DELETE FROM log", [])).unwrap();
+        let (_, write) = db.update_memo(m.id, &MemoChange { body: Some("[Point](steno:meeting/m2)"), ..Default::default() }).unwrap();
+        assert!(write.body_changed);
+        assert!(log().is_empty(), "same text, other address: {:?}", log());
+        assert_eq!(db.memo(m.id).unwrap().unwrap().body, "[Point](steno:meeting/m2)");
     }
 
     #[test]

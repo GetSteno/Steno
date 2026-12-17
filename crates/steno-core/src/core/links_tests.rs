@@ -690,3 +690,226 @@ fn the_refusal_names_an_empty_label_by_its_title_never_its_address() {
     body(&core, n.id, &format!("[Salaires](steno:note/{}) [](steno:meeting/{BUDGET})", secret.id));
     assert_eq!(go_public(&core, n.id).unwrap_err().to_string(), "cette note cite du contenu confidentiel : « Salaires », …");
 }
+
+/// The confidential flags of every note and every reference.
+type Flags = (Vec<(i64, bool)>, Vec<(i64, String, String, bool, bool)>);
+
+fn flags(core: &Core) -> Flags {
+    core.db()
+        .with(|c| {
+            let notes = c
+                .prepare("SELECT id, confidential <> 0 FROM memos ORDER BY id")?
+                .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+                .collect::<rusqlite::Result<_>>()?;
+            let links = c
+                .prepare("SELECT memo_id, kind, target, embed, confidential <> 0 FROM memo_links ORDER BY memo_id, kind, target, embed")?
+                .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))?
+                .collect::<rusqlite::Result<_>>()?;
+            Ok((notes, links))
+        })
+        .unwrap()
+}
+
+/// After `step`, a full spread flags nothing: the write ran it already (review focus 2, D-001).
+fn closed(core: &Core, step: &str) {
+    let before = flags(core);
+    let flagged = core.db().spread_now().unwrap();
+    assert!(flagged.is_empty(), "{step}: the spread still had notes to flag: {flagged:?}");
+    assert_eq!(flags(core), before, "{step}: the spread still had references to flag");
+}
+
+/// A note citing `address`, and a note citing that note (the spread must reach both). Returns the
+/// first one's id.
+fn cite(core: &Core, address: &str) -> i64 {
+    let first = note(core, &format!("[Voir](steno:{address})")).id;
+    note(core, &format!("[Suite](steno:note/{first})"));
+    first
+}
+
+fn last_id(core: &Core, table: &str) -> i64 {
+    core.db().with(|c| c.query_row("SELECT COALESCE(MAX(seq), 0) FROM sqlite_sequence WHERE name=?1", [table], |r| r.get(0))).unwrap()
+}
+
+/// A done meeting of one sentence, in `core`.
+fn done_meeting(core: &Core, id: &str, title: &str, started_at: &str) {
+    meeting_on(core, id, title, started_at, None);
+    say(core, id, "Inès Garnier", "On valide le calendrier.");
+}
+
+/// The invariant that lets a save skip the spread: after every write that can make content
+/// confidential or add a reference, nothing is left for the spread to flag. Each step is one write
+/// path; the notes cite every kind of address, existing or not yet, each with a note citing it.
+#[test]
+fn every_write_leaves_nothing_to_spread() {
+    use crate::share::{ImportOptions, ProjectImportOptions, ProjectTarget};
+    const ATLAS: &str = "2026-11-24-1000-revue-atlas";
+    const NOVA: &str = "2026-11-25-1000-revue-nova";
+
+    // Files from someone else, and the ids their meetings get here (a scratch import).
+    let sender = core();
+    done_meeting(&sender, ATLAS, "Revue Atlas", "2026-11-24T10:00:00+01:00");
+    done_meeting(&sender, NOVA, "Revue Nova", "2026-11-25T10:00:00+01:00");
+    let meeting_file = sender.export_meeting_file(ATLAS, true, None).unwrap();
+    let sent_project = sender.create_project("Nova").unwrap().project.id;
+    sender.set_meeting_project(NOVA, Some(sent_project)).unwrap();
+    let project_file = sender.export_project_file(sent_project, true, None).unwrap().bytes;
+    let scratch = core();
+    let atlas_here = scratch.import_meeting_file(&meeting_file, None, &Default::default()).unwrap().meeting_id;
+    let nova_here = scratch.import_project_file(&project_file, None, &Default::default()).unwrap().meetings[0].meeting_id.clone();
+
+    let core = core();
+    for (id, title) in [("m-secret", "Comité"), ("m-later", "Point budget"), ("m-moved", "Revue Hublot"), ("m-gone", "Point Cygne")] {
+        done_meeting(&core, id, title, "2026-03-12T10:00:00+01:00");
+    }
+    let extract = core.create_extract("m-later", &[core.db().segments("m-later", false, false).unwrap()[0].id], None, None).unwrap().id;
+    core.db()
+        .replace_decisions_actions("m-later", &["Geler".into()], &[NewAction { text: "Prévenir".into(), ..Default::default() }])
+        .unwrap();
+    let action = core.db().actions("m-later").unwrap()[0].id;
+    let decision = core.db().decisions("m-later").unwrap()[0].id;
+    core.set_confidential("m-secret", true).unwrap();
+    let public = core.create_project("Hublot").unwrap().project.id;
+    let doomed = core.create_project("Fenêtre").unwrap().project.id;
+    let filed =
+        core.create_memo(MemoInput { body: Some("Dans Fenêtre".into()), project_id: Some(Some(doomed)), ..Default::default() }).unwrap();
+    let projects_ahead = last_id(&core, "projects") + 1;
+    closed(&core, "setup");
+
+    // Notes created citing every kind of address, existing or not.
+    for address in [
+        "meeting/m-secret".to_string(),
+        "action/m-secret/42".into(),
+        "decision/m-secret/7".into(),
+        "meeting/m-later".into(),
+        format!("action/m-later/{action}"),
+        format!("decision/m-later/{decision}"),
+        "action/m-later/999".into(),
+        format!("extract/{extract}"),
+        "meeting/m-moved".into(),
+        "meeting/m-gone".into(),
+        format!("project/{public}"),
+        format!("project/{doomed}"),
+        format!("note/{}", filed.id),
+        format!("action/{atlas_here}/1"),
+        format!("decision/{atlas_here}/1"),
+        format!("action/{nova_here}/1"),
+        "person/ines-garnier".into(),
+    ] {
+        cite(&core, &address);
+        closed(&core, &format!("a note citing {address}"));
+    }
+    for n in projects_ahead..projects_ahead + 4 {
+        cite(&core, &format!("project/{n}"));
+    }
+    closed(&core, "notes citing projects not created yet");
+
+    // A meeting made confidential, then public again.
+    core.set_confidential("m-later", true).unwrap();
+    closed(&core, "a meeting made confidential");
+    core.set_confidential("m-later", false).unwrap();
+    closed(&core, "a meeting made public again");
+
+    // Projects created confidential: a template, then a shared project file; a public one.
+    let template = core.import_project("name = \"Cygne\"\nconfidential = true\n").unwrap().project.id;
+    assert!((projects_ahead..projects_ahead + 4).contains(&template));
+    closed(&core, "a template imported as a confidential project");
+    let options = ProjectImportOptions { target: ProjectTarget::New, confidential: true, update: false };
+    let imported = core.import_project_file(&project_file, None, &options).unwrap();
+    assert_eq!(imported.meetings[0].meeting_id, nova_here);
+    closed(&core, "a shared project imported confidential");
+    core.create_project("Porte").unwrap();
+    closed(&core, "a public project created");
+
+    // A project made confidential in its settings.
+    core.set_project_settings(public, &confidential_project()).unwrap();
+    closed(&core, "a project made confidential");
+
+    // A meeting moved into a confidential project, then out of it.
+    core.set_meeting_project("m-moved", Some(template)).unwrap();
+    closed(&core, "a meeting moved into a confidential project");
+    core.set_meeting_project("m-moved", None).unwrap();
+    closed(&core, "a meeting moved out of its project");
+
+    // Notes moved between projects, and switched confidential and back.
+    let target = cite(&core, "person/ines-garnier");
+    let mover = note(&core, "À classer");
+    note(&core, &format!("[À classer](steno:note/{})", mover.id));
+    core.update_memo(mover.id, MemoInput { project_id: Some(Some(doomed)), ..Default::default() }).unwrap();
+    closed(&core, "a note moved to a public project");
+    core.update_memo(mover.id, MemoInput { project_id: Some(Some(template)), ..Default::default() }).unwrap();
+    closed(&core, "a note moved into a confidential project");
+    core.update_memo(target, MemoInput { confidential: Some(true), ..Default::default() }).unwrap();
+    closed(&core, "a note made confidential");
+    let toggled = note(&core, "Brouillon");
+    core.update_memo(toggled.id, MemoInput { confidential: Some(true), ..Default::default() }).unwrap();
+    core.update_memo(toggled.id, MemoInput { confidential: Some(false), ..Default::default() }).unwrap();
+    closed(&core, "a note made confidential then public");
+
+    // A note created confidential, while another already cites its id.
+    let next = last_id(&core, "memos") + 3;
+    cite(&core, &format!("note/{next}"));
+    let created = core.create_memo(MemoInput { body: Some("Secret".into()), confidential: Some(true), ..Default::default() }).unwrap();
+    assert_eq!(created.id, next);
+    closed(&core, "a note created confidential");
+
+    // Deletions.
+    core.delete_memo(target).unwrap();
+    closed(&core, "a note deleted");
+    core.delete_meeting("m-gone").unwrap();
+    closed(&core, "a meeting deleted");
+    core.delete_project(doomed, false).unwrap();
+    closed(&core, "a project deleted");
+
+    // A project merged into a confidential one.
+    let merged = core.create_project("Toit").unwrap().project.id;
+    core.set_meeting_project("m-moved", Some(merged)).unwrap();
+    cite(&core, &format!("project/{merged}"));
+    core.merge_projects(merged, template).unwrap();
+    closed(&core, "a project merged into a confidential one");
+
+    // A shared meeting imported confidential, whose actions notes already cite.
+    let outcome = core.import_meeting_file(&meeting_file, None, &ImportOptions { confidential: true, ..Default::default() }).unwrap();
+    assert_eq!(outcome.meeting_id, atlas_here);
+    closed(&core, "a shared meeting imported confidential");
+
+    // A meeting created confidential (as listening starts in a confidential project), whose
+    // actions a note already cites.
+    cite(&core, "action/m-new/1");
+    let template_meeting = core.db().get_meeting("m-later").unwrap().unwrap();
+    core.db().insert_meeting(&Meeting { id: "m-new".into(), confidential: true, ..template_meeting }).unwrap();
+    closed(&core, "a meeting created confidential");
+
+    // A recording imported confidential, whose actions a note already cites.
+    let recording = crate::db::ImportedRecording {
+        title: "Atelier Hublot".into(),
+        started_at: "2026-10-05T14:00:00+02:00[Europe/Paris]".parse().unwrap(),
+        duration: 60.0,
+        confidential: true,
+        sentences: vec![(Some(1.0), Some(4.0), "Eux-1".into(), "On commence par le planning.".into())],
+        ..Default::default()
+    };
+    let recorded_here = Db::open_in_memory().unwrap().insert_imported_recording(&recording).unwrap();
+    cite(&core, &format!("decision/{recorded_here}/1"));
+    assert_eq!(core.db().insert_imported_recording(&recording).unwrap(), recorded_here);
+    closed(&core, "a recording imported confidential");
+
+    // Everything that cites confidential content ended up confidential.
+    let (notes, links) = flags(&core);
+    assert!(links.iter().filter(|l| l.4).all(|l| notes.iter().any(|n| n.0 == l.0 && n.1)));
+}
+
+/// A project created confidential (here from a template) makes the notes already citing its id
+/// confidential at once, not at some later save.
+#[test]
+fn a_project_created_confidential_flags_the_notes_citing_its_id() {
+    let core = core();
+    let next = core.create_project("Hublot").unwrap().project.id + 1;
+    let citing = note(&core, &format!("[Cygne](steno:project/{next})"));
+    let other = note(&core, "Autre");
+    assert_eq!(core.import_project("name = \"Cygne\"\nconfidential = true\n").unwrap().project.id, next);
+    assert!(confidential(&core, citing.id));
+    // Saves that run no spread keep it so.
+    body(&core, other.id, "Autre texte");
+    core.update_memo(citing.id, MemoInput { title: Some("Suivi".into()), ..Default::default() }).unwrap();
+    assert!(confidential(&core, citing.id));
+}
