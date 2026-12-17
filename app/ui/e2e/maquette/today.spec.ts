@@ -78,7 +78,8 @@ test('open actions: checking one marks it done', async ({ page }) => {
   await rail.getByRole('checkbox', { name: `Fait : ${text}` }).check();
   await expect(rail).not.toContainText(text);
   // The focus goes on to the next action, and the status region says it is done.
-  await expect(rail.getByRole('checkbox', { name: next ?? '' })).toBeFocused();
+  expect(next).toBeTruthy();
+  await expect(rail.getByRole('checkbox', { name: next!, exact: true })).toBeFocused();
   await expect(main(page).getByRole('status').filter({ hasText: 'Action marquée comme faite.' })).toHaveCount(1);
   await rail.getByRole('link', { name: 'Tout voir' }).click();
   await expect(page).toHaveURL(/#\/actions/);
@@ -110,7 +111,9 @@ test('an event under way stays in the day, with « Préparer »', async ({ page 
 
 test('level-only live events do not reload the day; a state change does', async ({ page }) => {
   await openToday(page);
-  const count = () => page.evaluate(() => (window as unknown as { __stenoMock: { callCount(c: string): number } }).__stenoMock.callCount('list_meetings'));
+  // `list_actions` is only called by the home screen in the main window (the sidebar's recents
+  // call `list_meetings` and `list_memos`), so the count measures the home screen's own reloads.
+  const count = () => page.evaluate(() => (window as unknown as { __stenoMock: { callCount(c: string): number } }).__stenoMock.callCount('list_actions'));
   await expect(main(page).getByRole('list', { name: 'La journée' })).toContainText('Daily CYGNE');
   const before = await count();
   await page.evaluate(() => (window as unknown as { __stenoMock: { startListening(): boolean } }).__stenoMock.startListening());
