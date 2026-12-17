@@ -202,6 +202,8 @@ class ChipWidget extends WidgetType {
     span.appendChild(title);
     const parts = [title.textContent];
     const after = (cls: string, text: string) => {
+      // A space, so the visible text reads as the accessible name does (axe: label-content-name-mismatch).
+      span.appendChild(document.createTextNode(' '));
       const s = document.createElement('span');
       s.className = cls;
       s.textContent = text;

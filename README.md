@@ -302,6 +302,12 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
   filter and project pages find them, and "Export as Markdown" saves one as a file. Retention
   never deletes notes; "Delete everything" does. Your agent reads the non-confidential ones
   through `steno mcp` (`list_notes`, `get_note`).
+  A note can cite other content: type `[[` to cite a note, or `@` to cite a meeting, an extract, a
+  person, a project, an action or a decision, and pick it from the menu (filter by kind with
+  Alt-← / Alt-→). The reference shows as a chip with the target's current title, and a click opens
+  it (⌘-click or Ctrl-click edits it instead). `[[` also creates a note on the fly when none
+  matches. A target that was deleted stays in the text, struck through. "Update titles" in the
+  note's menu rewrites the labels to the current titles; nothing else ever rewrites them.
 - **Sténo in your agent**: a skill and the MCP server installed in one click in Claude Code,
   Codex… ("*rewrite yesterday's summary as a client email*", "*what are my open actions?*",
   "*where does project Cygne stand?*", "*stick to project Cygne*").
@@ -633,7 +639,10 @@ The interface language and the consent message are shared when the file has them
 - **Notes outside meetings** (the "Notes" section) are stored on your computer like meetings.
   A confidential note never leaves it: no AI call, and `steno mcp` answers "note not found"
   as for an unknown one. Only the non-confidential ones are readable by your agent, through
-  `steno mcp`, read-only.
+  `steno mcp`, read-only. A note that cites confidential content (a meeting, an extract, a
+  project, another note…) becomes confidential, and says which reference is the reason; only you
+  make it public again, once no confidential reference is left. Exports and `steno mcp` show a
+  cited person as typed in the note, never looked up.
 - **Everything is stored locally**: database `~/Library/Application Support/Steno/steno.db` on
   macOS, `~/.local/share/Steno/steno.db` on Linux (mode 600). No Sténo server, no telemetry,
   no account. Every file and folder Sténo keeps, and the ones you can add to customise it:

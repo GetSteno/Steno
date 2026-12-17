@@ -334,6 +334,13 @@ propose un message à coller dans le chat de l'appel. Détails dans
   pages de projet les trouvent, et « Exporter en Markdown » en enregistre une dans un fichier. La
   conservation ne supprime jamais les notes ; « Tout supprimer » si. Votre agent lit les notes non
   confidentielles par `steno mcp` (`list_notes`, `get_note`).
+  Une note peut citer d'autres contenus : tapez `[[` pour citer une note, ou `@` pour citer une
+  réunion, un extrait, une personne, un projet, une action ou une décision, puis choisissez-la dans
+  le menu (filtre par type avec Alt-← / Alt-→). La référence s'affiche en pastille avec le titre
+  actuel de la cible, et un clic l'ouvre (⌘-clic ou Ctrl-clic pour la modifier à la place). `[[`
+  crée aussi une note à la volée quand aucune ne correspond. Une cible supprimée reste dans le
+  texte, barrée. « Mettre à jour les titres », dans le menu de la note, réécrit les libellés avec
+  les titres actuels ; rien d'autre ne les réécrit.
 - **Sténo dans votre agent** : un skill et le serveur MCP installés en un clic dans Claude
   Code, Codex… (« *refais le compte rendu d'hier au format client* », « *quelles sont mes
   actions ouvertes ?* », « *où en est le projet Cygne ?* », « *reste sur le projet Cygne* »).
@@ -684,7 +691,11 @@ consentement sont partagés quand le fichier les contient. Toutes les règles :
 - **Les notes hors réunion** (section « Notes ») sont stockées sur votre ordinateur comme les
   réunions. Une note confidentielle n'en sort jamais : aucun appel à une IA, et `steno mcp`
   répond « note introuvable » comme pour une note inconnue. Seules les notes non confidentielles
-  peuvent être lues par votre agent, par `steno mcp`, en lecture seule.
+  peuvent être lues par votre agent, par `steno mcp`, en lecture seule. Une note qui cite un
+  contenu confidentiel (une réunion, un extrait, un projet, une autre note…) devient
+  confidentielle, et indique quelle référence en est la cause ; vous seul la rendez à nouveau
+  publique, une fois qu'il n'y a plus de référence confidentielle. Les exports et `steno mcp`
+  montrent une personne citée telle qu'elle est écrite dans la note, sans la rechercher.
 - **Tout est stocké localement** : base `~/Library/Application Support/Steno/steno.db` sur
   macOS, `~/.local/share/Steno/steno.db` sous Linux (droits 600). Pas de serveur Sténo, pas de télémétrie,
   pas de compte. Tous les fichiers et dossiers que Sténo garde, et ceux que vous pouvez ajouter pour
