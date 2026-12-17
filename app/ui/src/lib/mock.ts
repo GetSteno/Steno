@@ -3197,8 +3197,8 @@ export function createMockBackend(): Backend {
     },
     upcoming: () => ({
       planned: planned(),
-      // Like the core (`planning.rs`): the events that have not started yet.
-      events: permissions.calendar === 'granted' ? calendarEvents().filter((e) => Date.parse(e.start) >= Date.now()).map((e) => ({ ...e, meeting_id: eventLinks.get(e.id) ?? null })) : [],
+      // Like the core (`planning.rs`): the events that overlap the coming hours, under way included.
+      events: permissions.calendar === 'granted' ? calendarEvents().filter((e) => Date.parse(e.end) >= Date.now()).map((e) => ({ ...e, meeting_id: eventLinks.get(e.id) ?? null })) : [],
       calendar: permissions.calendar,
     }),
     plan_meeting: (a) => planMeeting(String(a.title ?? ''), String(a.scheduledAt), (a.eventId as string) || undefined),
@@ -3376,8 +3376,11 @@ export function createMockBackend(): Backend {
 
   /** Test helper: commands that fail (see `mockApi.fail`). */
   const failing = new Set<string>();
+  /** Test helper: how many times each command has been invoked (see `mockApi.callCount`). */
+  const invoked = new Map<string, number>();
   const backend: Backend = {
     async invoke<T>(cmd: string, args: Record<string, unknown> = {}): Promise<T> {
+      invoked.set(cmd, (invoked.get(cmd) ?? 0) + 1);
       await sleep(25 + Math.random() * 40);
       if (failing.has(cmd)) throw `Échec simulé : ${cmd}`;
       const h = handlers[cmd];
@@ -3445,6 +3448,10 @@ export function createMockBackend(): Backend {
     fail(cmd: string, on = true): void {
       if (on) failing.add(cmd);
       else failing.delete(cmd);
+    },
+    /** Test helper: how many times a command has been invoked since the page loaded. */
+    callCount(cmd: string): number {
+      return invoked.get(cmd) ?? 0;
     },
     /** Test helper: creates a note with the given body (even a very long one) and returns its id. */
     createMemo(title: string, body: string): number {

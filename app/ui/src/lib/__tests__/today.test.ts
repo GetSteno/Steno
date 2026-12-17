@@ -44,6 +44,18 @@ describe('buildDay', () => {
     expect(day.nowIndex).toBe(2);
   });
 
+  it('keeps an event under way (before the now line) and drops one that ended', () => {
+    const at = new Date(2026, 10, 26, 16, 45);
+    const day = buildDay({
+      ...input,
+      now: at,
+      meetings: [meeting('m', local(26, 9))],
+      events: [event('underway', local(26, 16, 30), { end: local(26, 17, 0) }), event('over', local(26, 15, 0), { end: local(26, 16, 0) })],
+    });
+    expect(day.items.map((i) => (i.kind === 'event' ? i.event.id : i.kind))).toEqual(['meeting', 'underway']);
+    expect(day.nowIndex).toBe(2);
+  });
+
   it('puts nowIndex at the end when nothing is to come', () => {
     const day = buildDay({ ...input, meetings: [meeting('a', local(26, 9))] });
     expect(day.nowIndex).toBe(1);

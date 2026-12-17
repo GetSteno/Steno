@@ -19,7 +19,6 @@ test('shows today’s meetings and notes in time order, with the now line', asyn
     /Point d’équipe/,
   ]);
   await expect(main(page).getByRole('region', { name: 'La journée' })).not.toContainText('Revue d\'architecture');
-  await expect(day).not.toContainText('Revue d’architecture');
 });
 
 test('a coming event can be prepared', async ({ page }) => {
@@ -74,10 +73,53 @@ test('open actions: checking one marks it done', async ({ page }) => {
   const rail = main(page).getByRole('region', { name: 'Actions ouvertes' });
   const text = 'Ajouter la reprise sur erreur dans ms-booking';
   await expect(rail).toContainText(text);
+  const boxes = rail.getByRole('checkbox');
+  const next = await boxes.nth(1).getAttribute('aria-label');
   await rail.getByRole('checkbox', { name: `Fait : ${text}` }).check();
   await expect(rail).not.toContainText(text);
+  // The focus goes on to the next action, and the status region says it is done.
+  await expect(rail.getByRole('checkbox', { name: next ?? '' })).toBeFocused();
+  await expect(main(page).getByRole('status').filter({ hasText: 'Action marquée comme faite.' })).toHaveCount(1);
   await rail.getByRole('link', { name: 'Tout voir' }).click();
   await expect(page).toHaveURL(/#\/actions/);
+});
+
+test('a confidential note shows « Confidentielle » in the timeline and never its text', async ({ page }) => {
+  await openToday(page);
+  await main(page).getByRole('textbox', { name: 'Écrire une note…' }).fill('Budget secret du trimestre');
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/#\/notes\/\d+/);
+  const editor = main(page).getByRole('region', { name: 'Détail de la note' });
+  await expect(editor.getByRole('textbox', { name: 'Texte de la note' })).toHaveText('Budget secret du trimestre');
+  await editor.getByRole('switch', { name: 'Confidentielle' }).click();
+  await expect(editor.getByRole('switch', { name: 'Confidentielle' })).toBeChecked();
+  await page.goto('/#/today');
+  await expect(main(page).getByRole('heading', { name: 'Aujourd’hui', level: 1 })).toBeVisible();
+  await expect(main(page).getByRole('list', { name: 'La journée' }).locator('li.note', { hasText: 'Confidentielle' })).not.toHaveCount(0);
+  await expect(page.locator('body')).not.toContainText('Budget secret');
+});
+
+test('an event under way stays in the day, with « Préparer »', async ({ page }) => {
+  await openToday(page, '2026-11-26T16:45:00+01:00');
+  const day = main(page).getByRole('list', { name: 'La journée' });
+  const row = day.locator('li', { hasText: 'Point d’équipe' });
+  await expect(row.getByRole('button', { name: 'Préparer' })).toBeVisible();
+  const items = await day.locator('> li').allInnerTexts();
+  expect(items.findIndex((x) => x.includes('Point d’équipe'))).toBeLessThan(items.findIndex((x) => x.includes('maintenant')));
+});
+
+test('level-only live events do not reload the day; a state change does', async ({ page }) => {
+  await openToday(page);
+  const count = () => page.evaluate(() => (window as unknown as { __stenoMock: { callCount(c: string): number } }).__stenoMock.callCount('list_meetings'));
+  await expect(main(page).getByRole('list', { name: 'La journée' })).toContainText('Daily CYGNE');
+  const before = await count();
+  await page.evaluate(() => (window as unknown as { __stenoMock: { startListening(): boolean } }).__stenoMock.startListening());
+  await expect.poll(count).toBeGreaterThan(before);
+  await page.waitForTimeout(300); // let the reload after the state change settle
+  const settled = await count();
+  // Many level events (every 250 ms while listening) later: no further reload.
+  await page.waitForTimeout(1500);
+  expect(await count()).toBe(settled);
 });
 
 test('recent notes: no excerpt for a confidential note', async ({ page }) => {

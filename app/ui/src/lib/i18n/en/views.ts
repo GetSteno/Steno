@@ -510,7 +510,6 @@ const en: Record<string, string> = {
   'Tout voir': 'See all',
   'Notes récentes': 'Recent notes',
   'Toutes les notes': 'All notes',
-  'Action faite : {text}': 'Done: {text}',
   'Ajouter': 'Add',
   'Calendrier': 'Calendar',
   'Prévoir': 'Plan',

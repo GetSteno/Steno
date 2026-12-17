@@ -331,7 +331,6 @@ propose un message à coller dans le chat de l'appel. Détails dans
   récentes. « Nouvelle note » (⌘N) est en haut de la barre latérale, et « Récents » y mélange les
   dernières notes et réunions. Rien ne démarre seul : l'écran n'écoute pas, n'appelle pas l'IA et
   ne demande pas l'accès au calendrier.
-
 - **Notes hors réunion** : la section « Notes » (deuxième dans la barre latérale, après « Aujourd’hui ») garde ce qui
   n'est pas une réunion : un titre, un texte Markdown enregistré au fil de la frappe et mis en forme sur place
   (aperçu en direct), avec une barre de mise en forme, ⌘B / ⌘I / ⌘K / ⌘E (Ctrl sous Linux et Windows), des

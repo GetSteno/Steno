@@ -2,7 +2,7 @@
   // The home screen (« Aujourd’hui »): a capture field, the day's meetings and notes in time order
   // with a « now » line, and a rail with the open actions and the recent notes. It only reads:
   // nothing starts on its own, and it never asks for the calendar permission.
-  import { onMount } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
   import { api, onEvent } from '../lib/api';
   import { href, navigate } from '../lib/router.svelte';
   import type { Action, MeetingSummary, Memo, Meeting, UpcomingEvent } from '../lib/types';
@@ -10,7 +10,8 @@
   import { memoExcerpt, memoListLabel } from '../lib/memos';
   import { duration, fullDate, isoDate, relDay, shortDate, time } from '../lib/format';
   import { ownerName } from '../lib/components/speakers';
-  import { toastError } from '../lib/ui.svelte';
+  import { refocusList, toastError } from '../lib/ui.svelte';
+  import { live } from '../lib/live.svelte';
   import Icon from '../lib/components/Icon.svelte';
   import { i18n, t, tn } from '../lib/i18n.svelte';
 
@@ -26,6 +27,7 @@
   let loaded = $state(false);
   let announcement = $state('');
 
+  const nowLabel = $derived(t('maintenant · {time}', { time: time(now.toISOString()) }));
   const day = $derived(buildDay({ now, meetings, planned, events, memos: dayMemos }));
 
   // A newer load replaces an older one still in flight. Each source keeps what it last loaded when
@@ -58,15 +60,25 @@
     const timelineOk = m.status === 'fulfilled' && up.status === 'fulfilled' && memos.status === 'fulfilled';
     timelineFailed = !timelineOk;
     if (timelineOk) loaded = true;
-    const failure = results.find((r): r is PromiseRejectedResult => r.status === 'rejected');
+    // The timeline says by itself (alert) that its sources failed: only the actions rail toasts.
+    const failure = actions.status === 'rejected' ? actions.reason : undefined;
     if (!failure) toasted = false;
     else if (!toasted) {
       toasted = true; // once, until a load succeeds: focus and event reloads do not repeat it
-      toastError(failure.reason);
+      toastError(failure);
     }
   }
 
-  let tick: ReturnType<typeof setInterval> | undefined;
+  // While listening, `steno://live` comes every 250 ms with audio levels: reload only when the
+  // live state, the live meeting or its confidentiality changes (what the day shows depends on them).
+  let liveKey: string | undefined;
+  $effect(() => {
+    const key = `${live.s.state}|${live.s.meeting?.id ?? ''}|${live.s.meeting?.confidential ?? false}`;
+    const changed = liveKey !== undefined && key !== liveKey;
+    liveKey = key;
+    if (changed) untrack(() => void load());
+  });
+  let ticker: ReturnType<typeof setInterval> | undefined;
   let midnight: ReturnType<typeof setTimeout> | undefined;
   function armMidnight() {
     clearTimeout(midnight);
@@ -77,15 +89,15 @@
   }
   onMount(() => {
     void load();
-    const offs = (['steno://meetings', 'steno://report', 'steno://memos', 'steno://live'] as const).map((e) => onEvent(e, () => void load()));
+    const offs = (['steno://meetings', 'steno://report', 'steno://memos'] as const).map((e) => onEvent(e, () => void load()));
     const onFocus = () => void load();
     window.addEventListener('focus', onFocus);
-    tick = setInterval(() => (now = new Date()), 60_000);
+    ticker = setInterval(() => (now = new Date()), 60_000);
     armMidnight();
     return () => {
       for (const off of offs) off();
       window.removeEventListener('focus', onFocus);
-      clearInterval(tick);
+      clearInterval(ticker);
       clearTimeout(midnight);
     };
   });
@@ -132,16 +144,30 @@
   }
   const memoSub = (m: Memo) => (m.confidential ? t('Confidentielle') : memoExcerpt(m));
 
-  async function done(a: Action, checked: boolean) {
-    if (!checked) return;
+  let actionsList: HTMLUListElement | undefined = $state();
+  let allActionsLink: HTMLAnchorElement | undefined = $state();
+  /** Said by the status region; emptied first so that the same message twice is read twice. */
+  async function announce(message: string) {
+    announcement = '';
+    await tick();
+    announcement = message;
+  }
+  async function done(a: Action, box: HTMLInputElement) {
+    if (!box.checked) return;
     try {
       await api.setActionStatus(a.id, 'done');
-      openActions = openActions.filter((x) => x.id !== a.id);
-      announcement = t('Action faite : {text}', { text: a.text });
-      void load();
     } catch (err) {
+      box.checked = false; // still open: the box says so
       toastError(err);
+      return;
     }
+    // The row leaves the list: the focus goes on to the next action (or « Tout voir »), not back
+    // to the top of the window (as on the Décisions & actions screen, issue #291).
+    const index = openActions.findIndex((x) => x.id === a.id);
+    openActions = openActions.filter((x) => x.id !== a.id);
+    void announce(t('Action marquée comme faite.'));
+    await refocusList(actionsList, 'input.tick', index, allActionsLink);
+    void load();
   }
   const itemKey = (i: DayItem) => (i.kind === 'event' ? `e-${i.event.id}` : i.kind === 'memo' ? `n-${i.memo.id}` : `${i.kind}-${i.meeting.id}`);
 </script>
@@ -160,7 +186,7 @@
       </span>
     {:else if i.kind === 'planned'}
       <span class="ti ellipsis">{i.meeting.title ?? t('Réunion sans titre')}</span>
-      <span class="sub"><span class="pill acc"><Icon name="calendar" size={11} /> {t('Prévue')}</span>
+      <span class="sub"><span class="pill acc"><Icon name="calendar" size={11} /> {Date.parse(i.meeting.started_at) < now.getTime() ? t('Prévue, non démarrée') : t('Prévue')}</span>
         {#if i.meeting.confidential}<span class="pill"><Icon name="lock" size={11} /> {t('Confidentielle')}</span>{/if}</span>
     {:else if i.kind === 'event'}
       <span class="ti ellipsis">{i.event.title}</span>
@@ -191,7 +217,7 @@
 
     <div class="cols">
       <section aria-labelledby="day-h">
-        <h2 id="day-h" class="sec">{t('La journée')}</h2>
+        <div class="sec"><h2 id="day-h">{t('La journée')}</h2></div>
         {#if day.allDay.length}
           <p class="allday small faint">
             <span>{t('Toute la journée')}</span>
@@ -205,7 +231,7 @@
         {/if}
         <ol class="tl" aria-labelledby="day-h">
           {#each day.items as i, n (itemKey(i))}
-            {#if n === day.nowIndex}<li class="nowline"><span role="separator">{t('maintenant · {time}', { time: time(now.toISOString()) })}</span></li>{/if}
+            {#if n === day.nowIndex}<li class="nowline"><span role="separator" aria-label={nowLabel}>{nowLabel}</span></li>{/if}
             {#if i.kind === 'event'}
               <li class="ev next">
                 {@render itemBody(i)}
@@ -220,7 +246,7 @@
             {/if}
           {/each}
           {#if day.nowIndex >= day.items.length && day.items.length}
-            <li class="nowline"><span role="separator">{t('maintenant · {time}', { time: time(now.toISOString()) })}</span></li>
+            <li class="nowline"><span role="separator" aria-label={nowLabel}>{nowLabel}</span></li>
           {/if}
         </ol>
       </section>
@@ -228,12 +254,15 @@
       <aside class="rail">
         <p class="sr-only" role="status">{announcement}</p>
         <section aria-labelledby="act-h">
-          <h2 id="act-h" class="sec"><span>{t('Actions ouvertes')}</span> <a href={href('/actions')}>{t('Tout voir')}</a></h2>
+          <div class="sec">
+            <h2 id="act-h">{t('Actions ouvertes')}</h2>
+            <a href={href('/actions')} bind:this={allActionsLink}>{t('Tout voir')}</a>
+          </div>
           {#if openActions.length}
-            <ul class="card">
+            <ul class="card" bind:this={actionsList}>
               {#each openActions as a (a.id)}
                 <li class="act">
-                  <input class="tick" type="checkbox" onchange={(e) => done(a, e.currentTarget.checked)} aria-label={t('Fait : {text}', { text: a.text })} />
+                  <input class="tick" type="checkbox" onchange={(e) => done(a, e.currentTarget)} aria-label={t('Fait : {text}', { text: a.text })} />
                   <span>
                     <span class="txt">{a.text}</span>
                     <span class="m small faint">
@@ -248,7 +277,10 @@
         </section>
 
         <section aria-labelledby="rec-h">
-          <h2 id="rec-h" class="sec"><span>{t('Notes récentes')}</span> <a href={href('/notes')}>{t('Toutes les notes')}</a></h2>
+          <div class="sec">
+            <h2 id="rec-h">{t('Notes récentes')}</h2>
+            <a href={href('/notes')}>{t('Toutes les notes')}</a>
+          </div>
           {#if recent.length}
             <ul class="card">
               {#each recent as m (m.id)}
@@ -274,7 +306,6 @@
 <style>
   .page { height: 100%; }
   .today { container-type: inline-size; padding: 24px 28px 32px; max-width: 1100px; margin: 0 auto; }
-  .date { text-transform: capitalize; }
   h1 { font-size: var(--fs-h2); margin: 2px 0 14px; }
   .capture {
     width: 100%;
@@ -293,7 +324,8 @@
   @container (max-width: 900px) {
     .cols { grid-template-columns: minmax(0, 1fr); }
   }
-  .sec { display: flex; justify-content: space-between; align-items: baseline; font-size: 12px; font-weight: 650; color: var(--text-2); margin: 18px 0 8px; }
+  .sec { display: flex; justify-content: space-between; align-items: baseline; font-size: 12px; margin: 18px 0 8px; }
+  .sec h2 { margin: 0; font-size: 12px; font-weight: 650; color: var(--text-2); }
   .sec a { font-weight: 500; color: var(--accent-text); text-decoration: none; }
   .sec a:hover { text-decoration: underline; }
   .allday { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 8px; }
@@ -333,6 +365,9 @@
     font-weight: 500;
     color: var(--text-2);
   }
+  .pill.acc { background: var(--accent-soft); color: var(--accent-text); box-shadow: none; }
+  .pill.err { background: var(--err-soft); color: var(--err-text); box-shadow: none; }
+  .pill.live { background: var(--live-soft); color: var(--live-text); box-shadow: none; }
   .rail { min-width: 0; }
   .card { list-style: none; margin: 0; padding: 4px 12px; background: var(--surface); border-radius: 10px; box-shadow: inset 0 0 0 1px var(--line); }
   .act { display: flex; gap: 8px; padding: 7px 0; border-bottom: 1px solid var(--line); }

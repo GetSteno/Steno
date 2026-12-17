@@ -39,8 +39,9 @@ export function buildDay(input: { now: Date; meetings: MeetingSummary[]; planned
       if (today(event.start)) allDay.push(event);
       continue;
     }
-    const start = new Date(event.start).getTime();
-    if (!today(event.start) || start < now.getTime()) continue;
+    // The calendar returns what overlaps the coming hours: an event under way stays (at its start
+    // time, before the now line); one that has ended goes.
+    if (!today(event.start) || new Date(event.end).getTime() <= now.getTime()) continue;
     if (event.meeting_id !== null && shown.has(event.meeting_id)) continue;
     items.push({ kind: 'event', at: event.start, event });
   }

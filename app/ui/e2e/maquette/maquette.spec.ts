@@ -1049,7 +1049,7 @@ test('assistant de premier lancement', async ({ page }) => {
   await page.getByRole('button', { name: 'Suivant' }).click();
   await page.getByRole('button', { name: 'Terminer' }).click();
   await expect(page.getByText('Sténo est prêt.')).toBeVisible();
-  await expect(page).toHaveURL(/#\/meetings/);
+  await expect(page).toHaveURL(/#\/today/);
 });
 
 test.describe('panneau de barre de menu', () => {
