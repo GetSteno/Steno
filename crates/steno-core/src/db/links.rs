@@ -17,15 +17,48 @@ use std::collections::{HashMap, HashSet};
 /// whether that row exists or not. [`spread`] and [`reindex_links`] both apply it with the one
 /// statement of [`flag_links`], so a reference the spread would flag is always flagged when it is
 /// indexed.
-fn secret_target(kind: &str, target: &str) -> String {
+///
+/// Two forms of the same rule, which keep the same rows (`indexing_and_spread_read_one_rule`):
+/// - `by_key == false`: each kind's set of confidential targets, built once per run of the
+///   statement (one scan of each table), for every row at once ([`spread`]);
+/// - `by_key == true`: each row's target looked up by its key (a few index lookups per row), for
+///   the rows of one memo ([`reindex_links`]). The sets would cost a scan of every note at each
+///   save, and of every note at each note of the one-time reindex (#1111).
+///
+/// A numeric id matches only its canonical text (`CAST(id AS TEXT) = target`), as in the sets.
+fn secret_target(kind: &str, target: &str, by_key: bool) -> String {
+    let by_id = |table: &str, condition: &str| {
+        if by_key {
+            format!("EXISTS (SELECT 1 FROM {table} WHERE id = CAST({target} AS INTEGER) AND CAST(id AS TEXT) = {target} AND {condition})")
+        } else {
+            format!("{target} IN (SELECT CAST(id AS TEXT) FROM {table} WHERE {condition})")
+        }
+    };
+    let meeting = |id: &str| {
+        if by_key {
+            format!("EXISTS (SELECT 1 FROM meetings WHERE id = {id} AND confidential <> 0)")
+        } else {
+            format!("{id} IN (SELECT id FROM meetings WHERE confidential <> 0)")
+        }
+    };
+    let extract = if by_key {
+        format!(
+            "EXISTS (SELECT 1 FROM extracts e JOIN meetings m ON m.id = e.meeting_id \
+               WHERE e.id = CAST({target} AS INTEGER) AND CAST(e.id AS TEXT) = {target} AND m.confidential <> 0)"
+        )
+    } else {
+        format!("{target} IN (SELECT CAST(e.id AS TEXT) FROM extracts e JOIN meetings m ON m.id = e.meeting_id WHERE m.confidential <> 0)")
+    };
     format!(
-        "(({kind}='meeting' AND {target} IN (SELECT id FROM meetings WHERE confidential <> 0)) \
-          OR ({kind}='project' AND {target} IN (SELECT CAST(id AS TEXT) FROM projects WHERE confidential <> 0)) \
-          OR ({kind}='note' AND {target} IN (SELECT CAST(id AS TEXT) FROM memos WHERE {MEMO_CONFIDENTIAL})) \
-          OR ({kind}='extract' AND {target} IN (SELECT CAST(e.id AS TEXT) FROM extracts e JOIN meetings m ON m.id = e.meeting_id \
-                                               WHERE m.confidential <> 0)) \
-          OR ({kind} IN ('action','decision') \
-              AND substr({target}, 1, instr({target}, '/') - 1) IN (SELECT id FROM meetings WHERE confidential <> 0)))"
+        "(({kind}='meeting' AND {}) \
+          OR ({kind}='project' AND {}) \
+          OR ({kind}='note' AND {}) \
+          OR ({kind}='extract' AND {extract}) \
+          OR ({kind} IN ('action','decision') AND {}))",
+        meeting(target),
+        by_id("projects", "confidential <> 0"),
+        by_id("memos", MEMO_CONFIDENTIAL),
+        meeting(&format!("substr({target}, 1, instr({target}, '/') - 1)")),
     )
 }
 
@@ -39,7 +72,7 @@ fn flag_links(one_memo: bool) -> &'static str {
         format!(
             "UPDATE memo_links SET confidential=1 WHERE confidential=0{filter} \
              AND NOT (kind='note' AND target = CAST(memo_id AS TEXT)) AND {}",
-            secret_target("kind", "target")
+            secret_target("memo_links.kind", "memo_links.target", one_memo)
         )
     };
     if one_memo { ONE.get_or_init(|| sql(" AND memo_id=?1")) } else { ALL.get_or_init(|| sql("")) }
@@ -1206,7 +1239,8 @@ mod tests {
     }
 
     /// A reference is indexed (`reindex_memo`) with exactly the flag the spread gives it: for
-    /// every kind of address, existing or not, both read one rule (`secret_target`).
+    /// every kind of address, existing or not, both read one rule (`secret_target`, by key for
+    /// the one and by sets for the other).
     #[test]
     fn indexing_and_spread_read_one_rule() {
         let db = Db::open_in_memory().unwrap();
@@ -1222,6 +1256,12 @@ mod tests {
             c.execute(
                 "INSERT INTO extracts (meeting_id, created_at, updated_at) VALUES ('open', '2026-03-12T12:00:00Z', '2026-03-12T12:00:00Z')",
                 [],
+            )?;
+            // Never made by the core (an extract is not made in a confidential meeting), but the
+            // rule still says it.
+            c.execute(
+                "INSERT INTO extracts (meeting_id, created_at, updated_at) VALUES ('secret', '2026-03-12T12:00:00Z', '2026-03-12T12:00:00Z')",
+                [],
             )
         })
         .unwrap();
@@ -1236,6 +1276,7 @@ mod tests {
             (LinkKind::Note, filed.id.to_string()),
             (LinkKind::Note, "999".into()),
             (LinkKind::Extract, "1".into()),
+            (LinkKind::Extract, "2".into()),
             (LinkKind::Extract, "999".into()),
             (LinkKind::Person, "ines-garnier".into()),
         ];
@@ -1292,6 +1333,7 @@ mod tests {
                 "meeting/secret".to_string(),
                 format!("project/{hidden}"),
                 format!("note/{}", secret_note.id),
+                "extract/2".into(),
                 "action/secret/1".into(),
                 "action/secret/42".into(),
                 "decision/secret/1".into(),
