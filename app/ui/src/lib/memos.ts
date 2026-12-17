@@ -1,4 +1,5 @@
 // Notes outside meetings (#1081): what the list shows for a note.
+import { t } from './i18n.svelte';
 import { referenceText } from './references';
 import type { Memo, SearchHit } from './types';
 
@@ -23,6 +24,42 @@ export function memoLabel(m: Pick<Memo, 'title' | 'body' | 'created_at'>, lang: 
   const d = new Date(m.created_at);
   if (!Number.isFinite(d.getTime())) return m.created_at;
   return new Intl.DateTimeFormat(lang === 'en' ? 'en-GB' : 'fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }).format(d);
+}
+
+/** A line of a note's body as plain text: references as their labels, no block or emphasis markers. */
+function plainLine(line: string): string {
+  return referenceText(line)
+    .trim()
+    .replace(/^(?:>\s*|#{1,6}\s+|(?:[-*+]|\d+\.)\s+)+/, '')
+    .replace(/^\[[ xX]\]\s+/, '')
+    .replace(/\*\*|__|~~|[*_`]/g, '')
+    .trim();
+}
+
+/**
+ * The second line of text of a note, for a list: the first one when the note has a title (the
+ * label is then the title), as plain text, cut at `max` characters with `…`. Empty for a
+ * confidential note: its body is never shown in a list.
+ */
+export function memoExcerpt(m: Pick<Memo, 'title' | 'body' | 'confidential'>, max = 80): string {
+  if (m.confidential) return '';
+  let skip = m.title.trim() ? 0 : 1;
+  for (const line of m.body.split('\n')) {
+    const text = plainLine(line);
+    if (!text) continue;
+    if (skip > 0) {
+      skip--;
+      continue;
+    }
+    return text.length > max ? text.slice(0, max) + '…' : text;
+  }
+  return '';
+}
+
+/** What names a note in a mixed list: [`memoLabel`], but an untitled confidential note never gives its body. */
+export function memoListLabel(m: Pick<Memo, 'title' | 'body' | 'created_at' | 'confidential'>, lang: string): string {
+  if (m.confidential && !m.title.trim()) return t('Note confidentielle');
+  return memoLabel(m, lang);
 }
 
 /**

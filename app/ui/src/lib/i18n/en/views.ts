@@ -41,6 +41,7 @@ const en: Record<string, string> = {
   'Erreur audio : voir Réglages → Son et raccourcis': 'Audio error: see Settings → Sound and shortcuts',
   'Aucun appel à l’IA pour cette réunion': 'No AI calls for this meeting',
   'Confidentielle': 'Confidential',
+  'Note confidentielle': 'Confidential note',
   'Reprendre la transcription': 'Resume transcription',
   'Mettre l’écoute en pause : rien n’est transcrit, la réunion continue': 'Pause listening: nothing is transcribed, the meeting goes on',
   'Reprendre': 'Resume',
