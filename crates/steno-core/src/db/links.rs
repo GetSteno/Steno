@@ -14,11 +14,11 @@ use std::collections::{HashMap, HashSet};
 /// the address `target` (two SQL expressions: columns or parameters): a confidential meeting or
 /// project, a confidential note (its flag or its project's: [`MEMO_CONFIDENTIAL`]), an extract of
 /// a confidential meeting, and any action or decision address whose meeting is confidential,
-/// whether that row exists or not. [`spread`] and [`reindex_links`] both apply it with the one
-/// statement of [`flag_links`], so a reference the spread would flag is always flagged when it is
-/// indexed.
+/// whether that row exists or not. [`flag_links`] builds two statements from it, one for
+/// [`spread`] and one for [`reindex_links`], so a reference the spread would flag is always
+/// flagged when it is indexed.
 ///
-/// Two forms of the same rule, which keep the same rows (`indexing_and_spread_read_one_rule`):
+/// Two forms of the same rule, which keep the same rows (`both_forms_of_the_rule_keep_the_same_rows`):
 /// - `by_key == false`: each kind's set of confidential targets, built once per run of the
 ///   statement (one scan of each table), for every row at once ([`spread`]);
 /// - `by_key == true`: each row's target looked up by its key (a few index lookups per row), for
@@ -27,13 +27,17 @@ use std::collections::{HashMap, HashSet};
 ///
 /// A numeric id matches only its canonical text (`CAST(id AS TEXT) = target`), as in the sets.
 fn secret_target(kind: &str, target: &str, by_key: bool) -> String {
-    let by_id = |table: &str, condition: &str| {
+    // The rows of `from` whose `id` is the target and that meet `condition`.
+    let by_id = |from: &str, id: &str, condition: &str| {
         if by_key {
-            format!("EXISTS (SELECT 1 FROM {table} WHERE id = CAST({target} AS INTEGER) AND CAST(id AS TEXT) = {target} AND {condition})")
+            format!(
+                "EXISTS (SELECT 1 FROM {from} WHERE {id} = CAST({target} AS INTEGER) AND CAST({id} AS TEXT) = {target} AND {condition})"
+            )
         } else {
-            format!("{target} IN (SELECT CAST(id AS TEXT) FROM {table} WHERE {condition})")
+            format!("{target} IN (SELECT CAST({id} AS TEXT) FROM {from} WHERE {condition})")
         }
     };
+    // A confidential meeting whose id (text) is `id`.
     let meeting = |id: &str| {
         if by_key {
             format!("EXISTS (SELECT 1 FROM meetings WHERE id = {id} AND confidential <> 0)")
@@ -41,23 +45,16 @@ fn secret_target(kind: &str, target: &str, by_key: bool) -> String {
             format!("{id} IN (SELECT id FROM meetings WHERE confidential <> 0)")
         }
     };
-    let extract = if by_key {
-        format!(
-            "EXISTS (SELECT 1 FROM extracts e JOIN meetings m ON m.id = e.meeting_id \
-               WHERE e.id = CAST({target} AS INTEGER) AND CAST(e.id AS TEXT) = {target} AND m.confidential <> 0)"
-        )
-    } else {
-        format!("{target} IN (SELECT CAST(e.id AS TEXT) FROM extracts e JOIN meetings m ON m.id = e.meeting_id WHERE m.confidential <> 0)")
-    };
     format!(
         "(({kind}='meeting' AND {}) \
           OR ({kind}='project' AND {}) \
           OR ({kind}='note' AND {}) \
-          OR ({kind}='extract' AND {extract}) \
+          OR ({kind}='extract' AND {}) \
           OR ({kind} IN ('action','decision') AND {}))",
         meeting(target),
-        by_id("projects", "confidential <> 0"),
-        by_id("memos", MEMO_CONFIDENTIAL),
+        by_id("projects", "id", "confidential <> 0"),
+        by_id("memos", "id", MEMO_CONFIDENTIAL),
+        by_id("extracts e JOIN meetings m ON m.id = e.meeting_id", "e.id", "m.confidential <> 0"),
         meeting(&format!("substr({target}, 1, instr({target}, '/') - 1)")),
     )
 }
@@ -1238,29 +1235,26 @@ mod tests {
         assert!(db.spread_now().unwrap().is_empty());
     }
 
-    /// A reference is indexed (`reindex_memo`) with exactly the flag the spread gives it: for
-    /// every kind of address, existing or not, both read one rule (`secret_target`, by key for
-    /// the one and by sets for the other).
-    #[test]
-    fn indexing_and_spread_read_one_rule() {
-        let db = Db::open_in_memory().unwrap();
-        meeting(&db, "secret", true);
-        meeting(&db, "open", false);
-        let hidden = project(&db, "Cygne", true);
-        let shown = project(&db, "Hublot", false);
+    /// A confidential and a public target of every kind (and missing ones), for the tests of the
+    /// rule (`secret_target`). Returns the references, then those the rule flags, in that order.
+    fn rule_world(db: &Db) -> (Vec<(LinkKind, String)>, Vec<String>) {
+        meeting(db, "secret", true);
+        meeting(db, "open", false);
+        let hidden = project(db, "Cygne", true);
+        let shown = project(db, "Hublot", false);
         let filed = db.insert_memo(&NewMemo { project_id: Some(shown), ..new("Plan") }).unwrap();
         let secret_note = db.insert_memo(&NewMemo { confidential: true, ..new("Secret") }).unwrap();
         db.with(|c| {
             c.execute("INSERT INTO actions (meeting_id, text) VALUES ('open', 'Relire')", [])?;
             c.execute("INSERT INTO decisions (meeting_id, text) VALUES ('open', 'Geler')", [])?;
             c.execute(
-                "INSERT INTO extracts (meeting_id, created_at, updated_at) VALUES ('open', '2026-03-12T12:00:00Z', '2026-03-12T12:00:00Z')",
+                "INSERT INTO extracts (id, meeting_id, created_at, updated_at) VALUES (1, 'open', '2026-03-12T12:00:00Z', '2026-03-12T12:00:00Z')",
                 [],
             )?;
             // Never made by the core (an extract is not made in a confidential meeting), but the
             // rule still says it.
             c.execute(
-                "INSERT INTO extracts (meeting_id, created_at, updated_at) VALUES ('secret', '2026-03-12T12:00:00Z', '2026-03-12T12:00:00Z')",
+                "INSERT INTO extracts (id, meeting_id, created_at, updated_at) VALUES (2, 'secret', '2026-03-12T12:00:00Z', '2026-03-12T12:00:00Z')",
                 [],
             )
         })
@@ -1285,6 +1279,27 @@ mod tests {
                 refs.push((kind, target.into()));
             }
         }
+        let flagged = vec![
+            "meeting/secret".to_string(),
+            format!("project/{hidden}"),
+            format!("note/{}", secret_note.id),
+            "extract/2".into(),
+            "action/secret/1".into(),
+            "action/secret/42".into(),
+            "decision/secret/1".into(),
+            "decision/secret/42".into(),
+        ];
+        (refs, flagged)
+    }
+
+    /// A reference is indexed (`reindex_memo`) with exactly the flag the spread gives it: for
+    /// every kind of address, existing or not, both read one rule (`secret_target`, by key for
+    /// the one and by sets for the other). The note is indexed before any other row cites the
+    /// same targets, so no flag comes from another note's rows.
+    #[test]
+    fn indexing_and_spread_read_one_rule() {
+        let db = Db::open_in_memory().unwrap();
+        let (refs, expected) = rule_world(&db);
         let flag = |memo: i64, kind: LinkKind, target: &str| -> bool {
             db.with(|c| {
                 c.query_row(
@@ -1295,7 +1310,18 @@ mod tests {
             })
             .unwrap()
         };
-        // One note holds a public row for each, as if indexed before anything was confidential;
+        // A note indexed with a body citing each, and no spread; its flags read before the spread
+        // below can touch them.
+        let indexed = db.insert_memo(&new("Indexé")).unwrap();
+        let body: String = refs.iter().map(|(k, t)| format!("[x](steno:{}/{t})\n", k.as_str())).collect();
+        db.with(|c| {
+            let t = c.unchecked_transaction()?;
+            reindex_memo(&t, indexed.id, &body)?;
+            t.commit()
+        })
+        .unwrap();
+        let by_index: Vec<bool> = refs.iter().map(|(kind, target)| flag(indexed.id, *kind, target)).collect();
+        // Another holds a public row for each, as if indexed before anything was confidential;
         // the spread then flags them.
         let spread_holder = db.insert_memo(&new("Porteur")).unwrap();
         db.with(|c| {
@@ -1309,37 +1335,73 @@ mod tests {
         })
         .unwrap();
         db.spread_now().unwrap();
-        // Another is indexed with a body citing each, and no spread.
-        let indexed = db.insert_memo(&new("Indexé")).unwrap();
-        let body: String = refs.iter().map(|(k, t)| format!("[x](steno:{}/{t})\n", k.as_str())).collect();
-        db.with(|c| {
-            let t = c.unchecked_transaction()?;
-            reindex_memo(&t, indexed.id, &body)?;
-            t.commit()
-        })
-        .unwrap();
         let mut flagged = Vec::new();
-        for (kind, target) in &refs {
+        for ((kind, target), indexed) in refs.iter().zip(by_index) {
             let by_spread = flag(spread_holder.id, *kind, target);
-            assert_eq!(flag(indexed.id, *kind, target), by_spread, "{kind:?} {target}");
+            assert_eq!(indexed, by_spread, "{kind:?} {target}");
             if by_spread {
                 flagged.push(format!("{}/{target}", kind.as_str()));
             }
         }
         // The rule itself, for the record.
-        assert_eq!(
-            flagged,
-            [
-                "meeting/secret".to_string(),
-                format!("project/{hidden}"),
-                format!("note/{}", secret_note.id),
-                "extract/2".into(),
-                "action/secret/1".into(),
-                "action/secret/42".into(),
-                "decision/secret/1".into(),
-                "decision/secret/42".into(),
-            ]
+        assert_eq!(flagged, expected);
+    }
+
+    /// The two SQL forms of the rule (`secret_target`: sets, and lookups by key) keep the same
+    /// rows, compared side by side on every row, addresses no body would hold included (a padded
+    /// or signed id, an action address without its row or without a slash).
+    #[test]
+    fn both_forms_of_the_rule_keep_the_same_rows() {
+        let db = Db::open_in_memory().unwrap();
+        let (refs, mut expected) = rule_world(&db);
+        let secret_note: i64 = db.with(|c| c.query_row("SELECT id FROM memos WHERE confidential=1", [], |r| r.get(0))).unwrap();
+        let hidden: i64 = db.with(|c| c.query_row("SELECT id FROM projects WHERE confidential=1", [], |r| r.get(0))).unwrap();
+        let mut rows: Vec<(String, String)> = refs.into_iter().map(|(k, t)| (k.as_str().to_string(), t)).collect();
+        for (kind, target) in [
+            ("note", format!("00{secret_note}")),
+            ("note", format!("+{secret_note}")),
+            ("project", format!(" {hidden}")),
+            ("project", format!("{hidden}.0")),
+            ("extract", "2.0".into()),
+            ("extract", "02".into()),
+            ("action", "secret".into()),
+            ("action", "secret/".into()),
+            ("decision", "/secret".into()),
+            ("person", "secret".into()),
+        ] {
+            rows.push((kind.into(), target));
+        }
+        expected.push("action/secret/".into());
+        let holder = db.insert_memo(&new("Porteur")).unwrap();
+        db.with(|c| {
+            for (kind, target) in &rows {
+                c.execute(
+                    "INSERT INTO memo_links (memo_id, kind, target, embed, confidential) VALUES (?1, ?2, ?3, 0, 0)",
+                    rusqlite::params![holder.id, kind, target],
+                )?;
+            }
+            Ok(())
+        })
+        .unwrap();
+        let (kind, target) = ("memo_links.kind", "memo_links.target");
+        let sql = format!(
+            "SELECT kind, target, {} AS by_sets, {} AS by_key FROM memo_links WHERE memo_id=?1",
+            secret_target(kind, target, false),
+            secret_target(kind, target, true)
         );
+        let compared: Vec<(String, String, bool, bool)> =
+            db.with(|c| c.prepare(&sql)?.query_map([holder.id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?.collect()).unwrap();
+        assert_eq!(compared.len(), rows.len());
+        let mut flagged = Vec::new();
+        for (kind, target, by_sets, by_key) in compared {
+            assert_eq!(by_key, by_sets, "{kind}/{target}");
+            if by_sets {
+                flagged.push(format!("{kind}/{target}"));
+            }
+        }
+        flagged.sort();
+        expected.sort();
+        assert_eq!(flagged, expected);
     }
 
     #[test]

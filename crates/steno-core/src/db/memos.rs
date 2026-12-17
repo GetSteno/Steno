@@ -127,6 +127,21 @@ fn memo_conditions(f: &MemoFilter, fts_joined: bool) -> Option<(String, Vec<Valu
     Some((sql, args))
 }
 
+/// The statement of [`Db::list_memo_summaries`] for `f` and its arguments; `None` when nothing can
+/// match.
+fn summaries_query(f: &MemoFilter, store: MemoStore) -> Option<(String, Vec<Value>)> {
+    let ranked = f.ranked && f.query.is_some();
+    let (conditions, mut args) = memo_conditions(f, ranked)?;
+    let (from, order) = if ranked {
+        ("memos_fts JOIN memos m ON m.id = memos_fts.rowid", "bm25(memos_fts), m.updated_at DESC, m.id DESC")
+    } else {
+        ("memos m", "m.updated_at DESC, m.id DESC")
+    };
+    let mut sql = format!("SELECT {} FROM {from} WHERE 1=1{conditions}", summary_cols(store));
+    push_paging(f, order, &mut sql, &mut args);
+    Some((sql, args))
+}
+
 /// Adds to `sql` the paging of `f` after its conditions: `after` (the notes after that one in the
 /// order `updated_at DESC, id DESC`, ranked or not), then `LIMIT` (none when unset) and `OFFSET`.
 /// `order`: the `ORDER BY` to put between them.
@@ -439,17 +454,9 @@ impl Db {
     /// (`updated_at`, then `id`, both descending), or best match first when `f.ranked` and
     /// `f.query`. `after`, `offset` and `limit` (unlimited when unset) applied as given.
     pub fn list_memo_summaries(&self, f: &MemoFilter) -> Result<Vec<MemoSummary>> {
-        let ranked = f.ranked && f.query.is_some();
-        let Some((conditions, mut args)) = memo_conditions(f, ranked) else { return Ok(Vec::new()) };
         self.with(|c| {
             let store = memo_store(c)?;
-            let (from, order) = if ranked {
-                ("memos_fts JOIN memos m ON m.id = memos_fts.rowid", "bm25(memos_fts), m.updated_at DESC, m.id DESC")
-            } else {
-                ("memos m", "m.updated_at DESC, m.id DESC")
-            };
-            let mut sql = format!("SELECT {} FROM {from} WHERE 1=1{conditions}", summary_cols(store));
-            push_paging(f, order, &mut sql, &mut args);
+            let Some((sql, args)) = summaries_query(f, store) else { return Ok(Vec::new()) };
             let mut st = c.prepare_cached(&sql)?;
             let rows = st.query_map(params_from_iter(args.iter()), summary_row(store))?;
             rows.collect::<rusqlite::Result<Vec<MemoSummary>>>()
@@ -488,6 +495,30 @@ mod tests {
 
     fn set_updated(db: &Db, id: i64, at: &str) {
         db.with(|c| c.execute("UPDATE memos SET updated_at=?2 WHERE id=?1", rusqlite::params![id, at])).unwrap();
+    }
+
+    /// A project's list walks `memos_project_updated` in the list's order and stops at the page:
+    /// no scan of the notes and no sort, on the first page and after a cursor (#1111).
+    #[test]
+    fn a_project_list_walks_its_index() {
+        let db = Db::open_in_memory().unwrap();
+        let after = MemoCursor { updated_at: "2026-03-12T12:00:00Z".into(), id: 7 };
+        for f in [
+            MemoFilter { project_id: Some(1), limit: Some(51), ..Default::default() },
+            MemoFilter { project_id: Some(1), limit: Some(51), after: Some(after), ..Default::default() },
+        ] {
+            let (sql, args) = summaries_query(&f, MemoStore::Current).unwrap();
+            let plan: Vec<String> = db
+                .with(|c| {
+                    let mut st = c.prepare(&format!("EXPLAIN QUERY PLAN {sql}"))?;
+                    let rows = st.query_map(params_from_iter(args.iter()), |r| r.get(3))?;
+                    rows.collect()
+                })
+                .unwrap();
+            let main = plan.first().cloned().unwrap_or_default();
+            assert!(main.starts_with("SEARCH m USING INDEX memos_project_updated (project_id=?"), "{plan:?}");
+            assert!(!plan.iter().any(|p| p.starts_with("SCAN m") || p.contains("TEMP B-TREE")), "{plan:?}");
+        }
     }
 
     #[test]
