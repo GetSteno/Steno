@@ -682,7 +682,7 @@ the maintainer.
 
 - **Date**: 2026-12-17
 - **Status**: accepted — implementation in progress (#1104; #1109, #1112 and #1113 are merged,
-  the repositioning of the texts is the third pull request)
+  and the repositioning pull request updates the texts)
 - **Replaces**: the framing of `PLAN.md` (a meeting assistant) and the README's and the app's
   descriptions of Sténo as a meeting assistant. Extends D-013. Nothing else in `PLAN.md` or
   `AGENTS.md` changes.
@@ -697,7 +697,7 @@ and package metadata, CLI help) opened on meetings.
 ### Decision
 
 1. Notes come first in the interface: the home screen is « Aujourd’hui », « Notes » comes before
-   « Meetings » in the sidebar, and a meeting page reads as one document with the transcript in a
+   « Réunions » in the sidebar, and a meeting page reads as one document with the transcript in a
    side panel.
 2. Notes come first in every description: the README (`README.md` and `README.fr.md`), the app,
    the Linux packages and desktop entries, the `steno` command's help, the GitHub description and
@@ -713,7 +713,8 @@ and package metadata, CLI help) opened on meetings.
 - Done in the pull request that records this decision: `README.md` and `README.fr.md`
   (introduction), the short description in `tauri.conf.json`, `app/src-tauri/Cargo.toml`, the
   `.desktop` files and the CLI help (and its test), `docs/HANDOFF.md`.
-- Still to do by hand by the maintainer: the GitHub repository description and the website.
+- After this pull request is merged: the GitHub description of GetSteno/Steno (`gh repo edit`)
+  and a pull request on the website, which the maintainer merges and deploys.
 - The release notes say that Sténo now presents itself as notes and meetings.
 
 ### Related

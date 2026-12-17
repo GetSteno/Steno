@@ -9,16 +9,16 @@
 Sténo keeps your notes, transcribes your meetings and writes sourced summaries of them;
 everything stays on your Mac or Linux computer (Debian, Ubuntu).
 
-Notes come first. The home screen, « Aujourd’hui » ("Today" in English), starts with a
-field to jot a note, then shows your day, your open actions and your recent notes. Notes are written in Markdown and can cite
-meetings, extracts, people, projects, actions, decisions and other notes. When a call starts
-(Teams, Slack, Zoom, Webex, Discord, FaceTime, Google Meet…) or you meet in person, Sténo
-transcribes it, and the meeting page reads as one document, with the transcript in a side
-panel. Each decision and action of a summary points at the sentences it comes from. Sténo also
-answers your spoken questions by searching your code, Jira, Confluence or Datadog. It uses the
-AI agent you already have (Claude Code, Codex, Gemini CLI, OpenCode…), with your own
-subscription, or a local model that works offline. Audio and transcription never leave your
-computer, and **Sténo never publishes anything**: it reads, you publish.
+Notes come first. The home screen, "Today", starts with a field to jot a note, then shows your day,
+your open actions and your recent notes. Notes are written in Markdown and can cite meetings,
+extracts, people, projects, actions, decisions and other notes. When you start listening during a
+call (Teams, Slack, Zoom, Webex, Discord, FaceTime, Google Meet…) or an in-person meeting, Sténo
+transcribes it, and the meeting page reads as one document, with the transcript in a side panel.
+Each decision and action of a summary points at the sentences it comes from. Sténo also answers your
+spoken questions by searching your code, Jira, Confluence or Datadog. It uses the AI agent you
+already have (Claude Code, Codex, Gemini CLI, OpenCode…), with your own subscription, or a local
+model that works offline. Audio and transcription never leave your computer, and **Sténo never
+publishes anything**: it reads, you publish.
 
 *One-minute tour:*
 
