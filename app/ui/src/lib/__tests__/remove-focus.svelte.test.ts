@@ -142,7 +142,7 @@ describe('removing an item keeps the focus in the list', () => {
 
   it('a note', async () => {
     const detail = $state({ meeting, notes: [note(1, 'First synthetic note'), note(2, 'Second synthetic note')] } as unknown as MeetingDetail);
-    component = mount(NotesTab, { target, props: { detail } });
+    component = mount(NotesTab, { target, props: { detail, onopenat: () => {} } });
     flushSync();
     const deletes = () => [...target.querySelectorAll<HTMLElement>('[aria-label="Supprimer la note"]')];
     await press(deletes()[0]);

@@ -12,6 +12,7 @@
     detail,
     focusId,
     sourceIds,
+    at,
     expanded = $bindable(false),
     focusHeading = false,
     onclose,
@@ -19,6 +20,8 @@
     detail: MeetingDetail;
     focusId?: string;
     sourceIds?: string;
+    /** A note's time (`?at=`): the transcript opens at the sentence said then. */
+    at?: string;
     /** The panel takes the whole page pane, the document is hidden. */
     expanded?: boolean;
     /** Opened by the toggle: the focus goes to the panel's heading. */
@@ -73,7 +76,7 @@
     <button class="btn ghost icon sm" aria-label={t('Fermer la transcription')} title={t('Fermer la transcription')} onclick={onclose}><Icon name="x" size={15} /></button>
   </div>
   <div class="pbody scroll">
-    <TranscriptTab {detail} {focusId} {sourceIds} />
+    <TranscriptTab {detail} {focusId} {sourceIds} {at} />
   </div>
 </aside>
 

@@ -10,6 +10,7 @@
   import { stenoShareItem } from '../../lib/stenoFiles.svelte';
   import Menu, { type MenuItem } from '../../lib/components/Menu.svelte';
   import { initial, speakerColor, speakerName } from '../../lib/components/speakers';
+  import { segmentAt } from '../../lib/segmentAt';
   import Icon from '../../lib/components/Icon.svelte';
   import { t, tn } from '../../lib/i18n.svelte';
   import { SegmentDeletes } from '../../lib/segmentDeletes.svelte';
@@ -20,9 +21,11 @@
   import SpeakingTime from './SpeakingTime.svelte';
 
   // `focusId`: the sentence to open at (`?segment=<id>`, a Search result).
+  // `at`: a note's time (`?at=<RFC 3339>`), used when there is no `focusId`: the first sentence said
+  // at or after it, or the top when there is none.
   // `sourceIds`: the sentences a decision or an action comes from (`?sources=3,4`, from the Summary
   // tab), highlighted while the address names them.
-  let { detail, focusId, sourceIds }: { detail: MeetingDetail; focusId?: string; sourceIds?: string } = $props();
+  let { detail, focusId, sourceIds, at }: { detail: MeetingDetail; focusId?: string; sourceIds?: string; at?: string } = $props();
   const sources = $derived(new Set((sourceIds ?? '').split(',').map((x) => x.trim()).filter(Boolean)));
   const m = $derived(detail.meeting);
   // The id string, not `m.id`: the page replaces `detail` on every reload, and an effect reading
@@ -346,9 +349,16 @@
   let flashed = $state<number | null>(null);
   let flashTimer: ReturnType<typeof setTimeout> | undefined;
   let revealed: string | undefined;
+  let atFor: string | undefined;
   $effect(() => {
-    const id = focusId;
-    if (!loaded || !outlineLoaded || !id || id === revealed || !visible.some((s) => String(s.id) === id)) return;
+    if (!loaded || !outlineLoaded) return;
+    let id = focusId;
+    if (!id && at && atFor !== at) {
+      // A note's time: looked up once, so a sentence arriving later does not move the view.
+      atFor = at;
+      id = String(segmentAt(visible, at) ?? '');
+    }
+    if (!id || id === revealed || !visible.some((s) => String(s.id) === id)) return;
     revealed = id;
     untrack(() => void reveal(Number(id)));
   });

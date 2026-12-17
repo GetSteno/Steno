@@ -8,7 +8,7 @@ const SECTIONS: Record<string, MeetingSection> = { notes: 'notes', report: 'repo
 
 /**
  * What a meeting route opens: `tab=transcript` opens the transcript panel (its `segment` and
- * `sources` are read by the panel), `tab=report`, `notes` or `requests` scroll the document to that
+ * `sources` or `at` are read by the panel), `tab=report`, `notes` or `requests` scroll the document to that
  * section, and anything else opens the document at the top.
  */
 export function meetingTarget(query: Record<string, string>): MeetingTarget {

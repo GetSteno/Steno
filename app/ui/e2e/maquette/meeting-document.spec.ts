@@ -390,6 +390,40 @@ test.describe('meeting page as one document', () => {
     await expect(heading(page, 'requests')).toBeAttached();
   });
 
+  test("a note's time opens the transcript at that moment", async ({ page }) => {
+    await open(page);
+    // The first note is at 287 s into the meeting: the first sentence said after it is « Dernier point ».
+    const at = detail(page).getByRole('button', { name: /^Voir la transcription à \d{2}:\d{2}$/ }).first();
+    await at.click();
+    await expect(panel(page)).toBeVisible();
+    await expect(page).toHaveURL(/tab=transcript&at=/);
+    const sentence = panel(page).locator('li.seg', { hasText: 'Dernier point : la mise en production' });
+    await expect(sentence).toBeFocused();
+    await expect(sentence).toHaveClass(/flash/);
+    // Closing clears the time: opening the panel again starts at the top.
+    await panel(page).getByRole('button', { name: 'Fermer la transcription' }).click();
+    await expect(page).not.toHaveURL(/at=/);
+  });
+
+  test('a note after the last sentence opens the panel at the top', async ({ page }) => {
+    // Late in the day, so that the note added now is after the meeting (and its last sentence).
+    const late = new Date();
+    late.setHours(18, 0, 0, 0);
+    await page.clock.install({ time: late });
+    await open(page);
+    const add = detail(page).getByRole('textbox', { name: 'Nouvelle note' });
+    await add.fill('Une note prise après la réunion.');
+    await detail(page).getByRole('button', { name: 'Ajouter', exact: true }).click();
+    const last = detail(page).getByRole('button', { name: /^Voir la transcription à \d{2}:\d{2}$/ }).last();
+    await expect(detail(page).locator('textarea.note').last()).toHaveValue('Une note prise après la réunion.');
+    await last.click();
+    await expect(panel(page)).toBeVisible();
+    await expect(panel(page).locator('li.seg').first()).toBeVisible();
+    await expect(panel(page).locator('li.seg.flash')).toHaveCount(0);
+    await expect(panel(page).locator('li.seg:focus')).toHaveCount(0);
+    expect(await panel(page).locator('.pbody').evaluate((el) => el.scrollTop)).toBe(0);
+  });
+
   test('planned meeting: no Transcription button', async ({ page }) => {
     await page.goto('/#/meetings');
     await expect(page.getByRole('region', { name: 'Liste des réunions' })).toBeVisible();

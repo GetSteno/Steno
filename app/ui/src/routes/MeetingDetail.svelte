@@ -145,18 +145,18 @@
     });
   });
 
-  /** Opens the panel at the top, in a new history entry, so Back closes it. */
-  function openPanel() {
+  /** Opens the panel (at the top, or at `extra`'s `at`), in a new history entry, so Back closes it. */
+  function openPanel(extra: Record<string, string> = {}) {
     focusPanelHeading = true;
     // Opened on a section route (`?tab=report`): that entry first loses its section, or Back would
     // land on it again and scroll the document back to that section.
     if (section) setQuery({ tab: null, request: null });
-    const { request: _r, segment: _s, sources: _o, ...rest } = router.route.query;
-    navigate(`${router.route.path}?${new URLSearchParams({ ...rest, tab: 'transcript' })}`);
+    const { request: _r, segment: _s, sources: _o, at: _a, ...rest } = router.route.query;
+    navigate(`${router.route.path}?${new URLSearchParams({ ...rest, tab: 'transcript', ...extra })}`);
   }
   /** Closes the panel; the document stays where it is. */
   function closePanel() {
-    setQuery({ tab: null, segment: null, sources: null });
+    setQuery({ tab: null, segment: null, sources: null, at: null });
   }
 
   async function rename() {
@@ -388,7 +388,7 @@
       {:else}
         <section id="notes" class="sec" aria-labelledby="notes-title">
           <h2 id="notes-title" class="sec-h">{t('Mes notes')}</h2>
-          <NotesTab {detail} />
+          <NotesTab {detail} onopenat={(at) => openPanel({ at })} />
         </section>
         <section id="report" class="sec" aria-labelledby="report-title">
           <h2 id="report-title" class="sec-h">{t('Compte rendu')}</h2>
@@ -407,6 +407,7 @@
         {detail}
         focusId={router.route.query.segment}
         sourceIds={router.route.query.sources}
+        at={router.route.query.at}
         focusHeading={focusPanelHeading}
         bind:expanded
         onclose={closePanel}

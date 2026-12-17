@@ -485,6 +485,7 @@ const en: Record<string, string> = {
   'Moment marqué': 'Marked moment',
   'Moment marqué — ajouter un libellé': 'Marked moment — add a label',
   'Moment marqué à {time}': 'Moment marked at {time}',
+  'Voir la transcription à {time}': 'See the transcript at {time}',
   'Notes prises pendant la réunion': 'Notes taken during the meeting',
 
   // Notepad on the Live screen and in the island (#944)

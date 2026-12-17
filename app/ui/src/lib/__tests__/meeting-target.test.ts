@@ -20,6 +20,10 @@ describe('meetingTarget', () => {
     expect(meetingTarget({ tab: 'transcript', segment: '12', sources: '12,13' })).toEqual({ panel: true, section: null });
   });
 
+  it('opens the transcript panel for a note time (tab=transcript&at=…)', () => {
+    expect(meetingTarget({ tab: 'transcript', at: '2026-12-17T09:31:00+01:00' })).toEqual({ panel: true, section: null });
+  });
+
   it('scrolls to the requests for tab=requests', () => {
     expect(meetingTarget({ tab: 'requests', request: 'r1' })).toEqual({ panel: false, section: 'requests' });
   });
