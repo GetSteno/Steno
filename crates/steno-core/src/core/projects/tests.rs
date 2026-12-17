@@ -349,6 +349,8 @@ fn open_items_carried_to_the_next_report() {
         replaced: &[],
         chapters: &[],
         suggestions: &[],
+        decision_sources: &[],
+        action_sources: &[],
     };
     db.save_summary(&summary).unwrap();
     assert_eq!(db.actions("w1").unwrap()[0].due.as_deref(), Some("lundi"));
@@ -1455,6 +1457,8 @@ fn regenerating_a_summary_keeps_the_progress_of_its_actions() {
         replaced: &[],
         chapters: &[],
         suggestions: &[],
+        decision_sources: &[],
+        action_sources: &[],
     })
     .unwrap();
     assert_eq!(db.actions("s1").unwrap()[1].due.as_deref(), Some("vendredi"));

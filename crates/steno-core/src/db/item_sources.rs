@@ -1,8 +1,9 @@
 //! The transcript sentences a decision or an action comes from (`decision_sources`,
-//! `action_sources`, migration 034). Written by the summary job; read here with the item.
+//! `action_sources`, migration 034). Written here for the summary job (`Db::save_summary`), read with
+//! the item.
 
 use crate::model::ItemSource;
-use rusqlite::Connection;
+use rusqlite::{Connection, Transaction, params};
 use std::collections::HashMap;
 
 /// The table of one kind of item.
@@ -49,4 +50,25 @@ pub(super) fn item_sources(c: &Connection, table: SourceTable, ids: &[i64]) -> r
         source.t1 = [source.t1, t1.or(t0).filter(|t| t.is_finite())].into_iter().flatten().reduce(f64::max);
     }
     Ok(sources)
+}
+
+/// Replaces the sources of the row `row_id` by `segment_ids` (empty: none). A sentence of another
+/// meeting, an aside or an echo is left out: same barrier as `chapters::replace_outline`.
+pub(super) fn replace_item_sources(
+    t: &Transaction<'_>,
+    meeting_id: &str,
+    table: SourceTable,
+    row_id: i64,
+    segment_ids: &[i64],
+) -> rusqlite::Result<()> {
+    let (name, column) = table.names();
+    t.prepare_cached(&format!("DELETE FROM {name} WHERE {column}=?1"))?.execute([row_id])?;
+    let mut insert = t.prepare_cached(&format!(
+        "INSERT OR IGNORE INTO {name} ({column}, segment_id) \
+         SELECT ?1, id FROM segments WHERE id=?2 AND meeting_id=?3 AND private=0 AND is_echo=0"
+    ))?;
+    for segment_id in segment_ids {
+        insert.execute(params![row_id, segment_id, meeting_id])?;
+    }
+    Ok(())
 }

@@ -233,6 +233,8 @@ fn a_confidential_meeting_gets_no_suggestion_and_no_remote_chapters() {
             replaced: &[],
             chapters: &[NewChapter { segment_id: s[0].id, title: "Devis".into() }],
             suggestions: &[NewSuggestion { title: "Le devis".into(), segment_ids: vec![s[0].id] }],
+            decision_sources: &[],
+            action_sources: &[],
         })
     };
     assert!(save(false).is_err(), "a remote agent's summary is refused");
@@ -284,6 +286,8 @@ fn the_database_anchors_nothing_at_an_aside_or_elsewhere() {
             NewSuggestion { title: "Aparté".into(), segment_ids: vec![s[3].id] },
             NewSuggestion { title: "Mêlé".into(), segment_ids: vec![s[2].id, s[3].id, elsewhere.id] },
         ],
+        decision_sources: &[],
+        action_sources: &[],
     })
     .unwrap();
     assert_eq!(titles(&core), [("Recrutement".to_string(), s[4].id)]);

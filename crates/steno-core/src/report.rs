@@ -1113,6 +1113,9 @@ async fn write(inner: &Inner, meeting: &Meeting, limit: Option<&RunOrigin>, supe
             replaced: &replaced_decisions(&parsed.replaces, &standing_ids),
             chapters: &chapters,
             suggestions: &suggestions,
+            // Wired in with the summary's moments (#1099).
+            decision_sources: &[],
+            action_sources: &[],
         })
         .map_err(|e| SourcesChanged::with_origin(e, origin.clone()))?;
     for (label, name) in proposed_names(&speakers, &parsed.speakers) {

@@ -1,7 +1,7 @@
 //! Reports, references, decisions, actions and drafts.
 
 use super::Db;
-use super::item_sources::{SourceTable, item_sources};
+use super::item_sources::{SourceTable, item_sources, replace_item_sources};
 use super::rows::{action_row, b, report_row};
 use crate::action_check::Check;
 use crate::core::RunScope;
@@ -24,8 +24,17 @@ fn ids_of<T>(items: &[T], id: impl Fn(&T) -> i64) -> Vec<i64> {
     items.iter().map(id).collect()
 }
 
+/// Fills the `source` of the decisions that have one.
+fn decisions_with_sources(c: &rusqlite::Connection, mut decisions: Vec<Decision>) -> rusqlite::Result<Vec<Decision>> {
+    let mut sources = item_sources(c, SourceTable::Decisions, &ids_of(&decisions, |d| d.id))?;
+    for d in &mut decisions {
+        d.source = sources.remove(&d.id);
+    }
+    Ok(decisions)
+}
+
 /// Fills the `source` of the actions that have one.
-fn with_sources(c: &rusqlite::Connection, mut actions: Vec<Action>) -> rusqlite::Result<Vec<Action>> {
+fn actions_with_sources(c: &rusqlite::Connection, mut actions: Vec<Action>) -> rusqlite::Result<Vec<Action>> {
     let mut sources = item_sources(c, SourceTable::Actions, &ids_of(&actions, |a| a.id))?;
     for a in &mut actions {
         a.source = sources.remove(&a.id);
@@ -77,6 +86,10 @@ pub(crate) struct NewSummary<'a> {
     /// meeting's.
     pub chapters: &'a [super::NewChapter],
     pub suggestions: &'a [super::NewSuggestion],
+    /// The sentences each decision comes from, by position in `decisions`; missing or empty: none.
+    pub decision_sources: &'a [Vec<i64>],
+    /// The sentences each of the meeting's own actions comes from, by position in `actions`.
+    pub action_sources: &'a [Vec<i64>],
 }
 
 /// A version of a summary as the tables hold it: `report_versions`, and `reports` for the current one.
@@ -211,7 +224,8 @@ fn action_match(held: &HeldAction, new: &NewAction) -> Option<f64> {
 /// wording, owner (when one is given) and due date, except a due date a later meeting moved
 /// (`due_restated`), and loses the agent's check, as a new row would. The other new actions are
 /// inserted; the rows left over are deleted, except those the user added (`source = 'user'`).
-fn replace_actions<'a>(t: &Transaction<'_>, meeting_id: &str, actions: impl Iterator<Item = &'a NewAction>) -> rusqlite::Result<()> {
+/// Returns the row of each action, in the order given.
+fn replace_actions<'a>(t: &Transaction<'_>, meeting_id: &str, actions: impl Iterator<Item = &'a NewAction>) -> rusqlite::Result<Vec<i64>> {
     let held: Vec<HeldAction> = {
         let mut st =
             t.prepare("SELECT id, owner, COALESCE(text, ''), source FROM actions WHERE meeting_id=?1 AND merged_from IS NULL ORDER BY id")?;
@@ -238,43 +252,102 @@ fn replace_actions<'a>(t: &Transaction<'_>, meeting_id: &str, actions: impl Iter
     for (h, _) in held.iter().zip(&taken).filter(|(h, taken)| !**taken && !h.by_user) {
         t.execute("DELETE FROM actions WHERE id=?1", [h.id])?;
     }
+    let mut rows = Vec::with_capacity(actions.len());
     for (NewAction { owner, text, due }, row) in actions.iter().zip(row_of) {
-        match row {
-            Some(id) => t.execute(
-                "UPDATE actions SET owner=COALESCE(?2, owner), text=?3, due=CASE WHEN due_restated=0 THEN ?4 ELSE due END, \
-                 check_status=NULL, check_evidence=NULL, check_url=NULL, checked_at=NULL WHERE id=?1",
-                params![id, owner, text, due],
-            )?,
-            None => t.execute(
-                "INSERT INTO actions (meeting_id, owner, text, due, status) VALUES (?1,?2,?3,?4,'open')",
-                params![meeting_id, owner, text, due],
-            )?,
-        };
+        rows.push(match row {
+            Some(id) => {
+                t.execute(
+                    "UPDATE actions SET owner=COALESCE(?2, owner), text=?3, due=CASE WHEN due_restated=0 THEN ?4 ELSE due END, \
+                     check_status=NULL, check_evidence=NULL, check_url=NULL, checked_at=NULL WHERE id=?1",
+                    params![id, owner, text, due],
+                )?;
+                id
+            }
+            None => {
+                t.execute(
+                    "INSERT INTO actions (meeting_id, owner, text, due, status) VALUES (?1,?2,?3,?4,'open')",
+                    params![meeting_id, owner, text, due],
+                )?;
+                t.last_insert_rowid()
+            }
+        });
     }
-    Ok(())
+    Ok(rows)
 }
+
+/// The row of each decision and each action a summary gave, by position in its `decisions` and
+/// `actions`: `None` for one left out as a merged file's.
+type ItemRows = (Vec<Option<i64>>, Vec<Option<i64>>);
 
 /// Replaces the meeting's decisions and actions, except those a merged `.steno` file added
 /// (`merged_from`): they stay, and the new ones that are the same (`crate::share::merge::Items`) are
 /// left out. A decision written again keeps its row (see [`replace_decisions`]).
-fn replace_decisions_actions(t: &Transaction<'_>, meeting_id: &str, decisions: &[String], actions: &[NewAction]) -> rusqlite::Result<()> {
+///
+/// Returns the row of each decision and each action ([`ItemRows`]).
+fn replace_decisions_actions(
+    t: &Transaction<'_>,
+    meeting_id: &str,
+    decisions: &[String],
+    actions: &[NewAction],
+) -> rusqlite::Result<ItemRows> {
     let now = now_iso();
     let (merged_decisions, merged_actions) = (merged_items(t, "decisions", meeting_id)?, merged_items(t, "actions", meeting_id)?);
-    replace_decisions(t, meeting_id, decisions.iter().filter(|d| !merged_decisions.has(d)), &now)?;
-    replace_actions(t, meeting_id, actions.iter().filter(|a| !merged_actions.has(&a.text)))?;
+    let kept_decisions: Vec<bool> = decisions.iter().map(|d| !merged_decisions.has(d)).collect();
+    let kept_actions: Vec<bool> = actions.iter().map(|a| !merged_actions.has(&a.text)).collect();
+    let decision_rows = replace_decisions(t, meeting_id, kept_items(decisions, &kept_decisions), &now)?;
+    let action_rows = replace_actions(t, meeting_id, kept_items(actions, &kept_actions))?;
+    Ok((aligned(&kept_decisions, decision_rows), aligned(&kept_actions, action_rows)))
+}
+
+/// The items whose `keep` is true.
+fn kept_items<'a, T>(items: &'a [T], keep: &'a [bool]) -> impl Iterator<Item = &'a T> {
+    items.iter().zip(keep).filter(|(_, k)| **k).map(|(item, _)| item)
+}
+
+/// The rows of the kept items (`rows`, in order) back at their items' positions; `None` for an item
+/// left out.
+fn aligned(keep: &[bool], rows: Vec<i64>) -> Vec<Option<i64>> {
+    let mut rows = rows.into_iter();
+    keep.iter().map(|k| if *k { rows.next() } else { None }).collect()
+}
+
+/// The sentences at position `i` of a summary's sources; none when the list is shorter.
+fn source_at(sources: &[Vec<i64>], i: usize) -> &[i64] {
+    sources.get(i).map_or(&[], Vec::as_slice)
+}
+
+/// Writes the sources of the decisions and actions a summary just wrote (their rows by position,
+/// from [`replace_decisions_actions`]). A decision takes its own (none clears them). An action takes its
+/// own when it has some; given none, it loses its old ones, except one the user added
+/// (`source = 'user'`), which keeps those it has. The rows the summary did not write are untouched.
+fn save_item_sources(t: &Transaction<'_>, s: &NewSummary<'_>, (decision_rows, action_rows): ItemRows) -> rusqlite::Result<()> {
+    for (i, row) in decision_rows.into_iter().enumerate() {
+        if let Some(id) = row {
+            replace_item_sources(t, s.meeting_id, SourceTable::Decisions, id, source_at(s.decision_sources, i))?;
+        }
+    }
+    for (i, row) in action_rows.into_iter().enumerate() {
+        let Some(id) = row else { continue };
+        let segment_ids = source_at(s.action_sources, i);
+        let by_user = || t.query_row("SELECT source = 'user' FROM actions WHERE id=?1", [id], |r| r.get::<_, bool>(0));
+        if !segment_ids.is_empty() || !by_user()? {
+            replace_item_sources(t, s.meeting_id, SourceTable::Actions, id, segment_ids)?;
+        }
+    }
     Ok(())
 }
 
 /// The meeting's decisions become `decisions` (those a merged file added aside). Each one takes the
 /// first row left whose text is the same once normalized (`crate::text::normalize`): the row keeps
 /// its id, date and the mark of a later meeting that replaced it (`replaced_in`), and takes the new
-/// wording. The others are inserted, and the rows left over are deleted.
+/// wording. The others are inserted, and the rows left over are deleted. Returns the row of each
+/// decision, in the order given.
 fn replace_decisions<'a>(
     t: &Transaction<'_>,
     meeting_id: &str,
     decisions: impl Iterator<Item = &'a String>,
     now: &str,
-) -> rusqlite::Result<()> {
+) -> rusqlite::Result<Vec<i64>> {
     let mut left: Vec<(i64, String)> = {
         let mut st = t.prepare("SELECT id, COALESCE(text, '') FROM decisions WHERE meeting_id=?1 AND merged_from IS NULL ORDER BY id")?;
         let rows = st.query_map([meeting_id], |r| Ok((r.get::<_, i64>(0)?, crate::text::normalize(&r.get::<_, String>(1)?))))?;
@@ -289,13 +362,20 @@ fn replace_decisions<'a>(
     for (id, _) in left {
         t.execute("DELETE FROM decisions WHERE id=?1", [id])?;
     }
+    let mut rows = Vec::with_capacity(kept.len());
     for (d, id) in kept {
-        match id {
-            Some(id) => t.execute("UPDATE decisions SET text=?2 WHERE id=?1", params![id, d])?,
-            None => t.execute("INSERT INTO decisions (meeting_id, text, created_at) VALUES (?1,?2,?3)", params![meeting_id, d, now])?,
-        };
+        rows.push(match id {
+            Some(id) => {
+                t.execute("UPDATE decisions SET text=?2 WHERE id=?1", params![id, d])?;
+                id
+            }
+            None => {
+                t.execute("INSERT INTO decisions (meeting_id, text, created_at) VALUES (?1,?2,?3)", params![meeting_id, d, now])?;
+                t.last_insert_rowid()
+            }
+        });
     }
-    Ok(())
+    Ok(rows)
 }
 
 fn set_replaced_decisions(t: &Transaction<'_>, meeting_id: &str, replaced: &[ReplacedDecision]) -> rusqlite::Result<()> {
@@ -338,7 +418,8 @@ impl Db {
                     params![id, text, due],
                 )?;
             }
-            replace_decisions_actions(t, s.meeting_id, s.decisions, s.actions)?;
+            let rows = replace_decisions_actions(t, s.meeting_id, s.decisions, s.actions)?;
+            save_item_sources(t, s, rows)?;
             set_replaced_decisions(t, s.meeting_id, s.replaced)?;
             super::chapters::replace_outline(t, s.meeting_id, s.chapters, s.suggestions)?;
             Ok(version)
@@ -483,7 +564,7 @@ impl Db {
     /// Replaces a meeting's decisions and the actions its summary wrote, keeping the user's progress
     /// on those actions: done marks, due dates a later meeting moved, actions the user noted.
     pub fn replace_decisions_actions(&self, meeting_id: &str, decisions: &[String], actions: &[NewAction]) -> Result<()> {
-        self.tx(|t| replace_decisions_actions(t, meeting_id, decisions, actions))
+        self.tx(|t| replace_decisions_actions(t, meeting_id, decisions, actions).map(|_| ()))
     }
 
     /// Adds an action the user noted (by voice or typed while listening): a summary written again
@@ -515,12 +596,7 @@ impl Db {
                     source: None,
                 })
             })?;
-            let mut decisions = rows.collect::<rusqlite::Result<Vec<_>>>()?;
-            let mut sources = item_sources(c, SourceTable::Decisions, &ids_of(&decisions, |d| d.id))?;
-            for d in &mut decisions {
-                d.source = sources.remove(&d.id);
-            }
-            Ok(decisions)
+            decisions_with_sources(c, rows.collect::<rusqlite::Result<Vec<_>>>()?)
         })
     }
 
@@ -565,12 +641,7 @@ impl Db {
                     source: None,
                 })
             })?;
-            let mut decisions = rows.collect::<rusqlite::Result<Vec<_>>>()?;
-            let mut sources = item_sources(c, SourceTable::Decisions, &ids_of(&decisions, |d| d.id))?;
-            for d in &mut decisions {
-                d.source = sources.remove(&d.id);
-            }
-            Ok(decisions)
+            decisions_with_sources(c, rows.collect::<rusqlite::Result<Vec<_>>>()?)
         })
     }
 
@@ -611,7 +682,7 @@ impl Db {
                  FROM actions WHERE meeting_id=?1 ORDER BY id",
             )?;
             let rows = st.query_map([meeting_id], action_row)?;
-            with_sources(c, rows.collect::<rusqlite::Result<Vec<_>>>()?)
+            actions_with_sources(c, rows.collect::<rusqlite::Result<Vec<_>>>()?)
         })
     }
 
@@ -645,7 +716,7 @@ impl Db {
                  ORDER BY a.status='done', unixepoch(m.started_at) DESC, a.id",
             )?;
             let rows = st.query_map(params![f.status, f.owner, f.from, f.to, f.project_id], listed_action_row)?;
-            with_sources(c, rows.collect::<rusqlite::Result<Vec<_>>>()?)
+            actions_with_sources(c, rows.collect::<rusqlite::Result<Vec<_>>>()?)
         })
     }
 
