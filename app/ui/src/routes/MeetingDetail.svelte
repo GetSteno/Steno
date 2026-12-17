@@ -144,6 +144,9 @@
   /** Opens the panel at the top, in a new history entry, so Back closes it. */
   function openPanel() {
     focusPanelHeading = true;
+    // Opened on a section route (`?tab=report`): that entry first loses its section, or Back would
+    // land on it again and scroll the document back to that section.
+    if (section) setQuery({ tab: null, request: null });
     const { request: _r, segment: _s, sources: _o, ...rest } = router.route.query;
     navigate(`${router.route.path}?${new URLSearchParams({ ...rest, tab: 'transcript' })}`);
   }

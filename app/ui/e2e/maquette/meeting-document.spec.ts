@@ -113,6 +113,33 @@ test.describe('meeting page as one document', () => {
     await expect(page).toHaveURL(/#\/meetings\/daily-cygne$/);
   });
 
+  test('Back after opening the panel from a section route keeps the document where it is', async ({ page }) => {
+    // Over the page (860 px), the document keeps its width, so its scroll must not move;
+    // beside it (1440 px), the document reflows, so « Demandes » must stay in view.
+    for (const [width, height] of [[860, 700], [1440, 900]]) {
+      await page.setViewportSize({ width, height });
+      for (const section of ['report', 'notes']) {
+        await elsewhere(page);
+        await open(page, `/meetings/daily-cygne?tab=${section}`);
+        await expect(heading(page, section)).toBeInViewport();
+        await heading(page, 'requests').scrollIntoViewIfNeeded();
+        await expect(heading(page, 'requests')).toBeInViewport();
+        // Clicked where it is: a pointer click would first scroll the toggle (top of the page) into view.
+        await toggle(page).dispatchEvent('click');
+        await expect(panel(page)).toBeVisible();
+        const before = await doc(page).evaluate((el) => el.scrollTop);
+        await page.goBack();
+        await expect(panel(page)).toHaveCount(0);
+        // Give a section scroll the time it would take, then check nothing moved.
+        await page.waitForTimeout(300);
+        // (A few pixels of late content may still settle; a jump to the section is thousands.)
+        if (width === 860) expect(Math.abs((await doc(page).evaluate((el) => el.scrollTop)) - before)).toBeLessThan(100);
+        await expect(heading(page, 'requests')).toBeInViewport();
+        await expect(heading(page, section)).not.toBeInViewport();
+      }
+    }
+  });
+
   test('a summary source opens the panel at its sentences', async ({ page }) => {
     await page.setViewportSize({ width: 1600, height: 700 });
     await open(page, '/meetings/daily-cygne?tab=report');
@@ -195,8 +222,11 @@ test.describe('meeting page as one document', () => {
       expect(d.width).toBeGreaterThanOrEqual(440);
       // Nothing in the narrower document scrolls sideways (the summary's toolbar wraps).
       const regenerate = detail(page).getByRole('button', { name: 'Régénérer' });
-      await regenerate.scrollIntoViewIfNeeded();
-      await expect(regenerate).toBeInViewport({ ratio: 1 });
+      // The summary's context line loads late and may push the toolbar down: scroll again until it holds.
+      await expect(async () => {
+        await regenerate.scrollIntoViewIfNeeded();
+        await expect(regenerate).toBeInViewport({ ratio: 1, timeout: 500 });
+      }).toPass({ timeout: 5_000 });
       expect(await doc(page).evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
       await elsewhere(page);
     }
