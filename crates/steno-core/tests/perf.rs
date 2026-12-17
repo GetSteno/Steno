@@ -111,3 +111,27 @@ fn saving_a_note_with_2000_references() {
         assert!(d.as_millis() < 200, "enregistrement trop lent : {d:?}");
     }
 }
+
+#[test]
+#[ignore]
+fn saving_a_note_of_distinct_short_links() {
+    use steno_core::core::{Core, CoreOptions, MemoInput};
+    let dir = tempfile::tempdir().unwrap();
+    let core = Core::new(Db::open(&dir.path().join("perf.db")).unwrap(), CoreOptions::default()).unwrap();
+    let link = |n: usize| format!("[a](steno:note/{n})\n");
+    let mut body = String::new();
+    let mut n = 1;
+    while body.len() < 1_000_000 {
+        body.push_str(&link(n));
+        n += 1;
+    }
+    let memo = core.create_memo(MemoInput { body: Some(body.clone()), ..Default::default() }).unwrap();
+    for i in 0..3 {
+        let edited = body.replacen(&link(500), &format!("[b{i}](steno:note/{})\n", n + i), 1);
+        let t = Instant::now();
+        core.update_memo(memo.id, MemoInput { body: Some(edited), ..Default::default() }).unwrap();
+        let d = t.elapsed();
+        eprintln!("mise à jour d'une note de {} Ko, {n} références distinctes : {d:?}", body.len() / 1000);
+        assert!(d.as_millis() < 1000, "enregistrement trop lent : {d:?}");
+    }
+}

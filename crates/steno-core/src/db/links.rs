@@ -6,7 +6,7 @@ use crate::inbound::links::{references, search_text};
 use crate::model::{LinkKind, LinkRef};
 use anyhow::Result;
 use rusqlite::{Connection, OptionalExtension, Transaction};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// Whether the target of `r` is confidential: `None` when it does not exist. An action or a
 /// decision answers with its meeting's flag (the row must belong to that meeting); a person is
@@ -53,10 +53,11 @@ pub(super) fn reindex_memo(t: &Transaction<'_>, memo_id: i64, body: &str) -> rus
     t.prepare_cached("UPDATE memos SET search_body=?2 WHERE id=?1 AND search_body <> ?2")?
         .execute(rusqlite::params![memo_id, search_text(body)])?;
 
+    let mut seen: HashSet<Key> = HashSet::new();
     let mut want: Vec<(Key, LinkRef)> = Vec::new();
     for r in references(body) {
         let key = (r.link.kind.as_str().to_string(), r.link.target.clone(), r.embed);
-        if !want.iter().any(|(k, _)| *k == key) {
+        if seen.insert(key.clone()) {
             want.push((key, r.link));
         }
     }
@@ -70,13 +71,21 @@ pub(super) fn reindex_memo(t: &Transaction<'_>, memo_id: i64, body: &str) -> rus
             have.insert(k, v);
         }
     }
-    let mut keep: std::collections::HashSet<&Key> = std::collections::HashSet::new();
+    // One lookup per distinct target (a link and an embed of the same target share it).
+    let mut flags: HashMap<(&str, &str), Option<bool>> = HashMap::new();
     for (key, link) in &want {
-        keep.insert(key);
         let confidential = if link.kind == LinkKind::Person || (link.kind == LinkKind::Note && link.target == memo_id.to_string()) {
             false
         } else {
-            match target_confidential(t, link)? {
+            let found = match flags.get(&(key.0.as_str(), key.1.as_str())) {
+                Some(f) => *f,
+                None => {
+                    let f = target_confidential(t, link)?;
+                    flags.insert((key.0.as_str(), key.1.as_str()), f);
+                    f
+                }
+            };
+            match found {
                 Some(c) => c,
                 None => match have.get(key) {
                     Some(&previous) => previous,
@@ -100,28 +109,46 @@ pub(super) fn reindex_memo(t: &Transaction<'_>, memo_id: i64, body: &str) -> rus
             }
         }
     }
-    for key in have.keys().filter(|k| !keep.contains(k)) {
+    for key in have.keys().filter(|k| !seen.contains(*k)) {
         t.prepare_cached("DELETE FROM memo_links WHERE memo_id=?1 AND kind=?2 AND target=?3 AND embed=?4")?
             .execute(rusqlite::params![memo_id, key.0, key.1, key.2])?;
     }
     Ok(())
 }
 
+/// The `runtime` key that says every body has been indexed (`reindex_memos_once`).
+const INDEXED_KEY: &str = "memo_links_indexed";
+
 impl Db {
-    /// Runs [`reindex_memo`] on every memo, in one transaction: the first start after the
-    /// migration that added the index.
-    pub(crate) fn reindex_memos(&self) -> Result<()> {
+    /// Reindexes every memo unless the marker says it was done, and sets the marker in the same
+    /// transaction: a reindex that fails or is killed is redone at the next start (a database
+    /// migrated to 033 whose bodies were not indexed would otherwise never count a confidential
+    /// reference). A new database has no memo and just gets the marker.
+    pub(crate) fn reindex_memos_once(&self) -> Result<()> {
+        if self.get_runtime(INDEXED_KEY)?.is_some() {
+            return Ok(());
+        }
         self.tx(|t| {
-            let memos: Vec<(i64, String)> = {
-                let mut st = t.prepare("SELECT id, body FROM memos")?;
-                st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?
-            };
-            for (id, body) in memos {
-                reindex_memo(t, id, &body)?;
-            }
+            reindex_all(t)?;
+            t.execute(
+                "INSERT INTO runtime (key, value, updated_at) VALUES (?1,'1',?2) ON CONFLICT(key) DO NOTHING",
+                rusqlite::params![INDEXED_KEY, crate::now_iso()],
+            )?;
             Ok(())
         })
     }
+}
+
+/// Runs [`reindex_memo`] on every memo.
+fn reindex_all(t: &Transaction<'_>) -> rusqlite::Result<()> {
+    let memos: Vec<(i64, String)> = {
+        let mut st = t.prepare("SELECT id, body FROM memos")?;
+        st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?
+    };
+    for (id, body) in memos {
+        reindex_memo(t, id, &body)?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -236,6 +263,29 @@ mod tests {
         }
         let db = Db::open(&path).unwrap();
         assert_eq!(rows(&db, 1), [row("note", "9", false)]);
+        let search: String = db.with(|c| c.query_row("SELECT search_body FROM memos WHERE id=1", [], |r| r.get(0))).unwrap();
+        assert_eq!(search, "voir x");
+    }
+
+    #[test]
+    fn an_interrupted_reindex_is_redone_at_the_next_start() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("steno.db");
+        {
+            let db = Db::open(&path).unwrap();
+            db.insert_memo(&new("voir [x](steno:note/9)")).unwrap();
+            // As if the process was killed after the migration, before the reindex finished.
+            db.with(|c| {
+                c.execute("DELETE FROM memo_links", [])?;
+                c.execute("UPDATE memos SET search_body = body", [])?;
+                c.execute("DELETE FROM runtime WHERE key='memo_links_indexed'", [])
+            })
+            .unwrap();
+            assert!(rows(&db, 1).is_empty());
+        }
+        let db = Db::open(&path).unwrap();
+        assert_eq!(rows(&db, 1), [row("note", "9", false)]);
+        assert!(db.get_runtime("memo_links_indexed").unwrap().is_some());
         let search: String = db.with(|c| c.query_row("SELECT search_body FROM memos WHERE id=1", [], |r| r.get(0))).unwrap();
         assert_eq!(search, "voir x");
     }
