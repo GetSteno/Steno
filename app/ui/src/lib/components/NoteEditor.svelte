@@ -5,10 +5,11 @@
   import { onMount, untrack } from 'svelte';
   import { Prec } from '@codemirror/state';
   import { keymap, type EditorView } from '@codemirror/view';
-  import { openExternal } from '../api';
+  import { onEvent, openExternal } from '../api';
   import { createNoteEditor, replaceDoc } from '../editor/noteEditor';
   import { formatKeymap } from '../editor/format';
-  import { slashMenu } from '../editor/slashMenu';
+  import { noteAutocomplete } from '../editor/completion';
+  import { refreshReferences, references, updateTitles as updateTitlesIn, type ReferenceHost } from '../editor/references';
 
   let {
     value,
@@ -17,6 +18,7 @@
     onchange,
     onblur,
     onview,
+    references: referenceHost,
   }: {
     value: string;
     label: string;
@@ -24,12 +26,15 @@
     onchange: (text: string) => void;
     onblur: () => void;
     onview?: (view: EditorView | null) => void;
+    /** What references need from the page (read once); without it, no chips and no `[[` menu. */
+    references?: ReferenceHost;
   } = $props();
 
   let host: HTMLDivElement;
   let view: EditorView | null = null;
 
   onMount(() => {
+    const refs = untrack(() => referenceHost);
     view = createNoteEditor(host, {
       doc: untrack(() => value),
       label: untrack(() => label),
@@ -39,12 +44,17 @@
       // The live preview only hands over web addresses (http and https), as `openExternal` does.
       openLink: (url) => void openExternal(url),
       // Above the default keymap, which binds Mod-i to "select parent syntax".
-      extensions: [Prec.high(keymap.of(formatKeymap)), slashMenu()],
+      extensions: [Prec.high(keymap.of(formatKeymap)), noteAutocomplete(refs), ...(refs ? [references(refs)] : [])],
     });
     // The app's discreet scrollbars, as the textarea had.
     view.scrollDOM.classList.add('scroll');
     onview?.(view);
+    // A title changed (a note or a meeting was renamed, deleted…): the chips ask again.
+    const offs = refs
+      ? [onEvent('steno://memos', () => view && refreshReferences(view)), onEvent('steno://meetings', () => view && refreshReferences(view))]
+      : [];
     return () => {
+      for (const off of offs) off();
       onview?.(null);
       view?.destroy();
       view = null;
@@ -58,6 +68,12 @@
   /** The body is the focused element, also while the window itself is in the background. */
   export function hasFocus(): boolean {
     return !!view && view.root.activeElement === view.contentDOM;
+  }
+
+  /** Writes the current title of each reference as its label; returns how many changed. */
+  export async function updateTitles(): Promise<number> {
+    const refs = untrack(() => referenceHost);
+    return view && refs ? updateTitlesIn(view, refs.resolve) : 0;
   }
 
   /** Replaces the text without reporting it as typed and without an undo step. */

@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { runScopeHandlers, type EditorView } from '@codemirror/view';
 import { createNoteEditor } from '../editor/noteEditor';
-import { references, setResolved, type ReferenceHost } from '../editor/references';
+import { references, setResolved, updateTitles, type ReferenceHost } from '../editor/references';
 import {
   formatAddress,
   parseAddress,
@@ -291,5 +291,41 @@ describe('reference routes and labels', () => {
       'Voir Daily CYGNE avec Inès',
     );
     expect(memoFirstLine({ body: '[a](https://exemple.org)' })).toBe('[a](https://exemple.org)');
+  });
+});
+
+describe('updateTitles', () => {
+  const found = (r: LinkRef, title: string | null): ResolvedLink => ({
+    kind: r.kind, target: r.target, status: 'found', title, date: null, meeting_id: null,
+    segment_id: null, person_key: null, confidential: false,
+  });
+
+  it('never asks for people, escapes titles, and leaves labels already current', async () => {
+    const doc = '[Ancien](steno:meeting/m1) [Inès](steno:person/ines) [Budget \\[v2\\]](steno:note/3) [Gone](steno:note/4)';
+    const v = make(doc, 0);
+    const resolve = vi.fn(async (links: LinkRef[]) =>
+      links.map((r) => (r.target === '4' ? { ...found(r, null), status: 'deleted' as const } : found(r, r.target === '3' ? 'Budget [v2]' : 'Point budget Cygne'))));
+    expect(await updateTitles(v, resolve)).toBe(1);
+    expect(v.state.doc.toString()).toBe('[Point budget Cygne](steno:meeting/m1) [Inès](steno:person/ines) [Budget \\[v2\\]](steno:note/3) [Gone](steno:note/4)');
+    expect(resolve.mock.calls.flatMap((c) => c[0]).map((r) => r.kind)).not.toContain('person');
+  });
+
+  it('resolves in batches of 500 and writes nothing when the text moved meanwhile', async () => {
+    const doc = Array.from({ length: 501 }, (_, i) => `[a](steno:note/${i + 1})`).join(' ');
+    const v = make(doc, 0);
+    const sizes: number[] = [];
+    const resolve = vi.fn(async (links: LinkRef[]) => {
+      sizes.push(links.length);
+      return links.map((r) => found(r, 'T'));
+    });
+    expect(await updateTitles(v, resolve)).toBe(501);
+    expect(sizes).toEqual([500, 1]);
+    const w = make('[a](steno:note/1)', 0);
+    const slow = async (links: LinkRef[]) => {
+      w.dispatch({ changes: { from: 0, insert: 'x ' } });
+      return links.map((r) => found(r, 'T'));
+    };
+    expect(await updateTitles(w, slow)).toBe(0);
+    expect(w.state.doc.toString()).toBe('x [a](steno:note/1)');
   });
 });

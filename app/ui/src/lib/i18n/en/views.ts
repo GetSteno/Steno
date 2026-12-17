@@ -860,5 +860,10 @@ const en: Record<string, string> = {
   '{kind} : {title}': '{kind}: {title}',
   'Types de référence': 'Reference types',
   'Créer la note « {title} »': 'Create the note “{title}”',
+  'Mettre à jour les titres': 'Update titles',
+  'Titres mis à jour : {n}': 'Titles updated: {n}',
+  'Aucun titre à mettre à jour.': 'No title to update.',
+  'Confidentielle : cite {refs}': 'Confidential: cites {refs}',
+  'Cette note deviendra confidentielle : elle cite un contenu confidentiel.': 'This note will become confidential: it cites confidential content.',
 };
 export default en;

@@ -14,7 +14,7 @@ import {
 } from '@codemirror/view';
 import { ICON_PATHS } from '../components/Icon.svelte';
 import { locale, t } from '../i18n.svelte';
-import { refKey, scanLine, type ScannedReference } from '../references';
+import { escapeLabel, refKey, scanLine, scanReferences, type ScannedReference } from '../references';
 import type { LinkKind, LinkRef, LinkTarget, ResolvedLink } from '../types';
 
 /** What the editor asks of the screen that hosts it. */
@@ -366,4 +366,33 @@ export function references(host: ReferenceHost): Extension {
  */
 export function refreshReferences(view: EditorView): void {
   view.dispatch({ effects: resetResolved.of(null) });
+}
+
+/**
+ * Writes each reference's current title as its label (« Mettre à jour les titres »), in one
+ * undoable change that autosave sees as typing. The whole document is read, not only what is
+ * visible. People are skipped: a person's name comes from people data, which must not end up in
+ * the text of a public note, and from there in MCP. Returns the number of labels changed.
+ */
+export async function updateTitles(view: EditorView, resolve: ReferenceHost['resolve']): Promise<number> {
+  const doc = view.state.doc.toString();
+  const refs = scanReferences(doc).filter((r) => r.ref.kind !== 'person');
+  const distinct = new Map<string, LinkRef>();
+  for (const r of refs) distinct.set(refKey(r.ref), r.ref);
+  const wanted = [...distinct.values()];
+  const titles = new Map<string, string>();
+  for (let i = 0; i < wanted.length; i += RESOLVE_BATCH)
+    for (const r of (await resolve(wanted.slice(i, i + RESOLVE_BATCH))) ?? [])
+      if (r.status === 'found' && r.title !== null && r.title.trim() !== '') titles.set(refKey(r), r.title);
+  // The text moved while the titles were asked for: nothing is written over it.
+  if (view.state.doc.toString() !== doc) return 0;
+  const changes: { from: number; to: number; insert: string }[] = [];
+  for (const r of refs) {
+    const title = titles.get(refKey(r.ref));
+    if (title === undefined) continue;
+    const next = escapeLabel(title);
+    if (next !== doc.slice(r.labelFrom, r.labelTo)) changes.push({ from: r.labelFrom, to: r.labelTo, insert: next });
+  }
+  if (changes.length) view.dispatch({ changes, userEvent: 'input.retitle' });
+  return changes.length;
 }
