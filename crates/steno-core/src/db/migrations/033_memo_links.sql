@@ -139,3 +139,8 @@ CREATE TABLE memo_links (
   PRIMARY KEY (memo_id, kind, target, embed)
 ) WITHOUT ROWID;
 CREATE INDEX memo_links_target ON memo_links(kind, target);
+
+-- segments by speaker ------------------------------------------------------------------------------
+-- The people of the meetings (`db::people`, read by the reference autocomplete) look for an action
+-- owner among a meeting's speaker labels: without it, every action scans its meeting's sentences.
+CREATE INDEX IF NOT EXISTS segments_meeting_speaker ON segments(meeting_id, speaker);
