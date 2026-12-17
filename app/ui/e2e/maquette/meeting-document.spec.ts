@@ -35,6 +35,9 @@ async function open(page: Page, route = '/meetings/daily-cygne', title: string |
 /** Opens another meeting first, so the next `open` mounts Daily CYGNE again. */
 const elsewhere = (page: Page) => open(page, '/meetings/revue-archi-brindille', /Revue d'architecture/);
 
+/** Waits two animation frames: the panel puts its reading place back over the next two after a toggle. */
+const twoFrames = (page: Page) => page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
+
 /** The id of the Daily CYGNE sentence that contains `text`, read from the open panel. */
 async function segmentId(page: Page, text: string): Promise<string> {
   await open(page, '/meetings/daily-cygne?tab=transcript');
@@ -386,11 +389,11 @@ test.describe('meeting page as one document', () => {
       const before = await topSentence();
       await panel(page).getByRole('button', { name: 'Agrandir la transcription' }).click();
       await expect(panel(page).getByRole('button', { name: 'Réduire la transcription' })).toBeVisible();
-      await page.waitForTimeout(300);
+      await twoFrames(page);
       expect(await topSentence()).toBe(before);
       await panel(page).getByRole('button', { name: 'Réduire la transcription' }).click();
       await expect(panel(page).getByRole('button', { name: 'Agrandir la transcription' })).toBeVisible();
-      await page.waitForTimeout(300);
+      await twoFrames(page);
       expect(await topSentence()).toBe(before);
     }
   });
