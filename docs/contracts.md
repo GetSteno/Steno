@@ -2624,6 +2624,7 @@ Grammar:
 - Text inside fenced code blocks (```` ``` ```` or `~~~` after at most 3 spaces, closed by the same
   character repeated at least as many times; an unclosed block runs to the end) is skipped.
 - Inline code spans on one line (a run of n backticks closed by a run of exactly n) are skipped.
+- A backslash before an ASCII punctuation character escapes it outside code spans: `\[a](steno:note/1)` is not a reference, `\\[a](steno:note/1)` is, and `` \` `` does not open a code span. Known limit: label matching does not know about code spans, so `` [a `]` b](x) `` closes at the inner `]`.
 - Known limit: indented (4-space) code blocks are not detected. A reference there counts, which
   errs on the confidential side.
 

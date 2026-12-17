@@ -153,5 +153,39 @@
     "body": "[a](steno:note/1\n)",
     "refs": [],
     "search_text": "[a](steno:note/1\n)"
+  },
+  {
+    "body": "\\[a](steno:note/1)",
+    "refs": [],
+    "search_text": "\\[a](steno:note/1)"
+  },
+  {
+    "body": "\\\\[a](steno:note/1)",
+    "refs": [
+      {
+        "label": "a",
+        "kind": "note",
+        "target": "1",
+        "embed": false
+      }
+    ],
+    "search_text": "\\\\a"
+  },
+  {
+    "body": "\\`[a](steno:note/1)`",
+    "refs": [
+      {
+        "label": "a",
+        "kind": "note",
+        "target": "1",
+        "embed": false
+      }
+    ],
+    "search_text": "\\`a`"
+  },
+  {
+    "body": "`[a](steno:note/1)\\`",
+    "refs": [],
+    "search_text": "`[a](steno:note/1)\\`"
   }
 ]

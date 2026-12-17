@@ -244,30 +244,40 @@ fn fence_close(line: &str, fence: (u8, usize)) -> bool {
     run >= fence.1 && trimmed[run..].trim().is_empty()
 }
 
+/// The starts of the maximal backtick runs of the line, by run length (in increasing order), so a
+/// code span's closer is found without scanning the line again.
+fn backtick_runs(line: &str) -> std::collections::HashMap<usize, Vec<usize>> {
+    let bytes = line.as_bytes();
+    let mut runs: std::collections::HashMap<usize, Vec<usize>> = std::collections::HashMap::new();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'`' {
+            let n = bytes[i..].iter().take_while(|&&b| b == b'`').count();
+            runs.entry(n).or_default().push(i);
+            i += n;
+        } else {
+            i += 1;
+        }
+    }
+    runs
+}
+
 fn scan_line(line: &str, line_start: usize, out: &mut Vec<Reference>) {
     let bytes = line.as_bytes();
     let matches = bracket_matches(line);
+    let runs = backtick_runs(line);
     let mut i = 0;
     while i < bytes.len() {
         match bytes[i] {
             b'\\' if bytes.get(i + 1).is_some_and(u8::is_ascii_punctuation) => i += 2,
             b'`' => {
                 let n = bytes[i..].iter().take_while(|&&b| b == b'`').count();
-                let mut j = i + n;
-                let mut closed = None;
-                while j < bytes.len() {
-                    if bytes[j] == b'`' {
-                        let m = bytes[j..].iter().take_while(|&&b| b == b'`').count();
-                        if m == n {
-                            closed = Some(j + m);
-                            break;
-                        }
-                        j += m;
-                    } else {
-                        j += 1;
-                    }
-                }
-                i = closed.unwrap_or(i + n);
+                let after = i + n;
+                let at = runs.get(&n).map_or(0, |starts| starts.partition_point(|&s| s < after));
+                i = match runs.get(&n).and_then(|starts| starts.get(at)) {
+                    Some(&closer) => closer + n,
+                    None => after,
+                };
             }
             b'!' if bytes.get(i + 1) == Some(&b'[') => {
                 if let Some((r, end)) = parse_at(line, line_start, i, i + 1, matches[i + 1], true) {
@@ -428,6 +438,14 @@ mod tests {
         }
         let body = "[a](steno:note/1)".repeat(60_000);
         assert_eq!(references(&body).len(), 60_000);
+        let mut body = String::new();
+        for n in 1..=1_000 {
+            body.push_str(&"`".repeat(n));
+            body.push('x');
+        }
+        body.push_str(&"y".repeat((1 << 20) - body.len()));
+        assert!(references(&body).is_empty());
+        assert_eq!(search_text(&body), body);
         assert!(started.elapsed() < std::time::Duration::from_secs(2), "{:?}", started.elapsed());
     }
 
