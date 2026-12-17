@@ -115,7 +115,7 @@ async fn stop_core(core: &Core) {
 }
 
 #[derive(Parser)]
-#[command(name = "steno", version, about = "Sténo — local meeting assistant", long_about = None)]
+#[command(name = "steno", version, about = "Sténo — Notes and meetings, on your computer", long_about = None)]
 struct Cli {
     #[command(subcommand)]
     cmd: Cmd,

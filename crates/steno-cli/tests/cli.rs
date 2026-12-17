@@ -1739,7 +1739,10 @@ fn help_is_in_english_with_a_line_for_every_option() {
         String::from_utf8_lossy(&out.stdout).to_string()
     };
     let main = help(&[]);
-    assert!(main.contains("Sténo — local meeting assistant") && main.contains("Asks a question about past meetings"), "{main}");
+    assert!(
+        main.contains("Sténo — Notes and meetings, on your computer") && main.contains("Asks a question about past meetings"),
+        "{main}"
+    );
     let ask = help(&["ask"]);
     assert!(ask.contains("How long to wait for the answer, in seconds") && ask.contains("Exit status: 0 answer printed"), "{ask}");
     assert!(!ask.contains("Code de sortie"), "{ask}");

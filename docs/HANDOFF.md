@@ -19,6 +19,9 @@ Update (November 2026): the Swift sidecar now builds on a Mac and `swift test` p
 code (or when started by hand); real capture is still only tried on a Mac. The other spike results
 (real calls, real agent CLIs) are tracked in `docs/spikes.md`.
 
+Status: notes first (#1104): home, navigation, meeting page as a document, sidebar rail,
+repositioning: done; screenshots regenerated.
+
 Product rules added after the initial plan (applied everywhere):
 0. **Multi-app**: call detection covers a configurable list of apps (`audio.call_apps`:
    Teams, Slack, Zoom, Webex, Discord, FaceTime; a browser for Google Meet, disabled by

@@ -675,3 +675,47 @@ whose content Sténo cannot search.
 
 #1080 (tracking), #1081 (typed notes); later: #1083 (dictation), #1084 (rewriting). Decided by
 the maintainer.
+
+---
+
+## D-014 — Notes come first in the interface and the description
+
+- **Date**: 2026-12-17
+- **Status**: accepted — implementation in progress (#1104; #1109, #1112 and #1113 are merged,
+  the repositioning of the texts is the third pull request)
+- **Replaces**: the framing of `PLAN.md` (a meeting assistant) and the README's and the app's
+  descriptions of Sténo as a meeting assistant. Extends D-013. Nothing else in `PLAN.md` or
+  `AGENTS.md` changes.
+
+### Context
+
+D-013 brought notes outside meetings into scope. The interface and the descriptions still
+presented Sténo as a meeting assistant with notes on the side: the first screen was the list of
+meetings, « Meetings » came before « Notes » in the sidebar, and every description (README, app
+and package metadata, CLI help) opened on meetings.
+
+### Decision
+
+1. Notes come first in the interface: the home screen is « Aujourd’hui », « Notes » comes before
+   « Meetings » in the sidebar, and a meeting page reads as one document with the transcript in a
+   side panel.
+2. Notes come first in every description: the README (`README.md` and `README.fr.md`), the app,
+   the Linux packages and desktop entries, the `steno` command's help, the GitHub description and
+   the website. The tagline is « Vos notes et vos réunions, au même endroit, sur votre ordinateur. »
+   ("Your notes and your meetings in one place, on your own computer.") and the short description
+   is "Notes and meetings, on your computer".
+3. The name Sténo stays.
+4. No rule changes: privacy, read-only policy and listening that never starts or stops on its own
+   apply as before to notes and meetings alike (D-013).
+
+### Consequences
+
+- Done in the pull request that records this decision: `README.md` and `README.fr.md`
+  (introduction), the short description in `tauri.conf.json`, `app/src-tauri/Cargo.toml`, the
+  `.desktop` files and the CLI help (and its test), `docs/HANDOFF.md`.
+- Still to do by hand by the maintainer: the GitHub repository description and the website.
+- The release notes say that Sténo now presents itself as notes and meetings.
+
+### Related
+
+#1104 (tracking), #1109, #1112, #1113; extends D-013. Decided by the maintainer.

@@ -5,7 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
-description = "Sténo — assistant de réunion local (barre d'état)"
+description = "Sténo — Notes and meetings, on your computer"
 
 [lib]
 name = "steno_app_lib"
