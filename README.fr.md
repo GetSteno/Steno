@@ -4,19 +4,30 @@
 
 *[English](README.md) · Français*
 
-**Assistant de réunion qui tourne sur votre Mac ou votre ordinateur Linux (Debian, Ubuntu).**
-Sténo transcrit vos appels (Teams, Slack, Zoom, Webex, Discord, FaceTime, Google Meet…) et vos
-réunions en présentiel, rédige le compte rendu et répond à vos questions à la voix en cherchant
-dans votre code, Jira, Confluence ou Datadog. Il utilise l'agent IA que vous avez déjà (Claude
-Code, Codex, Gemini CLI, OpenCode…), avec votre abonnement, ou un modèle local qui fonctionne
-hors ligne. L'audio et la transcription ne sortent jamais de votre ordinateur, et **Sténo ne
-publie jamais rien** : il lit, vous publiez.
+**Vos notes et vos réunions, au même endroit, sur votre ordinateur.**
+
+Sténo garde vos notes, transcrit vos réunions et en tire des comptes rendus sourcés ; tout reste
+sur votre Mac ou votre ordinateur Linux (Debian, Ubuntu).
+
+Les notes passent d’abord. L’écran d’accueil, « Aujourd’hui », commence par un champ pour noter une
+idée, puis montre votre journée, vos actions ouvertes et vos notes récentes. Les notes s’écrivent en
+Markdown et peuvent citer des réunions, des extraits, des personnes, des projets, des actions, des
+décisions et d’autres notes. Quand vous lancez l’écoute pendant un appel (Teams, Slack, Zoom, Webex,
+Discord, FaceTime, Google Meet…) ou une réunion en présentiel, Sténo la transcrit, et la page de la
+réunion se lit comme un seul document, avec la transcription dans un panneau latéral. Chaque
+décision et chaque action d’un compte rendu renvoie aux phrases dont elle vient. Sténo répond aussi
+à vos questions à la voix en cherchant dans votre code, Jira, Confluence ou Datadog. Il utilise
+l’agent IA que vous avez déjà (Claude Code, Codex, Gemini CLI, OpenCode…), avec votre abonnement, ou
+un modèle local qui fonctionne hors ligne. L’audio et la transcription ne sortent jamais de votre
+ordinateur, et **Sténo ne publie jamais rien** : il lit, vous publiez.
 
 *Visite en une minute (sous-titres en français) :*
 
 https://github.com/user-attachments/assets/105980e3-199a-4d61-aa63-8473f7afd498
 
-![Compte rendu](docs/screenshots/detail-compte-rendu-clair.png)
+![Aujourd’hui, l’écran d’accueil](docs/screenshots/aujourdhui-clair.png)
+
+![La page d’une réunion et son compte rendu](docs/screenshots/detail-compte-rendu-clair.png)
 
 ## Où vont mes données ?
 

@@ -70,7 +70,7 @@
       "app"
     ],
     "category": "Productivity",
-    "shortDescription": "Local meeting assistant",
+    "shortDescription": "Notes and meetings, on your computer",
     "homepage": "https://getsteno.app",
     "icon": [
       "icons/32x32.png",
@@ -132,6 +132,6 @@
         }
       }
     },
-    "longDescription": "Sténo transcribes your calls (Teams, Slack, Zoom, Meet…) and in-person\nmeetings, writes the minutes and answers your spoken questions with the AI\nagent you already use. Transcription runs on this computer: no audio ever\nleaves it. Audio capture needs PipeWire (with pipewire-pulse) or PulseAudio."
+    "longDescription": "Sténo keeps your notes, transcribes your calls (Teams, Slack, Zoom, Meet…)\nand in-person meetings, writes sourced summaries and answers your spoken\nquestions with the AI agent you already use. Transcription runs on this\ncomputer: no audio ever leaves it. Audio capture needs PipeWire (with\npipewire-pulse) or PulseAudio."
   }
 }

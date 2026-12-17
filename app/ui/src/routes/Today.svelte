@@ -266,7 +266,7 @@
                   <span>
                     <span class="txt">{a.text}</span>
                     <span class="m small faint">
-                      {ownerName(a)}{#if a.due} · {shortDate(a.due)}{/if}
+                      {ownerName(a)}{#if a.due}{' · '}{shortDate(a.due)}{/if}
                       · <a href={href(`/meetings/${a.meeting_id}`)}>{a.meeting_title ?? t('Réunion')}</a>
                     </span>
                   </span>

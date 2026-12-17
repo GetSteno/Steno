@@ -4,19 +4,29 @@
 
 *English · [Français](README.fr.md)*
 
-**A meeting assistant that runs on your Mac or Linux computer (Debian, Ubuntu).** Sténo
-transcribes your calls (Teams, Slack, Zoom, Webex, Discord, FaceTime, Google Meet…) and your
-in-person meetings, writes the summary, and answers your spoken questions by searching your code,
-Jira, Confluence or Datadog. It uses the AI agent you already have (Claude Code, Codex, Gemini
-CLI, OpenCode…), with your own subscription, or a local model that works offline. Audio and
-transcription never leave your computer, and **Sténo never publishes anything**: it reads, you
-publish.
+**Your notes and your meetings in one place, on your own computer.**
+
+Sténo keeps your notes, transcribes your meetings and writes sourced summaries of them;
+everything stays on your Mac or Linux computer (Debian, Ubuntu).
+
+Notes come first. The home screen, "Today", starts with a field to jot a note, then shows your day,
+your open actions and your recent notes. Notes are written in Markdown and can cite meetings,
+extracts, people, projects, actions, decisions and other notes. When you start listening during a
+call (Teams, Slack, Zoom, Webex, Discord, FaceTime, Google Meet…) or an in-person meeting, Sténo
+transcribes it, and the meeting page reads as one document, with the transcript in a side panel.
+Each decision and action of a summary points at the sentences it comes from. Sténo also answers your
+spoken questions by searching your code, Jira, Confluence or Datadog. It uses the AI agent you
+already have (Claude Code, Codex, Gemini CLI, OpenCode…), with your own subscription, or a local
+model that works offline. Audio and transcription never leave your computer, and **Sténo never
+publishes anything**: it reads, you publish.
 
 *One-minute tour:*
 
 https://github.com/user-attachments/assets/9541ed06-d9bd-410f-96b4-951504dd28b7
 
-![Meeting summary](docs/screenshots/en/meeting-summary-light.png)
+![Today, the home screen](docs/screenshots/en/today-light.png)
+
+![A meeting page and its summary](docs/screenshots/en/meeting-summary-light.png)
 
 ## Where does my data go?
 
