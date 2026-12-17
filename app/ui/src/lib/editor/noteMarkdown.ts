@@ -118,6 +118,28 @@ function twoLinesWithin(input: Input, from: number, to: number): boolean {
 }
 
 /**
+ * Whether `[from, to)` holds a blank line as `@lezer/markdown`'s `findBlankLine` sees one: a line
+ * break, then only spaces, tabs or `>`, then a line break. Read backwards from `to`, where the
+ * nearest one usually is.
+ */
+function blankLineWithin(input: Input, from: number, to: number): boolean {
+  let inBlank = false;
+  for (let pos = to; pos > from; ) {
+    const start = Math.max(from, pos - 4_096);
+    const chunk = input.read(start, pos);
+    for (let i = chunk.length - 1; i >= 0; i--) {
+      const c = chunk.charCodeAt(i);
+      if (c === 10) {
+        if (inBlank) return true;
+        inBlank = true;
+      } else if (c !== 32 && c !== 9 && c !== 13 && c !== 62) inBlank = false;
+    }
+    pos = start;
+  }
+  return false;
+}
+
+/**
  * Where the parser may stop reusing a fragment of the old tree that ends at an edit: at the start
  * of the last cut paragraph before it (a top-level paragraph right after another, one line break
  * between), when that line and the next lie before the edit. Those two lines and the lines before
@@ -132,7 +154,9 @@ function cutBefore(f: Fragment, input: Input): number | null {
     if (start <= f.from) return null;
     if (q.name !== 'Paragraph' || p.name !== 'Paragraph') continue;
     if (!/^[ \t]*\n[ \t]*$/.test(input.read(p.to - f.offset, start))) continue;
-    if (twoLinesWithin(input, start, f.to)) return start;
+    if (!twoLinesWithin(input, start, f.to)) continue;
+    // A blank line after the cut: lezer already reuses up to it, which is further.
+    return blankLineWithin(input, start, f.to) ? null : start;
   }
   return null;
 }
@@ -143,6 +167,12 @@ const extended = (markdownLanguage.parser as MarkdownParser).configure(longBlock
  * edit. `@lezer/markdown` reuses such a fragment only up to its last blank line, as a paragraph
  * could go on past it: without blank lines, everything before the edit was parsed again on each
  * key (about 40 ms at 512 KB). A cut paragraph ends where its text says, so it cannot go on.
+ *
+ * Checked against `@lezer/markdown` 1.8.3 and `@lezer/common` 1.5.7 (pinned in package-lock.json).
+ * It relies on behaviour they do not document: `FragmentCursor` reuses a fragment with `openEnd`
+ * only up to `findBlankLine`, and one without up to its `to`, where `takeNodes` stops; parsing then
+ * resumes at the next line as the start of a block. The incremental fuzz and the edit timings in
+ * `note-editor-preview.test.ts` fail if an upgrade changes that.
  */
 const cutAware: MarkdownParser = Object.create(extended);
 cutAware.createParse = (input, fragments, ranges) =>

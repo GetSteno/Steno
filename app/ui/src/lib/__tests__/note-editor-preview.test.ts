@@ -348,40 +348,72 @@ describe('live preview', () => {
       expect(runs[4]).toBeLessThan(5);
     });
 
-  it('an incrementally parsed note always has the tree of a fresh parse', () => {
-    // A seeded pseudo-random walk of edits in a 60 KB note without blank lines, with markup and
-    // lines that start blocks; after each, the tree reused across edits must equal a fresh one.
-    let seed = 7;
-    const rand = (n: number) => ((seed = (Math.imul(seed, 1_103_515_245) + 12_345) >>> 0) % n);
-    const prose = ['Relevé', '**gras**', '*Note*', '`cmd`', 'texte', 'du jardin', '[a](steno:note/1)'];
-    const marks = ['| a |', '- point', '1. un', '> cité', '# titre', '===', '---', '<u>', '[x]: y', ''];
-    const words = [...prose, ...marks];
-    const line = () =>
-      [rand(8) ? prose[rand(prose.length)] : marks[rand(marks.length)], ...Array.from({ length: rand(6) }, () => words[rand(words.length)])].join(' ');
-    const lines: string[] = [];
-    for (let size = 0; size < 60_000; ) size += lines[lines.push(line()) - 1].length + 1;
-    let state = EditorState.create({ doc: lines.join('\n'), extensions: [noteMarkdown] });
-    // Enough cuts for the edits to land after one: top-level paragraphs one line break apart.
-    let cuts = 0;
-    ensureSyntaxTree(state, state.doc.length, 10_000)!.topNode.cursor().iterate((n) => {
-      const prev = n.node.prevSibling;
-      if (n.name === 'Paragraph' && prev?.name === 'Paragraph' && n.from - prev.to <= 4) cuts++;
-      return n.name === 'Document';
+  // Seed 7: a note without blank lines. The others mix in blank lines and runs of list items after
+  // cut paragraphs, where the old tree is reused up to a blank line instead of a cut.
+  for (const [seed0, mixed, edits] of [
+    [7, false, 600],
+    [3, true, 200],
+    [19, true, 200],
+    [101, true, 200],
+  ] as const)
+    it(`an incrementally parsed note always has the tree of a fresh parse (seed ${seed0})`, () => {
+      // A seeded pseudo-random walk of edits in a 60 KB note, with markup and lines that start
+      // blocks; after each, the tree reused across edits must equal a fresh one.
+      let seed: number = seed0;
+      // The high bits of a linear congruential generator: its low bits repeat with a short period.
+      const rand = (n: number) => Math.floor(((seed = (Math.imul(seed, 1_103_515_245) + 12_345) >>> 0) / 2 ** 32) * n);
+      const prose = ['Relevé', '**gras**', '*Note*', '`cmd`', 'texte', 'du jardin', '[a](steno:note/1)'];
+      const marks = ['| a |', '- point', '1. un', '> cité', '# titre', '===', '---', '<u>', '[x]: y', ''];
+      const word = () => (rand(30) ? prose[rand(prose.length)] : marks[rand(marks.length)]);
+      const line = () => [rand(24) ? prose[rand(prose.length)] : marks[rand(marks.length)], ...Array.from({ length: rand(6) }, word)].join(' ');
+      const lines: string[] = [];
+      for (let size = 0; size < 60_000; ) {
+        // Mixed: now and then a blank line, alone or around a run of list items.
+        if (mixed && rand(40) === 0) lines.push('', ...Array.from({ length: rand(30) }, (_, i) => `- point ${i} de la liste`), ...(rand(2) ? [''] : []));
+        size += lines[lines.push(line()) - 1].length + 1;
+      }
+      let state = EditorState.create({ doc: lines.join('\n'), extensions: [noteMarkdown] });
+      // Enough cuts for the edits to land after one: top-level paragraphs one line break apart.
+      let cuts = 0;
+      ensureSyntaxTree(state, state.doc.length, 10_000)!.topNode.cursor().iterate((n) => {
+        const prev = n.node.prevSibling;
+        if (n.name === 'Paragraph' && prev?.name === 'Paragraph' && n.from - prev.to <= 4) cuts++;
+        return n.name === 'Document';
+      });
+      expect(cuts).toBeGreaterThan(mixed ? 15 : 40);
+      if (mixed) expect(state.doc.toString()).toMatch(/\n\n- point 0 de la liste/);
+      const shape = (st: EditorState) => {
+        const out: string[] = [];
+        ensureSyntaxTree(st, st.doc.length, 10_000)!.iterate({ enter: (n) => void out.push(`${n.name}@${n.from}-${n.to}`) });
+        return out.join(' ');
+      };
+      for (let i = 0; i < edits; i++) {
+        const from = rand(state.doc.length);
+        const del = rand(4) === 0 ? Math.min(rand(40), state.doc.length - from) : 0;
+        const insert = ['x', '\n', ' | ', '\n- ', '**', '\n===', '', '\n\n'][rand(mixed ? 8 : 7)];
+        state = state.update({ changes: { from, to: from + del, insert } }).state;
+        const fresh = EditorState.create({ doc: state.doc, extensions: [noteMarkdown] });
+        expect(shape(state), `edit ${i} at ${from}`).toBe(shape(fresh));
+      }
     });
-    expect(cuts).toBeGreaterThan(50);
-    const shape = (st: EditorState) => {
-      const out: string[] = [];
-      ensureSyntaxTree(st, st.doc.length, 10_000)!.iterate({ enter: (n) => void out.push(`${n.name}@${n.from}-${n.to}`) });
-      return out.join(' ');
-    };
-    for (let i = 0; i < 600; i++) {
-      const from = rand(state.doc.length);
-      const del = rand(4) === 0 ? Math.min(rand(40), state.doc.length - from) : 0;
-      const insert = ['x', '\n', ' | ', '\n- ', '**', '\n===', ''][rand(7)];
-      state = state.update({ changes: { from, to: from + del, insert } }).state;
-      const fresh = EditorState.create({ doc: state.doc, extensions: [noteMarkdown] });
-      expect(shape(state), `edit ${i} at ${from}`).toBe(shape(fresh));
+
+  it('a key typed after a blank line, a long list and a paragraph cut before them reparses in under 5 ms', () => {
+    // A paragraph with cuts, a blank line, 12,000 list items (300 KB), a blank line, a short
+    // paragraph: the old tree is reused up to the last blank line, not up to the earlier cut.
+    const prose = Array.from({ length: 400 }, (_, i) => `Relevé ${i} du carnet : arrosage, semis et outils du jardin partagé.`);
+    const items = Array.from({ length: 12_000 }, (_, i) => `- point ${i} de la liste`);
+    let state = EditorState.create({ doc: [...prose, '', ...items, '', 'Fin du carnet.'].join('\n'), extensions: [noteMarkdown] });
+    expect(ensureSyntaxTree(state, state.doc.length, 10_000)).not.toBeNull();
+    state = state.update({}).state;
+    const runs: number[] = [];
+    for (let i = 0; i < 9; i++) {
+      const start = performance.now();
+      state = state.update({ changes: { from: state.doc.length, insert: 'x' } }).state;
+      runs.push(performance.now() - start);
+      expect(syntaxTree(state).length).toBe(state.doc.length);
     }
+    runs.sort((a, b) => a - b);
+    expect(runs[4]).toBeLessThan(5);
   });
 
   it('decorating a 3 KB range of a 1 MiB single-line document takes under 5 ms', () => {
