@@ -5,8 +5,9 @@ import { Compartment, EditorState, Transaction, type Extension } from '@codemirr
 import { Decoration, EditorView, ViewPlugin, WidgetType, keymap, type DecorationSet } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap, indentLess, indentMore } from '@codemirror/commands';
 import { LanguageSupport } from '@codemirror/language';
-import { markdownKeymap, markdownLanguage, pasteURLAsLink } from '@codemirror/lang-markdown';
+import { markdownKeymap, pasteURLAsLink } from '@codemirror/lang-markdown';
 import { livePreview } from './livePreview';
+import { noteMarkdown, parseToEnd } from './noteMarkdown';
 
 export type NoteEditorOptions = {
   doc: string;
@@ -144,7 +145,7 @@ export function createNoteEditor(parent: HTMLElement, o: NoteEditorOptions): Edi
       doc: o.doc,
       extensions: [
         // Not `markdown()`: it pulls the HTML, CSS and JavaScript grammars into the bundle.
-        new LanguageSupport(markdownLanguage, [pasteURLAsLink]),
+        new LanguageSupport(noteMarkdown, [pasteURLAsLink, parseToEnd]),
         historyCompartment.of(history()),
         keymap.of([
           ...markdownKeymap,

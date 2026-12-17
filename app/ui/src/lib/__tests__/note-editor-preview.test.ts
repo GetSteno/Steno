@@ -5,6 +5,7 @@ import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { EditorState } from '@codemirror/state';
 import type { EditorView } from '@codemirror/view';
 import { createNoteEditor } from '../editor/noteEditor';
+import { LONG_BLOCK, SPLIT_MAX_LINES, noteMarkdown } from '../editor/noteMarkdown';
 import { previewDecorations, SAFE_LINK } from '../editor/livePreview';
 
 let view: EditorView | undefined;
@@ -214,6 +215,76 @@ describe('live preview', () => {
     }
     let state = EditorState.create({ doc: parts.join('\n'), extensions: [markdown({ base: markdownLanguage })] });
     expect(state.doc.length).toBeGreaterThanOrEqual(1024 * 1024);
+    ensureSyntaxTree(state, 503_000, 10_000);
+    state = state.update({}).state;
+
+    const runs: number[] = [];
+    for (let i = 0; i < 5; i++) {
+      const start = performance.now();
+      previewDecorations(state, [{ from: 500_000, to: 503_000 }]);
+      runs.push(performance.now() - start);
+    }
+    runs.sort((a, b) => a - b);
+    expect(runs[2]).toBeLessThan(5);
+  });
+
+  it('parses a long paragraph in blocks and leaves the tail of a very long line plain', () => {
+    const nodes = (doc: string, name: string) => {
+      const state = EditorState.create({ doc, extensions: [noteMarkdown] });
+      const tree = ensureSyntaxTree(state, doc.length, 10_000);
+      expect(tree).not.toBeNull();
+      const found: { from: number; to: number }[] = [];
+      tree!.iterate({ enter: (n) => void (n.name === name && found.push({ from: n.from, to: n.to })) });
+      return found;
+    };
+    // 2,000 lines without a blank one: one paragraph for CommonMark, cut in blocks here.
+    const lines = Array.from({ length: 2_000 }, (_, i) => `Relevé ${i} du carnet, avec du **gras** au milieu.`);
+    const many = lines.join('\n');
+    const paragraphs = nodes(many, 'Paragraph');
+    expect(paragraphs.length).toBeGreaterThan(20);
+    const linesOf = (p: { from: number; to: number }) => many.slice(p.from, p.to).split('\n').length;
+    expect(Math.max(...paragraphs.map(linesOf))).toBeLessThanOrEqual(SPLIT_MAX_LINES);
+    expect(nodes(many, 'StrongEmphasis')).toHaveLength(lines.length);
+    // A block ends where a line says so: a line break typed in the first block leaves the others.
+    const broken = many.replace('Relevé 3 du', 'Relevé 3\n du');
+    expect(nodes(broken, 'Paragraph').slice(-10)).toEqual(paragraphs.slice(-10).map((p) => ({ from: p.from + 1, to: p.to + 1 })));
+    // A short paragraph and a long table are untouched: one block each.
+    expect(nodes('un\ndeux\ntrois', 'Paragraph')).toEqual([{ from: 0, to: 13 }]);
+    const table = ['| Jour | Tâche |', '| --- | --- |', ...Array.from({ length: 300 }, (_, i) => `| ${i} | arroser le bac ${i} |`)].join('\n');
+    expect(nodes(table, 'Table')).toEqual([{ from: 0, to: table.length }]);
+    // One line: markup is read on its first LONG_BLOCK units only.
+    const one = '**début** ' + 'x'.repeat(LONG_BLOCK) + ' **fin**';
+    expect(nodes(one, 'StrongEmphasis')).toEqual([{ from: 0, to: 9 }]);
+  });
+
+  it('a key or a line break typed in a parsed 1 MiB note without blank lines reparses in under 5 ms', () => {
+    const lines: string[] = [];
+    for (let size = 0, i = 0; size < 1024 * 1024; i++) {
+      lines.push(`Relevé ${i} du carnet : arrosage, semis et outils du jardin partagé.`);
+      size += lines[i].length + 1;
+    }
+    let state = EditorState.create({ doc: lines.join('\n'), extensions: [noteMarkdown] });
+    expect(ensureSyntaxTree(state, state.doc.length, 10_000)).not.toBeNull();
+    state = state.update({}).state;
+    const runs: number[] = [];
+    for (let i = 0; i < 9; i++) {
+      const start = performance.now();
+      state = state.update({ changes: { from: 200 + i, insert: i % 3 === 1 ? '\n' : 'x' } }).state;
+      runs.push(performance.now() - start);
+    }
+    // Still complete: the next keys reuse it too.
+    expect(syntaxTree(state).length).toBe(state.doc.length);
+    runs.sort((a, b) => a - b);
+    expect(runs[4]).toBeLessThan(5);
+  });
+
+  it('decorating a 3 KB range of a 1 MiB single-line document takes under 5 ms', () => {
+    // One made-up line of sentences with references and markup, up to 1 MiB: nothing may read it whole.
+    const sentence =
+      'Relevé du **jardin** partagé, voir [Réunion de quartier](steno:meeting/m7) et [Liste](steno:note/12), puis `arroser`. ';
+    const doc = sentence.repeat(Math.ceil((1024 * 1024) / sentence.length));
+    let state = EditorState.create({ doc, extensions: [markdown({ base: markdownLanguage })] });
+    expect(state.doc.lines).toBe(1);
     ensureSyntaxTree(state, 503_000, 10_000);
     state = state.update({}).state;
 

@@ -4,7 +4,10 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { runScopeHandlers, type EditorView } from '@codemirror/view';
 import { createNoteEditor } from '../editor/noteEditor';
-import { citationNotice, references, retitle, setResolved, updateTitles, type ReferenceHost } from '../editor/references';
+import { citationNotice, references, referencesIn, retitle, setResolved, updateTitles, type ReferenceHost } from '../editor/references';
+import { REFERENCE_SCAN } from '../editor/linkMatch';
+import { EditorState } from '@codemirror/state';
+import { markdownLanguage } from '@codemirror/lang-markdown';
 import { toasts } from '../ui.svelte';
 import {
   formatAddress,
@@ -165,6 +168,31 @@ describe('long lines', () => {
     const links = fill('['.repeat(400) + ']('.repeat(400));
     expect(scanReferences(links)).toEqual([]);
     expect(referenceText(links)).toBe(links);
+  });
+
+  it('referencesIn reads a long line around the ranges only, and finds a reference partly inside one', () => {
+    const fill = (n: number) => 'x'.repeat(n);
+    // A reference ending inside the range whose label (1000 bytes) starts far before it, one
+    // starting inside it and ending after, one far away on the same line.
+    const longLabel = `[${'l'.repeat(1_000)}](steno:note/1)`;
+    const far = '[Loin](steno:note/9)';
+    const before = fill(10_000) + far + fill(40_000);
+    const doc = before + longLabel + 'abc' + '[Après](steno:meeting/m2)' + fill(60_000);
+    const state = EditorState.create({ doc, extensions: [markdownLanguage] });
+    expect(state.doc.lines).toBe(1);
+    const start = before.length + longLabel.length - 5; // inside `(steno:note/1)`
+    const range = { from: start, to: start + 10 }; // into `[Après]`
+    const found = referencesIn(state, [range]);
+    expect(found.map((r) => r.ref)).toEqual([
+      { kind: 'note', target: '1' },
+      { kind: 'meeting', target: 'm2' },
+    ]);
+    expect(found[0].from).toBe(before.length);
+    expect(range.from - found[0].from).toBeLessThan(REFERENCE_SCAN);
+    // Two ranges of the same line read it once: no reference comes back twice.
+    expect(referencesIn(state, [range, { from: range.to + 20, to: range.to + 30 }])).toEqual(found);
+    // The whole line, when asked for.
+    expect(referencesIn(state, [{ from: 0, to: doc.length }])).toHaveLength(3);
   });
 
   it('still refuses a label over 1000 bytes and accepts one of 1000', () => {
