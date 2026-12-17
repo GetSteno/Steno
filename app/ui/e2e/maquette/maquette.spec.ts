@@ -276,8 +276,6 @@ test.describe('réunions', () => {
   });
 
   test('kept audio: a sentence plays from its time, and the audio can be deleted', async ({ page }) => {
-    // Wide enough for the transcript panel to sit beside the document (and its audio player).
-    await page.setViewportSize({ width: 1600, height: 900 });
     await open(page);
     await page.goto('/#/meetings/daily-cygne?tab=transcript');
     const detail = page.getByRole('region', { name: 'Détail de la réunion' });

@@ -4,6 +4,7 @@
   import { onMount } from 'svelte';
   import type { MeetingDetail } from '../../lib/types';
   import Icon from '../../lib/components/Icon.svelte';
+  import { clockTime, player, togglePlayback } from '../../lib/audioPlayer.svelte';
   import { t } from '../../lib/i18n.svelte';
   import TranscriptTab from './TranscriptTab.svelte';
 
@@ -25,6 +26,8 @@
     onclose: () => void;
   } = $props();
 
+  // The meeting's kept audio: its player is in the document's header, which the panel may cover.
+  const kept = $derived(player.audio?.meeting_id === detail.meeting.id && player.audio.state === 'kept');
   let heading: HTMLHeadingElement | undefined = $state();
   onMount(() => {
     if (focusHeading) heading?.focus({ preventScroll: true });
@@ -50,6 +53,16 @@
 <aside id="transcript-panel" class="tpanel" class:expanded aria-labelledby="transcript-panel-title" {onkeydown}>
   <div class="phead row">
     <h2 id="transcript-panel-title" class="grow" tabindex="-1" bind:this={heading}>{t('Transcription')}</h2>
+    {#if kept}
+      <span class="tnum small muted ptime">{clockTime(player.current)}</span>
+      <button
+        class="btn ghost icon sm"
+        onclick={togglePlayback}
+        disabled={!player.ready}
+        aria-label={player.playing ? t('Pause') : t('Lecture')}
+        title={player.playing ? t('Pause') : t('Lecture')}
+      ><Icon name={player.playing ? 'pause' : 'play'} size={14} /></button>
+    {/if}
     <button
       class="btn ghost icon sm"
       aria-pressed={expanded}
@@ -78,10 +91,11 @@
     animation: appear var(--t) var(--ease);
   }
   /* Wide enough: beside the document. */
-  @container meeting (min-width: 900px) {
-    .tpanel:not(.expanded) { position: relative; inset: auto; z-index: auto; flex: none; width: clamp(320px, 40%, 480px); border-left: 1px solid var(--line); }
+  @container meeting (min-width: 760px) {
+    .tpanel:not(.expanded) { position: relative; inset: auto; z-index: auto; flex: none; width: clamp(300px, 40%, 480px); border-left: 1px solid var(--line); }
   }
   .phead { flex: none; gap: 2px; align-items: center; padding: 14px 12px 10px 20px; border-bottom: 1px solid var(--line); }
+  .ptime { margin-right: 2px; }
   .phead h2 { font-size: var(--fs-h3); font-weight: 600; margin: 0; }
   .phead h2:focus { outline: none; }
   .phead h2:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }

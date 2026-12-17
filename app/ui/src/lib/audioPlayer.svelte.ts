@@ -36,8 +36,20 @@ export function clockTime(seconds: number): string {
   return h ? `${h}:${String(mm).padStart(2, '0')}:${ss}` : `${mm}:${ss}`;
 }
 
-/** The meeting open in the main window, its kept audio, and the last "play from here" asked. */
-export const player = $state<{ audio: MeetingAudio | null; ask: { t: number; n: number } | null }>({ audio: null, ask: null });
+/**
+ * The meeting open in the main window, its kept audio, and the last "play from here" asked. The
+ * page's audio bar owns the one `<audio>` element: it reports whether it can play (`ready`), is
+ * playing and where it is (`current`, in seconds), and answers each play/pause asked elsewhere
+ * (`toggle`, a counter: the transcript panel's button).
+ */
+export const player = $state<{
+  audio: MeetingAudio | null;
+  ask: { t: number; n: number } | null;
+  ready: boolean;
+  playing: boolean;
+  current: number;
+  toggle: number;
+}>({ audio: null, ask: null, ready: false, playing: false, current: 0, toggle: 0 });
 
 /** Whether a sentence of the open meeting can be played (its audio is kept, not an aside). */
 export function canPlay(meetingId: string, t0: number | null, isPrivate = false, segmentId?: number): boolean {
@@ -55,4 +67,9 @@ export function hasNoAudio(meetingId: string, segmentId: number | undefined): bo
 /** Plays the open meeting's audio from the moment `t0` of the recording. */
 export function playFrom(t0: number) {
   player.ask = { t: t0, n: (player.ask?.n ?? 0) + 1 };
+}
+
+/** Pauses the open meeting's audio, or plays it on from where it is (the audio bar does it). */
+export function togglePlayback() {
+  player.toggle += 1;
 }

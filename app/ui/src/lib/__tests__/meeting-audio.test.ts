@@ -1,7 +1,7 @@
 // Kept meeting audio (D-004): where a sentence plays in the cut audio, and the fake backend's rules
 // (off by default, never for a confidential meeting, gone with the meeting). Invented data only.
 import { describe, expect, it } from 'vitest';
-import { audioSize, audioTime, canPlay, clockTime, hasNoAudio, player, playFrom } from '../audioPlayer.svelte';
+import { audioSize, audioTime, canPlay, clockTime, hasNoAudio, player, playFrom, togglePlayback } from '../audioPlayer.svelte';
 import { createMockBackend } from '../mock';
 import type { LiveState, Meeting, MeetingAudio, MeetingSummary, Settings } from '../types';
 
@@ -38,6 +38,13 @@ describe('kept meeting audio', () => {
     expect(player.ask).toEqual({ t: 14, n: 2 });
     player.audio = null;
     player.ask = null;
+  });
+
+  it('asks the audio bar to play or pause, one request at a time', () => {
+    const before = player.toggle;
+    togglePlayback();
+    togglePlayback();
+    expect(player.toggle).toBe(before + 2);
   });
 
   it('never plays a sentence merged from a received file: the audio at its time is someone else', () => {

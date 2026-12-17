@@ -621,6 +621,8 @@
 <style>
   .wrap { padding: 0 32px 56px; max-width: calc(72ch + 64px); font-size: var(--fs-body); }
   .toolbar {
+    /* Wraps when the transcript panel leaves the document narrow. */
+    flex-wrap: wrap;
     gap: 6px;
     padding: 14px 0 12px;
     margin-bottom: 22px;
@@ -793,7 +795,6 @@
   /* Narrow window (text zoomed in): the toolbar wraps and long code paths break, instead of
      going out of the window. */
   @media (max-width: 680px) {
-    .toolbar { flex-wrap: wrap; }
     .reflink { max-width: 100%; }
     .reflink code { overflow-wrap: anywhere; }
   }

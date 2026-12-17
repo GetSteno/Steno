@@ -184,12 +184,22 @@ test.describe('meeting page as one document', () => {
   });
 
   test('side by side when wide, over the page when narrow', async ({ page }) => {
-    await page.setViewportSize({ width: 1600, height: 900 });
-    await open(page, '/meetings/daily-cygne?tab=transcript');
-    await expect(panel(page)).toBeVisible();
-    const p = (await panel(page).boundingBox())!;
-    const d = (await doc(page).boundingBox())!;
-    expect(d.x + d.width).toBeLessThanOrEqual(p.x + 1);
+    // The default window (1440 px) and a wider one: the panel beside the document, which keeps room.
+    for (const width of [1440, 1600]) {
+      await page.setViewportSize({ width, height: 900 });
+      await open(page, '/meetings/daily-cygne?tab=transcript');
+      await expect(panel(page)).toBeVisible();
+      const p = (await panel(page).boundingBox())!;
+      const d = (await doc(page).boundingBox())!;
+      expect(d.x + d.width).toBeLessThanOrEqual(p.x + 1);
+      expect(d.width).toBeGreaterThanOrEqual(440);
+      // Nothing in the narrower document scrolls sideways (the summary's toolbar wraps).
+      const regenerate = detail(page).getByRole('button', { name: 'Régénérer' });
+      await regenerate.scrollIntoViewIfNeeded();
+      await expect(regenerate).toBeInViewport({ ratio: 1 });
+      expect(await doc(page).evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+      await elsewhere(page);
+    }
 
     await page.setViewportSize({ width: 860, height: 700 });
     await open(page, '/meetings/daily-cygne');
@@ -204,6 +214,36 @@ test.describe('meeting page as one document', () => {
     await close.click();
     await expect(panel(page)).toHaveCount(0);
     await expect(toggle(page)).toBeFocused();
+  });
+
+  test('over the page, the panel pauses the audio played from a sentence', async ({ page }) => {
+    await page.setViewportSize({ width: 860, height: 700 });
+    await open(page, '/meetings/daily-cygne?tab=transcript');
+    await expect(panel(page)).toBeVisible();
+    const bar = detail(page).getByRole('group', { name: 'Audio de la réunion' });
+    await panel(page).getByRole('button', { name: /^Écouter à partir de/ }).first().click();
+    const pause = panel(page).getByRole('button', { name: 'Pause', exact: true });
+    await expect(pause).toBeVisible();
+    // The same player as the page's audio bar.
+    await expect(bar.getByRole('button', { name: 'Pause', exact: true })).toBeAttached();
+    await expect(panel(page).locator('.ptime')).not.toHaveText('0:00');
+    await pause.click();
+    await expect(panel(page).getByRole('button', { name: 'Lecture', exact: true })).toBeVisible();
+    await expect(bar.getByRole('button', { name: 'Lecture', exact: true })).toBeAttached();
+    expect(await detail(page).locator('audio').evaluate((a: HTMLAudioElement) => a.paused)).toBe(true);
+    expect(await detail(page).locator('audio').count()).toBe(1);
+  });
+
+  test('no play button in the panel without kept audio', async ({ page }) => {
+    await open(page, '/meetings/daily-cygne?tab=transcript');
+    await expect(panel(page)).toBeVisible();
+    await panel(page).getByRole('button', { name: 'Fermer la transcription' }).click();
+    await detail(page).getByRole('group', { name: 'Audio de la réunion' }).getByRole('button', { name: 'Supprimer l’audio' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Supprimer l’audio' }).click();
+    await expect(detail(page).getByRole('group', { name: 'Audio de la réunion' })).toHaveCount(0);
+    await toggle(page).click();
+    await expect(panel(page)).toBeVisible();
+    await expect(panel(page).getByRole('button', { name: /^(Lecture|Pause)$/ })).toHaveCount(0);
   });
 
   test('live meeting: sentences keep arriving in the open panel', async ({ page }) => {
