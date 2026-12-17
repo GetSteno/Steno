@@ -31,6 +31,17 @@ pub struct MemoInput {
     pub confidential: Option<bool>,
 }
 
+/// The refusal of a `createdFrom` that is not an RFC 3339 date, `None` when `filter` has a valid
+/// one or none. Checked by [`Core::list_memo_summaries`] and, before it, by the API, which gives it
+/// as an invalid argument.
+pub(crate) fn invalid_created_from(filter: &MemoFilter) -> Option<&'static str> {
+    filter
+        .created_from
+        .as_deref()
+        .is_some_and(|d| steno_protocol::parse_rfc3339(d).is_none())
+        .then_some("argument « createdFrom » invalide : date RFC 3339 attendue")
+}
+
 fn checked_title(title: &str) -> Result<String> {
     checked_line("titre de la note", title, MAX_TITLE_CHARS)
 }
@@ -41,6 +52,8 @@ fn checked_body(body: &str) -> Result<String> {
 
 impl Core {
     /// Writes a new note (source `typed`). A note in a confidential project is confidential.
+    /// Tells the lists: the note, with [`MemoChangeKind::Body`], then [`MemosChanged::many`] when
+    /// its references made other notes confidential.
     ///
     /// # Errors
     ///
@@ -148,8 +161,8 @@ impl Core {
     ///
     /// « argument « createdFrom » invalide » for a `createdFrom` that is not an RFC 3339 date.
     pub fn list_memo_summaries(&self, filter: &MemoFilter) -> Result<MemoPage> {
-        if filter.created_from.as_deref().is_some_and(|d| steno_protocol::parse_rfc3339(d).is_none()) {
-            bail!("argument « createdFrom » invalide : date RFC 3339 attendue");
+        if let Some(refusal) = invalid_created_from(filter) {
+            bail!("{refusal}");
         }
         let db = &self.inner.db;
         let total = db.count_memos(filter)?;

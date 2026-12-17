@@ -1775,7 +1775,8 @@ fn every_child_of_a_rebuilt_table_is_kept_by_memo_links() {
 }
 
 /// Upgrading a 1.1 database (schema 034) to 035 moves every body out of `memos` and keeps every
-/// note, tag, link, id and search hit; the first open fills the summary columns before any list.
+/// note, tag, link, id, confidential flag and search hit, with a sound search index; the first
+/// open fills the summary columns before any list. "Delete everything" then empties the bodies.
 #[test]
 fn upgrading_to_035_keeps_every_note_and_fills_its_summary() {
     use rusqlite_migration::{M, Migrations};
@@ -1786,6 +1787,7 @@ fn upgrading_to_035_keeps_every_note_and_fills_its_summary() {
         (1, "Préparation comité Cygne", "Relire le [budget](steno:meeting/m1)", "Relire le budget"),
         (2, "", "\nPremière ligne\nDeuxième", "\nPremière ligne\nDeuxième"),
         (3, "Brouillon", "À jeter", "À jeter"),
+        (4, "Grille des salaires", "Hausse prévue", "Hausse prévue"),
     ];
     {
         let mut conn = Connection::open(&path).unwrap();
@@ -1802,15 +1804,30 @@ fn upgrading_to_035_keeps_every_note_and_fills_its_summary() {
             "INSERT INTO memo_tags (memo_id, tag, tag_key) VALUES (1, 'Cygne', 'cygne');
              INSERT INTO memo_links (memo_id, kind, target, embed, confidential) VALUES (1, 'meeting', 'm1', 0, 0);
              INSERT INTO runtime (key, value, updated_at) VALUES ('memo_links_indexed', '1', '2026-03-12T12:00:00Z');
+             UPDATE memos SET confidential = 1 WHERE id = 4;
              DELETE FROM memos WHERE id = 3;",
         )
         .unwrap();
     }
     let db = Db::open(&path).unwrap();
 
-    for (id, _, body, _) in &notes[..2] {
+    for (id, _, body, _) in [&notes[0], &notes[1], &notes[3]] {
         assert_eq!(db.memo(*id).unwrap().unwrap().body, *body, "memo {id}");
     }
+    // The index is sound, and matches its content (`rank` 1: compared with `memo_search`).
+    let check = "INSERT INTO memos_fts(memos_fts) VALUES ('integrity-check');
+                 INSERT INTO memos_fts(memos_fts, rank) VALUES ('integrity-check', 1);";
+    db.with(|c| c.execute_batch(check)).unwrap();
+
+    // The confidential note stays so, and out of what a third-party tool reads.
+    assert!(db.memo(4).unwrap().unwrap().confidential);
+    assert!(db.public_memo(4).unwrap().is_none());
+    assert!(db.public_memo(1).unwrap().is_some());
+    let public = MemoFilter { public_only: true, ..Default::default() };
+    let mut public_ids: Vec<i64> = db.list_memo_summaries(&public).unwrap().into_iter().map(|m| m.id).collect();
+    public_ids.sort_unstable();
+    assert_eq!(public_ids, [1, 2]);
+    assert_eq!(db.count_memos(&public).unwrap(), 2);
     assert!(db.memo(3).unwrap().is_none());
     assert_eq!(db.memo(1).unwrap().unwrap().tags, ["Cygne"]);
     let links: Vec<(i64, String, String, bool, bool)> = db
@@ -1844,6 +1861,12 @@ fn upgrading_to_035_keeps_every_note_and_fills_its_summary() {
 
     let new =
         db.insert_memo(&memos::NewMemo { title: "Idée", body: "Texte", project_id: None, confidential: false, source: "typed" }).unwrap();
-    assert!(new.id > 3, "{}", new.id);
+    assert!(new.id > 4, "{}", new.id);
     assert!(db.get_runtime("memo_summaries_indexed").unwrap().is_some());
+
+    let bodies = || db.with(|c| c.query_row("SELECT COUNT(*) FROM memo_bodies", [], |r| r.get::<_, i64>(0))).unwrap();
+    assert_eq!(bodies(), 4);
+    db.delete_all().unwrap();
+    assert_eq!(bodies(), 0);
+    db.with(|c| c.execute_batch(check)).unwrap();
 }

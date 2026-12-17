@@ -411,7 +411,13 @@ async fn run(core: &Core, cmd: &str, args: Value) -> Result<Value, ApiError> {
         }
         "list_tags" => ok(db.list_tags(true).map_err(e)?),
         "list_memos" => ok(core.list_memos(&a.opt::<MemoFilter>("filter")?.unwrap_or_default()).map_err(e)?),
-        "list_memo_summaries" => ok(core.list_memo_summaries(&a.opt::<MemoFilter>("filter")?.unwrap_or_default()).map_err(e)?),
+        "list_memo_summaries" => {
+            let filter = a.opt::<MemoFilter>("filter")?.unwrap_or_default();
+            if let Some(refusal) = crate::core::invalid_created_from(&filter) {
+                return Err(ApiError::InvalidArgument(refusal.into()));
+            }
+            ok(core.list_memo_summaries(&filter).map_err(e)?)
+        }
         "get_memo" => ok(core.memo(a.get("id")?).map_err(e)?),
         "export_memo" => ok(core.export_memo(a.get("id")?).map_err(e)?),
         "create_memo" => ok(core.create_memo(a.memo_input()?).map_err(e)?),
@@ -1135,6 +1141,7 @@ mod tests {
             ("tag_meetings", json!({ "ids": too_many, "add": ["Revue"] })),
             ("delete_projects", json!({ "ids": [1, 0] })),
             ("delete_projects", json!({ "ids": ["1"] })),
+            ("list_memo_summaries", json!({ "filter": { "createdFrom": "hier" } })),
         ] {
             let err = dispatch(&core, cmd, args.clone()).await.unwrap_err();
             assert!(matches!(err, ApiError::InvalidArgument(_)), "{cmd} {args}: {err:?}");
@@ -1142,6 +1149,9 @@ mod tests {
         let err = dispatch(&core, "delete_meetings", json!({ "ids": ["m1", "../m2"] })).await.unwrap_err().to_string();
         assert_eq!(err, "argument « ids » invalide : identifiant invalide dans ids : « ../m2 »");
         assert!(core.db().get_meeting("m1").unwrap().is_some(), "nothing deleted");
+        let err =
+            dispatch(&core, "list_memo_summaries", json!({ "filter": { "createdFrom": "2026-12-16" } })).await.unwrap_err().to_string();
+        assert_eq!(err, "argument « createdFrom » invalide : date RFC 3339 attendue");
 
         let asked = json!({ "ids": ["m1", "live", "m2", "gone"] });
         let preview = dispatch(&core, "preview_delete_meetings", asked.clone()).await.unwrap();

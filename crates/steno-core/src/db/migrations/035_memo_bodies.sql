@@ -15,6 +15,11 @@
 -- order (`updated_at`, newest first) and stops at the page, instead of sorting every note of the
 -- project (a 10,000-note project: 4 ms a page without it, 0.15 ms with it).
 --
+-- `memos_created` is on `unixepoch(created_at)`, the expression the `createdFrom` filter compares
+-- (dates carry local offsets, so their strings do not sort): counting the notes created since a
+-- date reads a range of it instead of every note (10,000 notes: 0.4 ms without it, 0.005 to
+-- 0.09 ms with it).
+--
 -- `memos_fts` now reads its text through the view `memo_search(id, title, search_body)`. Its
 -- triggers sit on both tables: a body write updates the index with the title of `memos`, a title
 -- change with the `search_body` of `memo_bodies`, and a memo is taken out of the index before the
@@ -38,7 +43,7 @@ ALTER TABLE memos ADD COLUMN first_line TEXT NOT NULL DEFAULT '';
 ALTER TABLE memos ADD COLUMN excerpt TEXT NOT NULL DEFAULT '';
 ALTER TABLE memos ADD COLUMN title_key TEXT NOT NULL DEFAULT '';
 CREATE INDEX memos_confidential_project ON memos(confidential, project_id);
-CREATE INDEX memos_created ON memos(created_at);
+CREATE INDEX memos_created ON memos(unixepoch(created_at));
 DROP INDEX memos_project;
 CREATE INDEX memos_project_updated ON memos(project_id, updated_at);
 

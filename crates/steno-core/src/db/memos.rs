@@ -92,7 +92,8 @@ fn summary_row(store: MemoStore) -> impl Fn(&Row<'_>) -> rusqlite::Result<MemoSu
 /// The `WHERE` conditions of `f` but its paging (`after`, `offset`, `limit`) and order (`ranked`),
 /// each starting with ` AND`, and their arguments: the one filter of the lists and of the count.
 /// `fts_joined`: the query is a `MATCH` on a `memos_fts` joined to `m` (a ranked list), else a
-/// subquery. `None` when nothing can match (a query with no word to look for).
+/// subquery. `None` when nothing can match (a query with no word to look for, a `created_from`
+/// that is not an RFC 3339 date).
 fn memo_conditions(f: &MemoFilter, fts_joined: bool) -> Option<(String, Vec<Value>)> {
     let mut sql = String::new();
     let mut args: Vec<Value> = Vec::new();
@@ -117,9 +118,12 @@ fn memo_conditions(f: &MemoFilter, fts_joined: bool) -> Option<(String, Vec<Valu
         sql.push_str(&format!(" AND {}", memo_has_tag(args.len())));
     }
     if let Some(from) = f.created_from.as_deref() {
-        // Instants, not strings: dates carry local offsets.
-        args.push(Value::Text(from.to_string()));
-        sql.push_str(&format!(" AND unixepoch(m.created_at) >= unixepoch(?{})", args.len()));
+        // Instants, not strings: dates carry local offsets. Parsed here, not by SQLite, which
+        // reads neither a lowercase `t` nor a leap second; a date that is not RFC 3339 matches
+        // nothing (the core refuses it before).
+        let from = steno_protocol::parse_rfc3339(from)?;
+        args.push(Value::Integer(from.timestamp().as_second()));
+        sql.push_str(&format!(" AND unixepoch(m.created_at) >= ?{}", args.len()));
     }
     if f.public_only {
         sql.push_str(&format!(" AND {PUBLIC_MEMO}"));
@@ -521,6 +525,23 @@ mod tests {
         }
     }
 
+    /// Counting the notes created since a date reads a range of `memos_created`
+    /// (`unixepoch(created_at)`), not every note (#1111).
+    #[test]
+    fn a_created_from_count_reads_a_range_of_its_index() {
+        let db = Db::open_in_memory().unwrap();
+        let f = MemoFilter { created_from: Some("2026-12-16T23:00:00+01:00".into()), ..Default::default() };
+        let (conditions, args) = memo_conditions(&f, false).unwrap();
+        let plan: Vec<String> = db
+            .with(|c| {
+                let mut st = c.prepare(&format!("EXPLAIN QUERY PLAN SELECT COUNT(*) FROM memos m WHERE 1=1{conditions}"))?;
+                let rows = st.query_map(params_from_iter(args.iter()), |r| r.get(3))?;
+                rows.collect()
+            })
+            .unwrap();
+        assert_eq!(plan, ["SEARCH m USING COVERING INDEX memos_created (<expr>>?)"]);
+    }
+
     #[test]
     fn insert_read_update_delete() {
         let db = Db::open_in_memory().unwrap();
@@ -774,6 +795,37 @@ mod tests {
         let ids: Vec<i64> = db.list_memo_summaries(&f).unwrap().into_iter().map(|m| m.id).collect();
         assert_eq!(ids, [kept.id]);
         assert_eq!(db.count_memos(&f).unwrap(), 1);
+    }
+
+    /// Every spelling RFC 3339 allows filters as the same instant (a lowercase `t`, a space, a leap
+    /// second), in the three lists alike; a date that is not RFC 3339 keeps nothing.
+    #[test]
+    fn created_from_reads_every_rfc3339_spelling() {
+        let db = Db::open_in_memory().unwrap();
+        let kept = db.insert_memo(&new("Après minuit", "x")).unwrap();
+        let left = db.insert_memo(&new("Avant minuit", "x")).unwrap();
+        let created = |id: i64, at: &str| {
+            db.with(|c| c.execute("UPDATE memos SET created_at=?2 WHERE id=?1", rusqlite::params![id, at])).unwrap();
+        };
+        created(kept.id, "2026-12-17T00:30:00+01:00");
+        created(left.id, "2026-12-16T23:59:00+01:00");
+        let filter = |from: &str| MemoFilter { created_from: Some(from.into()), ..Default::default() };
+        for from in ["2026-12-16t23:00:00Z", "2026-12-16 23:00:00Z", "2026-12-16t23:00:00z", "2026-12-16T22:59:60Z"] {
+            let f = filter(from);
+            let summaries: Vec<i64> = db.list_memo_summaries(&f).unwrap().into_iter().map(|m| m.id).collect();
+            let memos: Vec<i64> = db.list_memos(&f).unwrap().into_iter().map(|m| m.id).collect();
+            assert_eq!(
+                (summaries.as_slice(), memos.as_slice(), db.count_memos(&f).unwrap()),
+                ([kept.id].as_slice(), [kept.id].as_slice(), 1),
+                "{from}"
+            );
+        }
+        for from in ["hier", "2026-12-16", "2026-12-16T23:00:00"] {
+            let f = filter(from);
+            assert!(db.list_memo_summaries(&f).unwrap().is_empty(), "{from}");
+            assert!(db.list_memos(&f).unwrap().is_empty(), "{from}");
+            assert_eq!(db.count_memos(&f).unwrap(), 0, "{from}");
+        }
     }
 
     /// A summary is the note without its body: stored lines, tags, flags.

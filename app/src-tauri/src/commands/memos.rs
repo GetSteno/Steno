@@ -44,9 +44,10 @@ pub(crate) fn create_memo(
     st.core.create_memo(input).map_err(er)
 }
 
-/// A field left out stays as it is; returns the note's summary (no body). Tauri reads an absent `projectId` and a `null` one alike
-/// (`None`), so taking the note out of its project is `clearProject: true` (the interface sends
-/// it together with `projectId: null`, which is what the HTTP dispatcher reads).
+/// A field left out stays as it is; returns the note's summary (no body). Tauri reads an absent
+/// `projectId` and a `null` one alike (`None`), so taking the note out of its project is
+/// `clearProject: true` (the interface sends it together with `projectId: null`, which is what
+/// the HTTP dispatcher reads).
 #[tauri::command(async)]
 #[expect(clippy::too_many_arguments, reason = "one parameter per argument of the command (docs/contracts.md §5)")]
 pub(crate) fn update_memo(

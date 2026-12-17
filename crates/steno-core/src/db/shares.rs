@@ -466,3 +466,53 @@ fn import_meeting(t: &Transaction<'_>, m: &ImportedMeeting<'_>) -> Result<(Impor
     let (meeting_id, flagged) = create(t, m)?;
     Ok((ImportOutcome { meeting_id, status: ImportStatus::Created }, flagged))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::db::memos::NewMemo;
+    use crate::model::ProjectTemplate;
+
+    /// Importing into an existing project a confidential meeting whose id a note already cites in
+    /// an action address makes that note confidential, and says so (`flagged`).
+    #[test]
+    fn a_project_import_into_an_existing_project_says_when_notes_became_confidential() {
+        let db = Db::open_in_memory().unwrap();
+        let project_id = db.insert_project("Cygne").unwrap();
+        let started_at = "2026-03-12T09:30:00Z";
+        let start = steno_protocol::parse_rfc3339(started_at).unwrap().timestamp().to_zoned_datetime(jiff::tz::TimeZone::system());
+        let meeting_id = db.new_meeting_id(&start, Some("Comité Cygne")).unwrap();
+        let body = format!("Voir [la relance](steno:action/{meeting_id}/1)");
+        let citer =
+            db.insert_memo(&NewMemo { title: "Suivi", body: &body, project_id: None, confidential: false, source: "typed" }).unwrap();
+        assert!(!citer.confidential);
+
+        let manifest: Manifest = serde_json::from_value(serde_json::json!({
+            "format": crate::share::FORMAT, "version": 1, "kind": crate::share::KIND_PROJECT,
+            "exported_at": "2026-03-12T12:00:00Z", "meetings": ["a3f1c2d4-0000-4000-8000-000000000001"],
+        }))
+        .unwrap();
+        let meeting: SharedMeeting = serde_json::from_value(serde_json::json!({
+            "share_id": "a3f1c2d4-0000-4000-8000-000000000001", "title": "Comité Cygne", "started_at": started_at,
+            "actions": [{ "text": "Relancer le fournisseur" }],
+        }))
+        .unwrap();
+        let project = SharedProject { share_id: "a3f1c2d4-0000-4000-8000-0000000000aa".into(), template: ProjectTemplate::default() };
+        let (outcome, flagged) = db
+            .import_shared_project(&ImportedProject {
+                manifest: &manifest,
+                project: &project,
+                meetings: vec![(&meeting, true)],
+                into: ProjectInto::Existing(project_id),
+                update: false,
+                fallback_title: "Réunion importée",
+                correlation: CorrelationMode::default(),
+            })
+            .unwrap();
+        assert!(!outcome.project_created);
+        assert_eq!(outcome.meetings[0].meeting_id, meeting_id);
+        assert_eq!(outcome.meetings[0].status, ImportStatus::Created);
+        assert!(flagged);
+        assert!(db.memo(citer.id).unwrap().unwrap().confidential);
+    }
+}
