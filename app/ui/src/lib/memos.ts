@@ -112,7 +112,7 @@ export function applyMemoChange(
 /** What the user types in a note: its title and its body. */
 export type MemoText = { title: string; body: string };
 export type MemoField = keyof MemoText;
-const FIELDS: MemoField[] = ['title', 'body'];
+const FIELDS: readonly MemoField[] = ['title', 'body'];
 
 /** Wait after the last key before a note is saved, as for the meeting notepad. */
 export const MEMO_SAVE_AFTER_MS = 400;
@@ -133,8 +133,11 @@ export type MemoAutosaveIo = {
   create: (text: MemoText) => Promise<Memo>;
   update: (id: number, patch: Partial<MemoText>) => Promise<MemoSummary>;
   remove: (id: number) => Promise<unknown>;
-  /** A write went through: the note as stored now (without its text); `created` for the write that created it. */
-  stored: (m: MemoMeta, created: boolean) => void;
+  /**
+   * A write went through: the note as stored now (without its text); `created` for the write that
+   * created it; `fields`, the text fields it wrote.
+   */
+  stored: (m: MemoMeta, created: boolean, fields: readonly MemoField[]) => void;
   failed: (e: unknown) => void;
 };
 
@@ -236,18 +239,21 @@ export class MemoAutosave {
   }
 
   /**
-   * The note read again from the core: the fields it may change now, with their new value. A
+   * The note read again from the core, or the fields an event carries (a `meta` event: the title):
+   * the fields it may change now, with their new value. Only the fields given are looked at. A
    * field with an unsaved change keeps it (written later over the core's copy); a focused one
    * keeps its text until it is left.
    */
-  merge(server: MemoText, focused: Record<MemoField, boolean>): Partial<MemoText> {
+  merge(server: Partial<MemoText>, focused: Record<MemoField, boolean>): Partial<MemoText> {
     const local = this.io.read();
     const set: Partial<MemoText> = {};
     for (const f of FIELDS) {
+      const value = server[f];
+      if (value === undefined) continue;
       delete this.later[f];
-      if (local[f] !== this.saved[f] || server[f] === this.saved[f]) continue;
-      if (focused[f]) this.later[f] = server[f];
-      else set[f] = this.saved[f] = server[f];
+      if (local[f] !== this.saved[f] || value === this.saved[f]) continue;
+      if (focused[f]) this.later[f] = value;
+      else set[f] = this.saved[f] = value;
     }
     return set;
   }
@@ -278,16 +284,17 @@ export class MemoAutosave {
         this.createFailed = false;
         this.id = m.id;
         this.saved = text;
-        this.io.stored(m, true);
+        this.io.stored(m, true, FIELDS);
         // What was typed while the core was creating it.
         return await this.write();
       }
       const patch: Partial<MemoText> = {};
-      for (const f of FIELDS) if (text[f] !== this.saved[f]) patch[f] = text[f];
-      if (!Object.keys(patch).length) return;
+      const fields = FIELDS.filter((f) => text[f] !== this.saved[f]);
+      if (!fields.length) return;
+      for (const f of fields) patch[f] = text[f];
       const m = await this.io.update(this.id, patch);
       Object.assign(this.saved, patch);
-      this.io.stored(m, false);
+      this.io.stored(m, false, fields);
     } catch (e) {
       this.io.failed(e);
     }

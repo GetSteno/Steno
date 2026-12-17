@@ -49,9 +49,16 @@
     // The app's discreet scrollbars, as the textarea had.
     view.scrollDOM.classList.add('scroll');
     onview?.(view);
-    // A title changed (a note or a meeting was renamed, deleted…): the chips ask again.
+    // A title changed (a note or a meeting was renamed, deleted…): the chips ask again. Not for
+    // this note's own body save, which changes no title its chips show.
     const offs = refs
-      ? [onEvent('steno://memos', () => view && refreshReferences(view)), onEvent('steno://meetings', () => view && refreshReferences(view))]
+      ? [
+          onEvent('steno://memos', (ev) => {
+            if (ev.change === 'body' && ev.id !== null && ev.id === refs.selfId?.()) return;
+            if (view) refreshReferences(view);
+          }),
+          onEvent('steno://meetings', () => view && refreshReferences(view)),
+        ]
       : [];
     return () => {
       for (const off of offs) off();

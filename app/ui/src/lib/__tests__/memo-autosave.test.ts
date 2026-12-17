@@ -122,6 +122,33 @@ describe('MemoAutosave', () => {
     expect(s.merge({ title: 'Atelier v3', body: 'Autre texte' }, { title: false, body: false })).toEqual({ title: 'Atelier v3' });
   });
 
+  it('a partial reload changes only the fields it carries and keeps a pending one', () => {
+    const s = saver(memo({ title: 'Atelier', body: 'Texte' }));
+    text = { title: 'Atelier', body: 'Texte' };
+    // A newer body seen while the body had focus waits for the body to be left.
+    expect(s.merge({ title: 'Atelier', body: 'Autre texte' }, { title: false, body: true })).toEqual({});
+    // A title change alone (a `meta` event) leaves that pending body alone.
+    expect(s.merge({ title: 'Atelier v2' }, { title: false, body: true })).toEqual({ title: 'Atelier v2' });
+    text.title = 'Atelier v2';
+    expect(s.blurred('body')).toBe('Autre texte');
+  });
+
+  it('reports which fields each write stored', async () => {
+    const s = saver(null);
+    text = { title: '', body: 'a' };
+    s.typed();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(io.stored).toHaveBeenLastCalledWith(expect.objectContaining({ id: 9 }), true, ['title', 'body']);
+    text = { title: '', body: 'ab' };
+    s.typed();
+    await vi.advanceTimersByTimeAsync(400);
+    expect(io.stored).toHaveBeenLastCalledWith(expect.objectContaining({ id: 9 }), false, ['body']);
+    text = { title: 'Courses', body: 'ab' };
+    s.typed();
+    await vi.advanceTimersByTimeAsync(400);
+    expect(io.stored).toHaveBeenLastCalledWith(expect.objectContaining({ id: 9 }), false, ['title']);
+  });
+
   it('never writes an empty note, deletes it when left if the user emptied it', async () => {
     const s = saver(memo({ title: 'Atelier', body: 'Texte' }));
     text = { title: ' ', body: '' };

@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { mount, unmount } from 'svelte';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { runScopeHandlers, type EditorView } from '@codemirror/view';
@@ -14,7 +15,20 @@ import {
   titleLabel,
 } from '../references';
 import { memoFirstLine } from '../memos';
-import type { LinkRef, ResolvedLink } from '../types';
+import type { LinkRef, MemosChanged, MemoSummary, ResolvedLink } from '../types';
+import NoteEditor from '../components/NoteEditor.svelte';
+
+// The events the components listen to, sent by the tests (the rest of the API as it is).
+const events = vi.hoisted(() => new Map<string, Set<(p: unknown) => void>>());
+vi.mock('../api', async (original) => ({
+  ...(await original<typeof import('../api')>()),
+  onEvent: (name: string, f: (p: unknown) => void) => {
+    const set = events.get(name) ?? new Set();
+    set.add(f);
+    events.set(name, set);
+    return () => set.delete(f);
+  },
+}));
 
 const FIXTURES = join(__dirname, '..', '..', '..', '..', '..', 'fixtures', 'references');
 const table = <T>(name: string): T => JSON.parse(readFileSync(join(FIXTURES, name), 'utf8')) as T;
@@ -314,6 +328,49 @@ describe('reference chips', () => {
     v.dispatch({ changes: { from: body.length, insert: ' fin' } });
     await vi.advanceTimersByTimeAsync(200);
     expect(resolve).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('chips refresh', () => {
+  const summary = (id: number): MemoSummary => ({
+    id, title: 'Atelier du jeudi', first_line: 'Voir Ancien ici', excerpt: '', project_id: null, confidential: false,
+    source: 'typed', tags: [], created_at: '2026-12-10T11:00:00+01:00', updated_at: '2026-12-10T11:20:00+01:00',
+  });
+  const emitMemos = (ev: MemosChanged) => {
+    for (const f of events.get('steno://memos') ?? []) f(ev);
+  };
+
+  it("chips are not refreshed for the note's own body save, but are for another note's change", async () => {
+    vi.useFakeTimers();
+    const resolve = vi.fn(async (links: LinkRef[]) => links.map((l) => resolved({ ...l, title: 'Point budget Cygne' })));
+    const target = document.createElement('div');
+    document.body.appendChild(target);
+    const c = mount(NoteEditor, {
+      target,
+      props: {
+        value: 'Voir [Ancien](steno:meeting/m1) ici',
+        label: 'Texte de la note',
+        placeholder: 'Écrire…',
+        onchange: () => {},
+        onblur: () => {},
+        references: { ...host({ resolve }), selfId: () => 1 },
+      },
+    });
+    await vi.advanceTimersByTimeAsync(200);
+    expect(resolve).toHaveBeenCalledTimes(1);
+    // The note's own body save.
+    emitMemos({ id: 1, change: 'body', memo: summary(1) });
+    await vi.advanceTimersByTimeAsync(200);
+    expect(resolve).toHaveBeenCalledTimes(1);
+    // Another note changed (it may be a cited one): the chips ask again.
+    emitMemos({ id: 2, change: 'meta', memo: summary(2) });
+    await vi.advanceTimersByTimeAsync(200);
+    expect(resolve).toHaveBeenCalledTimes(2);
+    // Several notes changed at once.
+    emitMemos({ id: null, change: 'meta', memo: null });
+    await vi.advanceTimersByTimeAsync(200);
+    expect(resolve).toHaveBeenCalledTimes(3);
+    await unmount(c);
   });
 });
 

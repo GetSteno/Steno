@@ -43,5 +43,6 @@ export function noteHost(s: NoteHostState): ReferenceHost {
     picked() {
       if (!s.confidential()) toast(t('Cette note deviendra confidentielle : elle cite un contenu confidentiel.'));
     },
+    selfId: s.selfId,
   };
 }

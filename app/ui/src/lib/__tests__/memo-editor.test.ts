@@ -5,7 +5,7 @@ import { StateEffect } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { undo } from '@codemirror/commands';
 import { slashSource } from '../editor/slashMenu';
-import type { Memo } from '../types';
+import type { Memo, MemoChangeKind, MemoSummary } from '../types';
 import { router } from '../router.svelte';
 import { projects } from '../projects.svelte';
 import { dialogs, toasts } from '../ui.svelte';
@@ -95,6 +95,21 @@ function hideWindow() {
 const emit = (name: string) => {
   for (const f of mocks.handlers.get(name) ?? []) f(name === 'steno://memos' ? { id: null, change: 'meta', memo: null } : null);
 };
+/** What `update_memo` answers and `steno://memos` carries: the note without its body. */
+const summaryOf = ({ body, ...rest }: Memo): MemoSummary => ({ ...rest, first_line: body.split('\n')[0] ?? '', excerpt: '' });
+/** `steno://memos` for one note, as the core emits it: its summary as stored now (`m`, else `stored`). */
+const emitMemo = (id: number, change: MemoChangeKind, m: Memo | null = stored) => {
+  const payload = { id, change, memo: change === 'deleted' || !m ? null : summaryOf(m) };
+  for (const f of mocks.handlers.get('steno://memos') ?? []) f(payload);
+};
+/** The next `update_memo` stores the note at `at` and emits its event before answering, as the core does. */
+function nextSaveAt(at: string) {
+  mocks.updateMemo.mockImplementationOnce(async (_id: number, patch: Partial<Memo>) => {
+    stored = { ...stored, ...patch, updated_at: at };
+    emitMemo(stored.id, patch.body !== undefined ? 'body' : 'meta');
+    return summaryOf(stored);
+  });
+}
 async function edit(id: number | null, oncreated?: (id: number) => void) {
   const c = mount(MemoEditor, { target, props: { id, oncreated } });
   components.push(c);
@@ -361,6 +376,133 @@ describe('Note editor', () => {
     await settle();
     expect(mocks.deleteMemo).toHaveBeenCalledWith(1);
     expect(router.route.path).toBe('/notes');
+  });
+});
+
+describe('Note editor events', () => {
+  it('its own body save does not read the note again', async () => {
+    await edit(1);
+    expect(mocks.getMemo).toHaveBeenCalledTimes(1);
+    nextSaveAt('U');
+    typeInBody('Un atelier court, salle Nova');
+    await settle(400);
+    expect(mocks.updateMemo).toHaveBeenCalledTimes(1);
+    expect(mocks.getMemo).toHaveBeenCalledTimes(1);
+    expect(bodyText()).toBe('Un atelier court, salle Nova');
+  });
+
+  it('text typed while its own save is in flight is kept', async () => {
+    await edit(1);
+    let answer!: () => void;
+    mocks.updateMemo.mockImplementationOnce(
+      (_id: number, patch: Partial<Memo>) =>
+        new Promise<MemoSummary>((r) => (answer = () => r(summaryOf((stored = { ...stored, ...patch, updated_at: 'U' }))))),
+    );
+    typeInBody('Un atelier court');
+    await settle(400);
+    expect(mocks.updateMemo).toHaveBeenCalledTimes(1);
+    // Typed while the save is pending; its event comes before its answer.
+    typeInBody('Un atelier court suite');
+    emitMemo(1, 'body', { ...stored, body: 'Un atelier court', updated_at: 'U' });
+    answer();
+    await settle();
+    expect(bodyText()).toBe('Un atelier court suite');
+    await settle(400);
+    expect(bodyText()).toBe('Un atelier court suite');
+    expect(mocks.updateMemo).toHaveBeenCalledTimes(2);
+    expect(mocks.updateMemo).toHaveBeenLastCalledWith(1, { body: 'Un atelier court suite' });
+    expect(mocks.getMemo).toHaveBeenCalledTimes(1);
+  });
+
+  it('a body change from elsewhere is read and merged when the body is not focused', async () => {
+    await edit(1);
+    stored = { ...stored, body: 'Changé ailleurs', updated_at: 'V' };
+    emitMemo(1, 'body');
+    await settle();
+    expect(mocks.getMemo).toHaveBeenCalledTimes(2);
+    expect(bodyText()).toBe('Changé ailleurs');
+    await settle(400);
+    expect(mocks.updateMemo).not.toHaveBeenCalled();
+  });
+
+  it('a meta event for the open note updates its lock and title without a call', async () => {
+    await edit(1);
+    const toggle = target.querySelector<HTMLInputElement>('input[data-memo-confidential]')!;
+    expect(toggle.checked).toBe(false);
+    stored = { ...stored, confidential: true, title: 'Nouveau titre', updated_at: 'W' };
+    emitMemo(1, 'meta');
+    await settle();
+    expect(toggle.checked).toBe(true);
+    expect(titleField().value).toBe('Nouveau titre');
+    expect(mocks.getMemo).toHaveBeenCalledTimes(1);
+    await settle(400);
+    expect(mocks.updateMemo).not.toHaveBeenCalled();
+  });
+
+  it('an event for another note changes nothing', async () => {
+    await edit(1);
+    emitMemo(2, 'body', memo({ id: 2, title: 'Courses vendredi', body: 'Pain', updated_at: 'X' }));
+    emitMemo(2, 'meta', memo({ id: 2, title: 'Courses samedi', body: 'Pain', confidential: true, updated_at: 'Y' }));
+    emitMemo(2, 'deleted', null);
+    await settle(400);
+    expect(mocks.getMemo).toHaveBeenCalledTimes(1);
+    expect(titleField().value).toBe('Atelier du jeudi');
+    expect(bodyText()).toBe('Un atelier court.');
+    expect(target.querySelector<HTMLInputElement>('input[data-memo-confidential]')!.checked).toBe(false);
+    expect(mocks.updateMemo).not.toHaveBeenCalled();
+  });
+
+  it('the confidential reason is resolved on load, once per body save, and not again when references did not change', async () => {
+    mocks.resolveLinks.mockImplementation(async (links: LinkRef[]) => links.map((r) => resolved(r, { confidential: r.target === 'm1' })));
+    stored = memo({ confidential: true, body: 'Voir [Revue secrète](steno:meeting/m1).' });
+    await edit(1);
+    const reason = () => target.querySelector('#memo-conf-cites')?.textContent;
+    // The reason, on load (the chips ask 150 ms later).
+    expect(mocks.resolveLinks).toHaveBeenCalledTimes(1);
+    expect(reason()).toBe('Confidentielle : cite « Revue secrète »');
+    await settle(200);
+    // The chips.
+    expect(mocks.resolveLinks).toHaveBeenCalledTimes(2);
+    // Two body saves that leave the reference alone, each with its own event.
+    nextSaveAt('U1');
+    typeInBody('Voir [Revue secrète](steno:meeting/m1). Suite');
+    await settle(400);
+    nextSaveAt('U2');
+    typeInBody('Voir [Revue secrète](steno:meeting/m1). Suite et fin');
+    await settle(400);
+    expect(mocks.updateMemo).toHaveBeenCalledTimes(2);
+    expect(mocks.resolveLinks).toHaveBeenCalledTimes(2);
+    expect(reason()).toBe('Confidentielle : cite « Revue secrète »');
+    // A new label for the same reference: the reason follows it, from what was resolved.
+    nextSaveAt('U3');
+    typeInBody('Voir [La revue](steno:meeting/m1). Suite et fin');
+    await settle(400);
+    expect(mocks.resolveLinks).toHaveBeenCalledTimes(2);
+    expect(reason()).toBe('Confidentielle : cite « La revue »');
+    expect(mocks.getMemo).toHaveBeenCalledTimes(1);
+  });
+
+  it('the confidential reason is read again after a change made elsewhere', async () => {
+    let secret = new Set(['m1']);
+    mocks.resolveLinks.mockImplementation(async (links: LinkRef[]) => links.map((r) => resolved(r, { confidential: secret.has(r.target) })));
+    stored = memo({ confidential: true, body: 'Voir [Revue](steno:meeting/m1) et [Atelier](steno:meeting/m2).' });
+    await edit(1);
+    const reason = () => target.querySelector('#memo-conf-cites')?.textContent;
+    expect(reason()).toBe('Confidentielle : cite « Revue »');
+    await settle(200);
+    const asked = mocks.resolveLinks.mock.calls.length;
+    // Another window cites a third meeting: the new reference is asked about.
+    secret = new Set(['m1', 'm3']);
+    stored = { ...stored, body: `${stored.body} Puis [Bilan](steno:meeting/m3).`, updated_at: 'V' };
+    emitMemo(1, 'body');
+    await settle();
+    expect(reason()).toBe('Confidentielle : cite « Revue », « Bilan »');
+    expect(mocks.resolveLinks).toHaveBeenCalledTimes(asked + 1);
+    // A meeting made confidential (several notes changed at once): everything is asked again.
+    secret = new Set(['m1', 'm2', 'm3']);
+    emit('steno://memos');
+    await settle();
+    expect(reason()).toBe('Confidentielle : cite « Revue », « Atelier », « Bilan »');
   });
 });
 

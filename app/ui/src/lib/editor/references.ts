@@ -25,6 +25,8 @@ export type ReferenceHost = {
   createNote(title: string): Promise<number | null>;
   open(r: ResolvedLink): void;
   picked(t: LinkTarget): void;
+  /** The note being edited, `null` while it is not created yet: its own body saves leave the chips alone. */
+  selfId?: () => number | null;
 };
 
 /** Wait after a change before the visible references are resolved. */
