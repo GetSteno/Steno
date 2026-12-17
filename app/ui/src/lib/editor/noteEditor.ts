@@ -12,7 +12,8 @@ export type NoteEditorOptions = {
   doc: string;
   label: string;
   placeholder: string;
-  onChange: (text: string) => void;
+  /** The text changed. It is not passed: serializing a large note at every key costs too much (read `state.doc` when needed). */
+  onChange: () => void;
   onBlur: () => void;
   openLink: (url: string) => void;
   extensions?: Extension[];
@@ -158,7 +159,7 @@ export function createNoteEditor(parent: HTMLElement, o: NoteEditorOptions): Edi
         theme,
         livePreview(o.openLink),
         EditorView.updateListener.of((u) => {
-          if (u.docChanged && !silent.has(u.view)) o.onChange(u.state.doc.toString());
+          if (u.docChanged && !silent.has(u.view)) o.onChange();
         }),
         EditorView.domEventHandlers({
           blur: () => {

@@ -29,7 +29,11 @@
   const initialId = untrack(() => id);
 
   let title = $state('');
-  let body = $state('');
+  /**
+   * The body the editor starts with (read once by `NoteEditor`). The text being typed lives in the
+   * editor only: [`bodyText`] copies it when it is needed, never at every key.
+   */
+  let initialBody = $state('');
   /** The note as last stored (tags, project, confidentiality); `null` before a new note exists. */
   let memo = $state<MemoMeta | null>(null);
   let missing = $state(false);
@@ -44,10 +48,16 @@
   let bodyEditor: NoteEditor | undefined = $state();
   let bodyView = $state<EditorView | null>(null);
   let destroyed = false;
+  /** The body editor, kept past `bind:this`, which forgets it as the page goes: the note is saved after that. */
+  let keptEditor: NoteEditor | undefined;
+  const editorNow = () => bodyEditor ?? keptEditor;
+  /** The body's text: copied for a save, the label, an export or the confidentiality notice. */
+  const bodyText = () => editorNow()?.getValue() ?? initialBody;
 
   const saver = new MemoAutosave(
     {
-      read: () => ({ title, body }),
+      read: () => ({ title, body: bodyText() }),
+      size: () => editorNow()?.length() ?? initialBody.length,
       create: (text) => api.createMemo({ ...text, projectId: draftProject, confidential: draftConfidential }),
       update: (memoId, patch) => api.updateMemo(memoId, patch),
       remove: (memoId) => api.deleteMemo(memoId),
@@ -75,7 +85,7 @@
       if (!m) throw new Error('note introuvable');
       memo = m;
       title = m.title;
-      body = m.body;
+      initialBody = m.body;
       saver.loaded(m);
     } catch {
       missing = true;
@@ -149,8 +159,9 @@
 
   /** Shows a stored body: the editor is told, since it only reads its value once. */
   function setBody(v: string) {
-    body = v;
-    bodyEditor?.setValue(v);
+    const editor = editorNow();
+    if (editor) editor.setValue(v);
+    else initialBody = v;
   }
 
   function left(f: MemoField) {
@@ -192,6 +203,7 @@
   });
   onDestroy(() => {
     destroyed = true;
+    keptEditor = bodyEditor;
     void saver.leave();
   });
 
@@ -251,7 +263,7 @@
   async function explainConfidential() {
     const run = ++citedRun;
     const self = saver.id;
-    const refs = memo?.confidential && !lockedByProject ? scanReferences(body).filter((r) => r.ref.kind !== 'person' && !(r.ref.kind === 'note' && r.ref.target === String(self))) : [];
+    const refs = memo?.confidential && !lockedByProject ? scanReferences(bodyText()).filter((r) => r.ref.kind !== 'person' && !(r.ref.kind === 'note' && r.ref.target === String(self))) : [];
     const distinct = new Map<string, LinkRef>();
     for (const r of refs) distinct.set(refKey(r.ref), r.ref);
     // The same references as last time: their answer is reused, only the labels are read again.
@@ -295,7 +307,7 @@
   /** The new labels are saved by autosave, as typing is. */
   const retitle = () => retitleNote(async () => (await bodyEditor?.updateTitles()) ?? 0);
 
-  const label = () => memoLabel({ title, first_line: memoFirstLine(body), created_at: memo?.created_at ?? new Date().toISOString() }, i18n.lang);
+  const label = () => memoLabel({ title, first_line: memoFirstLine(bodyText()), created_at: memo?.created_at ?? new Date().toISOString() }, i18n.lang);
 
   /** The note in Markdown, as the core exports it, once what was typed is saved. */
   async function markdown(): Promise<string | null> {
@@ -402,13 +414,10 @@
     <FormatBar view={bodyView} />
     <NoteEditor
       bind:this={bodyEditor}
-      value={body}
+      value={initialBody}
       label={t('Texte de la note')}
       placeholder={t('Écrivez votre note…')}
-      onchange={(v) => {
-        body = v;
-        saver.typed();
-      }}
+      onchange={() => saver.typed()}
       onblur={() => left('body')}
       onview={(v) => (bodyView = v)}
       references={host}

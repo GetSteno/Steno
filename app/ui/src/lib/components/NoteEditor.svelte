@@ -2,8 +2,10 @@
   // The body of a note: the live-preview markdown editor (`lib/editor/`), with the formatting
   // shortcuts and the `/` menu. `value` is read once: later values come through `setValue`, so a
   // reload never moves the cursor of someone typing (the caller decides when to replace).
+  // `onchange` carries no text: the caller reads it with `getValue()` when it needs it (a save),
+  // never at every key, which would copy a large note each time.
   import { onMount, untrack } from 'svelte';
-  import { Prec } from '@codemirror/state';
+  import { Prec, type Text } from '@codemirror/state';
   import { keymap, type EditorView } from '@codemirror/view';
   import { onEvent, openExternal } from '../api';
   import { createNoteEditor, replaceDoc } from '../editor/noteEditor';
@@ -23,7 +25,7 @@
     value: string;
     label: string;
     placeholder: string;
-    onchange: (text: string) => void;
+    onchange: () => void;
     onblur: () => void;
     onview?: (view: EditorView | null) => void;
     /** What references need from the page (read once); without it, no chips and no `[[` menu. */
@@ -32,6 +34,8 @@
 
   let host: HTMLDivElement;
   let view: EditorView | null = null;
+  /** The document once the editor is gone: a note left is saved after its editor is destroyed. */
+  let lastDoc: Text | null = null;
 
   onMount(() => {
     const refs = untrack(() => referenceHost);
@@ -39,7 +43,7 @@
       doc: untrack(() => value),
       label: untrack(() => label),
       placeholder: untrack(() => placeholder),
-      onChange: (text) => onchange(text),
+      onChange: () => onchange(),
       onBlur: () => onblur(),
       // The live preview only hands over web addresses (http and https), as `openExternal` does.
       openLink: (url) => void openExternal(url),
@@ -63,6 +67,7 @@
     return () => {
       for (const off of offs) off();
       onview?.(null);
+      lastDoc = view?.state.doc ?? null;
       view?.destroy();
       view = null;
     };
@@ -88,6 +93,21 @@
   export async function updateTitles(): Promise<number | null> {
     const refs = untrack(() => referenceHost);
     return view && refs ? updateTitlesIn(view, refs.resolve) : 0;
+  }
+
+  /** The document, before the editor exists (`value`), while it does, and after it is destroyed. */
+  function doc(): Text | string {
+    return view?.state.doc ?? lastDoc ?? untrack(() => value);
+  }
+
+  /** The text now. Copies the whole document: call it when the text is needed, not at every change. */
+  export function getValue(): string {
+    return doc().toString();
+  }
+
+  /** The length of the text now, in characters, without copying it. */
+  export function length(): number {
+    return doc().length;
   }
 
   /** Replaces the text without reporting it as typed and without an undo step. */

@@ -192,4 +192,38 @@ describe('live preview', () => {
     expect(lines(v)[2].querySelector('hr')).toBeNull();
     expect(lines(v)[2].textContent).toBe('---');
   });
+
+  it('decorating a 3 KB range of a 1 MiB document takes under 5 ms', () => {
+    // A made-up journal: headings, lists, tasks, links and references, repeated up to 1 MiB.
+    const block = [
+      '## Atelier du jeudi',
+      '',
+      'Notes **importantes** sur le *jardin partagé*, avec un [plan](https://exemple.test/plan).',
+      '- arroser les tomates',
+      '- [ ] commander du terreau',
+      '- [x] réparer la brouette',
+      'Voir [Réunion de quartier](steno:meeting/m7) et [Liste](steno:note/12).',
+      '> Une citation `en code` pour finir.',
+      '',
+    ].join('\n');
+    const parts: string[] = [];
+    let size = 0;
+    while (size < 1024 * 1024) {
+      parts.push(block);
+      size += block.length + 1;
+    }
+    let state = EditorState.create({ doc: parts.join('\n'), extensions: [markdown({ base: markdownLanguage })] });
+    expect(state.doc.length).toBeGreaterThanOrEqual(1024 * 1024);
+    ensureSyntaxTree(state, 503_000, 10_000);
+    state = state.update({}).state;
+
+    const runs: number[] = [];
+    for (let i = 0; i < 5; i++) {
+      const start = performance.now();
+      previewDecorations(state, [{ from: 500_000, to: 503_000 }]);
+      runs.push(performance.now() - start);
+    }
+    runs.sort((a, b) => a - b);
+    expect(runs[2]).toBeLessThan(5);
+  });
 });

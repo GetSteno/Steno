@@ -116,6 +116,21 @@ const FIELDS: readonly MemoField[] = ['title', 'body'];
 
 /** Wait after the last key before a note is saved, as for the meeting notepad. */
 export const MEMO_SAVE_AFTER_MS = 400;
+/** The longest wait, for a note of [`MEMO_SAVE_SLOW_FROM`] characters or more. */
+const MEMO_SAVE_AFTER_MAX_MS = 1500;
+/** Below this size a note waits [`MEMO_SAVE_AFTER_MS`]. */
+const MEMO_SAVE_SLOW_AFTER = 100_000;
+const MEMO_SAVE_SLOW_FROM = 500_000;
+
+/**
+ * Wait after the last key before a note of `chars` characters is saved: [`MEMO_SAVE_AFTER_MS`]
+ * below 100,000 characters, 1.5 s from 500,000, linear in between. Each save of a large note
+ * serializes and sends all of it: a pause in typing is worth waiting a little longer for.
+ */
+export function memoSaveDelay(chars: number): number {
+  const at = Math.min(Math.max((chars - MEMO_SAVE_SLOW_AFTER) / (MEMO_SAVE_SLOW_FROM - MEMO_SAVE_SLOW_AFTER), 0), 1);
+  return Math.round(MEMO_SAVE_AFTER_MS + at * (MEMO_SAVE_AFTER_MAX_MS - MEMO_SAVE_AFTER_MS));
+}
 
 /** A note with neither a title nor a body (white space aside): the core refuses to create one. */
 export const blankMemo = (x: MemoText) => !x.title.trim() && !x.body.trim();
@@ -128,8 +143,10 @@ export type MemoMeta = Omit<MemoSummary, 'first_line' | 'excerpt'>;
 
 /** What the note editor gives [`MemoAutosave`]: its fields, the API, and where results go. */
 export type MemoAutosaveIo = {
-  /** The text in the editor now. */
+  /** The text in the editor now. Costly for a large note: read only when it is needed, never per key. */
   read: () => MemoText;
+  /** The size of the body now, in characters, without serializing it (the title is ignored). */
+  size: () => number;
   create: (text: MemoText) => Promise<Memo>;
   update: (id: number, patch: Partial<MemoText>) => Promise<MemoSummary>;
   remove: (id: number) => Promise<unknown>;
@@ -148,10 +165,10 @@ export type MemoAutosaveIo = {
  *
  * - A new note (`creates`) is created at the first character that is not white space; the text
  *   typed meanwhile is written once the core has answered. After a failed creation, it is tried
- *   again like any save, [`MEMO_SAVE_AFTER_MS`] after the last change: not at every key, each
- *   failure being reported.
- * - The text is written [`MEMO_SAVE_AFTER_MS`] after the last change ([`typed`]), when a field is
- *   left and when the editor is ([`save`], [`leave`]); only the fields that changed are sent.
+ *   again like any save, after the usual wait: not at every key, each failure being reported.
+ * - The text is written [`memoSaveDelay`] after the last change ([`typed`]: 400 ms, up to 1.5 s
+ *   for a large note), when a field is left and when the editor is ([`save`], [`leave`]); only
+ *   the fields that changed are sent. A key reads the text only for a note not created yet.
  * - A note is never written empty. One the user emptied is deleted when the editor is left.
  * - A reload ([`merge`]) changes a field only when it has no unsaved change and no focus; the
  *   value for a focused field waits until it is left ([`blurred`]).
@@ -197,7 +214,7 @@ export class MemoAutosave {
       void this.save();
       return;
     }
-    this.timer = setTimeout(() => void this.save(), MEMO_SAVE_AFTER_MS);
+    this.timer = setTimeout(() => void this.save(), memoSaveDelay(this.io.size()));
   }
 
   /** Writes the text now (after the writes already queued), if it changed. */
