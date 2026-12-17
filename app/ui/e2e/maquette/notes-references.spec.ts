@@ -84,14 +84,19 @@ test('filters switch by keyboard', async ({ page }) => {
   const bar = page.getByRole('toolbar', { name: 'Types de référence' });
   await expect(bar).toBeVisible();
   await expect(bar.getByRole('button', { name: 'Tout', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  const menu = page.locator('.cm-tooltip-autocomplete');
+  const notMeetings = menu
+    .getByRole('option')
+    .filter({ hasNot: page.getByRole('img', { name: 'Réunion', exact: true }) });
+  // « Tout » lists other kinds too, so their absence below proves the filter.
+  await expect.poll(() => notMeetings.count()).toBeGreaterThan(0);
   await page.keyboard.press('Alt+ArrowRight');
   await expect(bar.getByRole('button', { name: 'Réunions', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect(bar.getByRole('button', { name: 'Tout', exact: true })).toHaveAttribute('aria-pressed', 'false');
-  // Only meetings: the seeded action is gone from the menu, a meeting is there.
-  const menu = page.locator('.cm-tooltip-autocomplete');
+  // Only meetings now. The old list stays up until the new one arrives, so wait for it first:
+  // before that, « Daily CYGNE » also matches the actions and decisions of that meeting.
+  await expect(notMeetings).toHaveCount(0);
   await expect(menu.getByRole('option', { name: /Daily CYGNE/ })).toBeVisible();
-  await expect(menu.getByRole('option', { name: /Daily CYGNE/ })).toBeVisible();
-  await expect(menu.getByRole('option', { name: /Ajouter la reprise sur erreur/ })).toHaveCount(0);
 });
 
 test('deleted targets are struck and actions fall back', async ({ page }) => {

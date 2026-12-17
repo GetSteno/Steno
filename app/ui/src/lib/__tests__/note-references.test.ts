@@ -131,19 +131,26 @@ describe('references grammar', () => {
 
 describe('long lines', () => {
   it('stay fast whatever the nesting of brackets', () => {
-    const started = performance.now();
     const MIB = 1 << 20;
-    // Nested `[`…`](` and nested `[`…`]` in groups of 400, so every `[` has its `]` within the
-    // label limit: a scan that walks each label is quadratic (minutes at 1 MiB). The budget only
-    // has to tell that apart from a slow CI runner.
-    const unit = (close: string) => '['.repeat(400) + close.repeat(400);
-    for (const close of [']', '](']) {
-      const one = unit(close);
-      const body = one.repeat(Math.ceil(MIB / one.length));
+    const fill = (one: string) => one.repeat(Math.ceil(MIB / one.length));
+    // Nested `[`…`]` in groups of 400, so every `[` has its `]` within the label limit. Measuring
+    // each label's bytes by walking it costs up to 1000 steps per `[` (about 25 times a plain
+    // line); prefix sums keep it close to plain text. Compared with a plain line of the same
+    // size, so a slow CI runner does not matter.
+    const nested = fill('['.repeat(400) + ']'.repeat(400));
+    const plain = fill('Une ligne ordinaire, sans crochet. ');
+    const time = (body: string) => {
+      const started = performance.now();
       expect(scanReferences(body)).toEqual([]);
-      expect(referenceText(body)).toBe(body);
-    }
-    expect(performance.now() - started).toBeLessThan(2_000);
+      return performance.now() - started;
+    };
+    time(plain);
+    time(nested); // warm up
+    expect(time(nested)).toBeLessThan(time(plain) * 10 + 50);
+    // Nested `[`…`](`: still no reference, and the text is kept as is.
+    const links = fill('['.repeat(400) + ']('.repeat(400));
+    expect(scanReferences(links)).toEqual([]);
+    expect(referenceText(links)).toBe(links);
   });
 
   it('still refuses a label over 1000 bytes and accepts one of 1000', () => {
