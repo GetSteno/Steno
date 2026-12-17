@@ -68,6 +68,24 @@ test('empty Enter opens a new note; Escape clears', async ({ page }) => {
   await expect(page).toHaveURL(/#\/notes\/new/);
 });
 
+test('a draft in the capture field survives starting to listen and coming back', async ({ page }) => {
+  await openToday(page);
+  const field = () => main(page).getByRole('textbox', { name: 'Écrire une note…' });
+  await field().fill('Idée pour Paul : démo du jalon CYGNE');
+  // The sidebar's button starts listening and moves to « En direct ».
+  const nav = page.getByRole('navigation', { name: 'Navigation principale' });
+  await nav.getByRole('button', { name: 'Démarrer l’écoute' }).click();
+  await expect(page).toHaveURL(/#\/live/);
+  await nav.getByRole('link', { name: 'Aujourd’hui', exact: true }).click();
+  await expect(field()).toHaveValue('Idée pour Paul : démo du jalon CYGNE');
+  // Kept as a draft only: no note was created.
+  await page.goto('/#/notes');
+  const notes = main(page).getByRole('region', { name: 'Liste des notes' });
+  // The list has loaded (a demo note), so a missing note is really missing.
+  await expect(notes.getByRole('link', { name: /Idées pour la reprise sur erreur/ })).toBeVisible();
+  await expect(notes.getByRole('link', { name: /démo du jalon/ })).toHaveCount(0);
+});
+
 test('open actions: checking one marks it done', async ({ page }) => {
   await openToday(page);
   const rail = main(page).getByRole('region', { name: 'Actions ouvertes' });

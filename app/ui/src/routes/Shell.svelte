@@ -454,6 +454,8 @@
     /* Top of the content pane next to the rail: under the window buttons on macOS (Tauri), which
        are wider than the rail. */
     --rail-top: 8px;
+    /* Height of the drag strip above the sidebar. */
+    --titlebar: 22px;
     --slide: 200ms;
     position: relative;
     height: 100%;
@@ -461,7 +463,9 @@
     isolation: isolate;
     overflow: hidden;
   }
-  :global(html.native-vibrancy) .shell { --rail-top: 30px; }
+  /* macOS: clear of the window buttons, which keep their size in screen pixels while the page
+     zooms (⌘− / ⌘+), so these offsets are divided by the page zoom (`lib/pageZoom.ts`). */
+  :global(html.native-vibrancy) .shell { --rail-top: calc(30px / var(--page-zoom, 1)); --titlebar: calc(22px / var(--page-zoom, 1)); }
   /* Grain imperceptible sur la grande surface sombre. */
   .shell::before {
     content: '';
@@ -513,7 +517,7 @@
   }
   @keyframes overlay-in { from { opacity: 0; transform: translateX(-12px); } }
 
-  .drag { height: 22px; flex: none; }
+  .drag { height: var(--titlebar); flex: none; }
   .brand {
     display: flex;
     align-items: center;

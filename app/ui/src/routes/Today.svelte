@@ -12,6 +12,7 @@
   import { ownerName } from '../lib/components/speakers';
   import { refocusList, toastError } from '../lib/ui.svelte';
   import { live } from '../lib/live.svelte';
+  import { homeDraft } from '../lib/homeDraft.svelte';
   import Icon from '../lib/components/Icon.svelte';
   import { i18n, t, tn } from '../lib/i18n.svelte';
 
@@ -102,18 +103,17 @@
     };
   });
 
-  // --- Capture field ---
-  let text = $state('');
+  // --- Capture field --- (its draft outlives the page: `homeDraft`)
   let busy = false;
   async function captureKeydown(e: KeyboardEvent) {
     if (e.key === 'Escape') {
-      text = '';
+      homeDraft.text = '';
       return;
     }
     // Enter that ends an IME composition only confirms the characters.
     if (e.key !== 'Enter' || e.isComposing || busy) return;
     e.preventDefault();
-    const body = text.trim();
+    const body = homeDraft.text.trim();
     if (!body) {
       navigate('/notes/new');
       return;
@@ -121,7 +121,7 @@
     busy = true;
     try {
       const m = await api.createMemo({ body });
-      text = '';
+      homeDraft.text = '';
       navigate(`/notes/${m.id}?focus=end`);
     } catch (err) {
       toastError(err);
@@ -211,7 +211,7 @@
       placeholder={t('Écrire une note…')}
       aria-label={t('Écrire une note…')}
       autocomplete="off"
-      bind:value={text}
+      bind:value={homeDraft.text}
       onkeydown={captureKeydown}
     />
 

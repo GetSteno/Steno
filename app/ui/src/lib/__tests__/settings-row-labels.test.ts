@@ -97,6 +97,6 @@ describe('Settings rows tie their title and hint to their controls', () => {
     await show(AudioSection as Component<{ settings: Settings }>);
     const row = [...target.querySelectorAll('.field')].find((r) => titleOf(r) === 'Raccourcis globaux')!;
     const body = row.querySelector('.field-body')!;
-    expect(textOf(body.getAttribute('aria-describedby')).join(' ')).toMatch(/Ctrl\+Alt\+S/);
+    expect(textOf(body.getAttribute('aria-describedby')).join(' ')).toMatch(/⌃⌥S.*⌥ ⌥/);
   });
 });

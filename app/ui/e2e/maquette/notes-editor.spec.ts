@@ -13,6 +13,16 @@ async function newNote(page: Page) {
   return body;
 }
 
+test('the empty note shows its placeholder, which is not text of the editor', async ({ page }) => {
+  const body = await newNote(page);
+  const shown = body.locator('.cm-placeholder');
+  await expect(shown).toBeVisible();
+  expect(await shown.evaluate((el) => getComputedStyle(el, '::before').content)).toBe('"Écrivez votre note…"');
+  expect(await body.textContent()).not.toContain('Écrivez votre note');
+  await page.keyboard.type('Essai');
+  await expect(shown).toHaveCount(0);
+});
+
 test('markdown renders off the cursor line', async ({ page }) => {
   const body = await newNote(page);
   await page.keyboard.type('# Plan');
@@ -62,6 +72,28 @@ test('the / menu inserts a table by keyboard', async ({ page }) => {
   await page.keyboard.press('Escape');
   await expect(page.getByRole('option', { name: 'Titre 1' })).toHaveCount(0);
   await expect(body).toBeFocused();
+});
+
+test('the / menu leaves the cursor after the block marker', async ({ page }) => {
+  for (const [query, option, marker] of [
+    ['tit', 'Titre 1', '# '],
+    ['cit', 'Citation', '> '],
+    ['cases', 'Liste de cases', '- [ ] '],
+  ] as const) {
+    const body = await newNote(page);
+    await page.keyboard.type(`/${query}`);
+    await expect(page.getByRole('option', { name: option, exact: true })).toBeVisible();
+    await page.waitForTimeout(150); // CodeMirror's `interactionDelay`, see above
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('abc');
+    // The cursor is still on the line, so it shows raw: marker first, then the typed text.
+    await expect(body.locator('.cm-line').first()).toHaveText(`${marker}abc`);
+  }
+  // The formatting bar runs the same command.
+  const body = await newNote(page);
+  await page.getByRole('toolbar', { name: 'Mise en forme' }).getByRole('button', { name: 'Liste à puces' }).click();
+  await page.keyboard.type('abc');
+  await expect(body.locator('.cm-line').first()).toHaveText('- abc');
 });
 
 test.describe('dark appearance', () => {

@@ -11,6 +11,7 @@
   import { api } from '../api';
   import { t } from '../i18n.svelte';
   import { isMac, isWindows } from '../platform';
+  import { formatShortcut } from '../listening';
   import { checkShortcut, onSidecar, ShortcutRecording, type RecordingResult } from '../shortcuts';
   import type { Permissions } from '../types';
 
@@ -123,10 +124,9 @@
     window.removeEventListener('keyup', onKeyup, true);
   });
 
-  const shown = $derived.by(() => {
-    const c = checkShortcut(value);
-    return 'canonical' in c && c.canonical ? value : value.trim();
-  });
+  // In the notation of the system, as everywhere else (« En direct », the tray): « ⌃⌥S » and
+  // « ⌥ ⌥ » on a Mac, « Ctrl+Alt+S » and « Alt Alt » on Linux and Windows.
+  const shown = $derived(formatShortcut(value));
 </script>
 
 <div class="rec">

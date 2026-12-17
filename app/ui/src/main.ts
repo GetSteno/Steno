@@ -1,5 +1,6 @@
 import { mount } from 'svelte';
-import { applyPlatformClasses } from './lib/platform';
+import { applyPlatformClasses, nativeVibrancy } from './lib/platform';
+import { currentWindowLabel, mirrorsZoom, trackPageZoom } from './lib/pageZoom';
 import { applyRememberedTheme } from './lib/themes';
 import './app.css';
 import App from './App.svelte';
@@ -7,6 +8,8 @@ import { isTauri } from './lib/api';
 
 // Très tôt : `native-vibrancy` (Tauri sur macOS) rend la fenêtre transparente avant le premier rendu.
 applyPlatformClasses();
+// The macOS main window's page zoom, followed from the start like Tauri's zoom keys (`pageZoom.ts`).
+if (mirrorsZoom(nativeVibrancy, currentWindowLabel())) trackPageZoom();
 // The colour theme last saved on this computer, before the settings arrive (`setPrefs`).
 applyRememberedTheme();
 

@@ -1,7 +1,7 @@
 <script lang="ts">
   // The meeting's transcript, in a panel beside the document (over it when the page is narrow).
   // Mounted only while open; its state (`tab=transcript`, `segment`, `sources`) is in the address.
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import type { MeetingDetail } from '../../lib/types';
   import Icon from '../../lib/components/Icon.svelte';
   import { clockTime, player, togglePlayback } from '../../lib/audioPlayer.svelte';
@@ -35,6 +35,40 @@
   onMount(() => {
     if (focusHeading) heading?.focus({ preventScroll: true });
   });
+
+  // Expanding or shrinking keeps the place being read: the sentence at the top of the panel stays
+  // there, although the text reflows to the new width. The panel only scrolls to a source when it
+  // is opened at it (`TranscriptTab`). Put back once the DOM has changed, then over the next two
+  // frames, in case the engine moves the view after its own layout (WebKit was seen scrolling back
+  // to the focused source sentence).
+  let body: HTMLDivElement | undefined = $state();
+  type Anchor = { el: HTMLElement | null; offset: number; scrollTop: number };
+  function readAnchor(): Anchor | null {
+    if (!body) return null;
+    const top = body.getBoundingClientRect().top;
+    const el = [...body.querySelectorAll<HTMLElement>('[data-segment]')].find((s) => s.getBoundingClientRect().bottom > top + 1) ?? null;
+    return { el, offset: el ? el.getBoundingClientRect().top - top : 0, scrollTop: body.scrollTop };
+  }
+  function restore(a: Anchor) {
+    if (!body) return;
+    // At the very top (speakers, table of contents), it stays at the top.
+    if (a.scrollTop === 0 || !a.el?.isConnected) {
+      body.scrollTop = a.scrollTop;
+      return;
+    }
+    body.scrollTop += a.el.getBoundingClientRect().top - body.getBoundingClientRect().top - a.offset;
+  }
+  async function toggleExpanded() {
+    const anchor = readAnchor();
+    expanded = !expanded;
+    if (!anchor) return;
+    await tick();
+    restore(anchor);
+    requestAnimationFrame(() => {
+      restore(anchor);
+      requestAnimationFrame(() => restore(anchor));
+    });
+  }
 
   /** A field Escape belongs to (a switch or a checkbox is not one). */
   function editable(el: EventTarget | null): boolean {
@@ -71,11 +105,11 @@
       aria-pressed={expanded}
       aria-label={expanded ? t('Réduire la transcription') : t('Agrandir la transcription')}
       title={expanded ? t('Réduire la transcription') : t('Agrandir la transcription')}
-      onclick={() => (expanded = !expanded)}
+      onclick={toggleExpanded}
     ><Icon name={expanded ? 'shrink' : 'expand'} size={15} /></button>
     <button class="btn ghost icon sm" aria-label={t('Fermer la transcription')} title={t('Fermer la transcription')} onclick={onclose}><Icon name="x" size={15} /></button>
   </div>
-  <div class="pbody scroll">
+  <div class="pbody scroll" bind:this={body}>
     <TranscriptTab {detail} {focusId} {sourceIds} {at} />
   </div>
 </aside>

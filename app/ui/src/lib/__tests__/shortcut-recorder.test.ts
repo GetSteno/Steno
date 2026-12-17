@@ -6,7 +6,7 @@ import { ShortcutRecording, SHORTCUT_REFUSAL } from '../shortcuts';
 import ShortcutRecorder from '../components/ShortcutRecorder.svelte';
 
 const mocks = vi.hoisted(() => ({ getPermissions: vi.fn(), openPermissionSettings: vi.fn(async () => null) }));
-vi.mock('../platform', async (orig) => ({ ...(await orig<typeof import('../platform')>()), isMac: true, isWindows: false, isLinux: false }));
+vi.mock('../platform', async (orig) => ({ ...(await orig<typeof import('../platform')>()), platform: 'macos', isMac: true, isWindows: false, isLinux: false }));
 vi.mock('../api', () => ({
   isTauri: false,
   api: new Proxy({}, { get: (_, k: string) => (k in mocks ? mocks[k as keyof typeof mocks] : async () => null) }),
@@ -186,6 +186,16 @@ describe('ShortcutRecorder', () => {
   it('shows no Fn note on a Mac', async () => {
     await render('Fn+Fn');
     expect(target.textContent).not.toContain('Fn deux fois');
+  });
+
+  it('shows the shortcut in macOS notation, as « En direct » does', async () => {
+    await render('Ctrl+Alt+S');
+    expect(target.querySelector('.val')?.textContent?.trim()).toBe('⌃⌥S');
+  });
+
+  it('shows a double press as the symbol twice on a Mac', async () => {
+    await render('Alt+Alt');
+    expect(target.querySelector('.val')?.textContent?.trim()).toBe('⌥ ⌥');
   });
 
   it('shows Désactivé for an empty value', async () => {

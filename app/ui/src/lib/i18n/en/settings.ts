@@ -80,7 +80,7 @@ const en: Record<string, string> = {
   'Vocabulaire': 'Vocabulary',
   'Noms de services, d’équipe, produits : aide la transcription.': 'Service, team and product names: helps transcription.',
   'Raccourcis globaux': 'Global shortcuts',
-  'Cliquez sur Modifier, puis appuyez sur un ou deux modificateurs et une touche (Ctrl+Alt+S), ou deux fois sur le même modificateur (Alt Alt). La fin d’un appel n’arrête pas l’écoute : bouton, raccourci, barre d’état ou voix.': 'Click Edit, then press one or two modifiers and a key (Ctrl+Alt+S), or the same modifier twice (Alt Alt). Ending a call doesn’t stop listening: use the button, a shortcut, the menu bar or your voice.',
+  'Cliquez sur Modifier, puis appuyez sur un ou deux modificateurs et une touche (⌃⌥S), ou deux fois sur le même modificateur (⌥ ⌥). La fin d’un appel n’arrête pas l’écoute : bouton, raccourci, barre d’état ou voix.': 'Click Edit, then press one or two modifiers and a key (⌃⌥S), or the same modifier twice (⌥ ⌥). Ending a call doesn’t stop listening: use the button, a shortcut, the menu bar or your voice.',
   'Donnez un nom à l’app.': 'Give the app a name.',
   'Indiquez l’identifiant de bundle de l’app (ex. com.example.app).': 'Enter the app’s bundle identifier (e.g. com.example.app).',
   '« {bad} » n’est pas un identifiant de bundle (ex. com.example.app).': '“{bad}” is not a bundle identifier (e.g. com.example.app).',

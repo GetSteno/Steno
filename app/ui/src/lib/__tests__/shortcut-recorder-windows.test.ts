@@ -2,7 +2,7 @@ import { flushSync, mount, tick, unmount } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import ShortcutRecorder from '../components/ShortcutRecorder.svelte';
 
-vi.mock('../platform', async (orig) => ({ ...(await orig<typeof import('../platform')>()), isMac: false, isWindows: true, isLinux: false }));
+vi.mock('../platform', async (orig) => ({ ...(await orig<typeof import('../platform')>()), platform: 'windows', isMac: false, isWindows: true, isLinux: false }));
 vi.mock('../api', () => ({
   isTauri: false,
   api: new Proxy({}, { get: () => async () => null }),

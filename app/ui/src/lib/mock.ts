@@ -3505,6 +3505,10 @@ export function createMockBackend(): Backend {
       if (ms > 0) slowed.set(cmd, ms);
       else slowed.delete(cmd);
     },
+    /** Test helper: sets a permission's state (`calendar: 'unknown'` shows « Afficher les réunions de mon calendrier »). */
+    permission(kind: PermissionKind, value: PermissionValue): void {
+      permissions[kind] = value;
+    },
     /** Test helper: how many times a command has been invoked since the page loaded. */
     callCount(cmd: string): number {
       return invoked.get(cmd) ?? 0;

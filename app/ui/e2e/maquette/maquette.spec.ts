@@ -763,6 +763,7 @@ test.describe('réglages', () => {
 
   test('raccourcis globaux : enregistreur de touches (#1082)', async ({ page }) => {
     await open(page, '/settings?section=audio');
+    // Shown in macOS notation (the tested window is a Mac's).
     const aside = page.getByRole('button', { name: 'Modifier : Aparté (maintenir)', exact: true });
     // Two modifiers and a key.
     await aside.click();
@@ -772,13 +773,13 @@ test.describe('réglages', () => {
     await page.keyboard.press('KeyD');
     await page.keyboard.up('Alt');
     await page.keyboard.up('Control');
-    await expect(page.getByText('Ctrl+Alt+D', { exact: true })).toBeVisible();
+    await expect(page.getByText('⌃⌥D', { exact: true })).toBeVisible();
     // A key alone is refused and recording goes on; Escape cancels.
     await aside.click();
     await page.keyboard.press('KeyS');
     await expect(page.getByRole('alert').getByText(/Un raccourci doit combiner/)).toBeVisible();
     await page.keyboard.press('Escape');
-    await expect(page.getByText('Ctrl+Alt+D', { exact: true })).toBeVisible();
+    await expect(page.getByText('⌃⌥D', { exact: true })).toBeVisible();
     // A value another shortcut holds is refused.
     await aside.click();
     await page.keyboard.down('Control');
@@ -792,7 +793,7 @@ test.describe('réglages', () => {
     await aside.click();
     await page.keyboard.press('Alt');
     await page.keyboard.press('Alt');
-    await expect(page.getByText('Alt+Alt', { exact: true })).toBeVisible();
+    await expect(page.getByText('⌥ ⌥', { exact: true })).toBeVisible();
     // Clear turns the shortcut off.
     await page.getByRole('button', { name: 'Effacer : Aparté (maintenir)', exact: true }).click();
     await expect(page.getByText('Désactivé', { exact: true })).toBeVisible();
