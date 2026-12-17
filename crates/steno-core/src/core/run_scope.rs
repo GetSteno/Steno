@@ -200,6 +200,10 @@ impl Inner {
             }
         }
         self.remove_auto_exports(w.confidential.iter().chain(&w.deleted));
+        // Notes citing what was withdrawn became confidential.
+        if !w.memos.is_empty() {
+            self.emit(CoreEvent::Memos);
+        }
     }
 
     fn announce_cancelled(&self, request_id: &str) -> Result<()> {

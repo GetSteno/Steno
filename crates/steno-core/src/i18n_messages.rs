@@ -77,6 +77,7 @@ static TABLE: &[(&str, &str)] = &[
     ("extrait introuvable", "extract not found"),
     ("note introuvable", "note not found"),
     ("le projet de cette note est confidentiel", "this note's project is confidential"),
+    ("cette note cite du contenu confidentiel : {}", "this note cites confidential content: {}"),
     ("titre de la note trop long (plus de {} caractères)", "note title too long (over {} characters)"),
     ("texte de la note trop long (plus de {} octets)", "note text too long (over {} bytes)"),
     ("ce passage n'est plus dans la transcription", "this passage is no longer in the transcript"),

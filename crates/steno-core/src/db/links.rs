@@ -116,6 +116,74 @@ pub(super) fn reindex_memo(t: &Transaction<'_>, memo_id: i64, body: &str) -> rus
     Ok(())
 }
 
+/// Marks confidential the references to the extracts of a meeting, before they are deleted with it
+/// becoming confidential: once the rows are gone, nothing else could tell.
+pub(super) fn mark_extracts_of(t: &Transaction<'_>, meeting_id: &str) -> rusqlite::Result<()> {
+    t.prepare_cached(
+        "UPDATE memo_links SET confidential=1 WHERE confidential=0 AND kind='extract' \
+         AND target IN (SELECT CAST(id AS TEXT) FROM extracts WHERE meeting_id=?1)",
+    )?
+    .execute([meeting_id])?;
+    Ok(())
+}
+
+/// The one rule of confidentiality by reference: a note that cites confidential content is
+/// confidential. Flags the references whose existing target is confidential (a meeting, a project,
+/// another note, an action or a decision of a confidential meeting), then the notes holding such a
+/// reference, and starts again until no note changes: a note made confidential this way makes its
+/// own citers confidential. Flags only go from 0 to 1, so it ends, cycles included; a note citing
+/// itself is never its own reason. Never makes anything public. Returns the notes it flagged.
+///
+/// Runs at the end of exactly three transactions: [`Db::withdraw`] (every meeting or project
+/// privacy change, project merges included), [`Db::insert_memo`] and [`Db::update_memo`] (project
+/// moves and the confidential switch included).
+pub(super) fn spread(t: &Transaction<'_>) -> rusqlite::Result<Vec<i64>> {
+    let mut flagged = Vec::new();
+    loop {
+        t.prepare_cached(
+            "UPDATE memo_links SET confidential=1 WHERE confidential=0 AND ( \
+               (kind='meeting' AND target IN (SELECT id FROM meetings WHERE confidential=1)) \
+               OR (kind='project' AND target IN (SELECT CAST(id AS TEXT) FROM projects WHERE confidential=1)) \
+               OR (kind='note' AND target <> CAST(memo_id AS TEXT) AND target IN (SELECT CAST(id AS TEXT) FROM memos WHERE confidential=1)) \
+               OR (kind IN ('action','decision') \
+                   AND substr(target, 1, instr(target, '/') - 1) IN (SELECT id FROM meetings WHERE confidential=1)))",
+        )?
+        .execute([])?;
+        let ids: Vec<i64> = t
+            .prepare_cached(
+                "UPDATE memos SET confidential=1 WHERE confidential=0 \
+                 AND id IN (SELECT memo_id FROM memo_links WHERE confidential=1) RETURNING id",
+            )?
+            .query_map([], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        if ids.is_empty() {
+            return Ok(flagged);
+        }
+        flagged.extend(ids);
+    }
+}
+
+/// The labels (unescaped, in text order, without repeats) of the references of `body` whose row
+/// is confidential: what keeps the memo `memo_id` from going public.
+pub(super) fn confidential_labels(t: &Transaction<'_>, memo_id: i64, body: &str) -> rusqlite::Result<Vec<String>> {
+    let secret: HashSet<Key> = t
+        .prepare_cached("SELECT kind, target, embed FROM memo_links WHERE memo_id=?1 AND confidential=1")?
+        .query_map([memo_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    if secret.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut labels: Vec<String> = Vec::new();
+    for r in references(body) {
+        let key = (r.link.kind.as_str().to_string(), r.link.target, r.embed);
+        if secret.contains(&key) && seen.insert(r.label.clone()) {
+            labels.push(r.label);
+        }
+    }
+    Ok(labels)
+}
+
 /// The `runtime` key that says every body has been indexed (`reindex_memos_once`).
 const INDEXED_KEY: &str = "memo_links_indexed";
 

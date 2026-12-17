@@ -1,7 +1,7 @@
 //! Notes outside meetings ("memos", issue #1081).
 
 use super::Db;
-use super::links::reindex_memo;
+use super::links::{reindex_memo, spread};
 use super::privacy::{attach_memo, project_flags, set_memo_confidential};
 use super::search::fts_query;
 use super::tags::{TAGS_OF_MEMO, memo_has_tag, split};
@@ -82,6 +82,7 @@ impl Db {
             )?;
             let id = t.last_insert_rowid();
             reindex_memo(t, id, m.body)?;
+            spread(t)?;
             Ok(id)
         })?;
         self.memo(id)?.ok_or_else(|| anyhow!("note introuvable"))
@@ -127,13 +128,14 @@ impl Db {
             if let Some(on) = change.confidential {
                 set_memo_confidential(t, id, on)?;
             }
+            let flagged = !spread(t)?.is_empty();
             let after = t.query_row(&read, [id], memo_row)?;
             let changed = (&before.title, &before.body, before.project_id, before.confidential)
                 != (&after.title, &after.body, after.project_id, after.confidential);
             if changed {
                 t.execute("UPDATE memos SET updated_at=?2 WHERE id=?1", rusqlite::params![id, now_iso()])?;
             }
-            Ok(changed)
+            Ok(changed || flagged)
         })?;
         let memo = self.memo(id)?.ok_or_else(|| anyhow!("note introuvable"))?;
         Ok((memo, changed))
