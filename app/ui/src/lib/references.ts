@@ -187,6 +187,7 @@ class Line {
   constructor(
     private readonly text: string,
     private readonly start: number,
+    codeSpans = true,
   ) {
     const n = text.length;
     this.matches = new Int32Array(n).fill(-1);
@@ -202,7 +203,8 @@ class Line {
         if (o !== undefined) this.matches[o] = i;
       }
     }
-    for (let i = 0; i < n; ) {
+    // Without code spans no run has a closer, so backticks read as plain text.
+    for (let i = 0; codeSpans && i < n; ) {
       if (text.charCodeAt(i) !== BACKTICK) {
         i++;
         continue;
@@ -312,10 +314,13 @@ class Line {
   }
 }
 
-/** The references of one line of text (no fence handling), at `start` in the whole text. */
-export function scanLine(text: string, start = 0): ScannedReference[] {
+/**
+ * The references of one line of text (no fence handling), at `start` in the whole text. Without
+ * `codeSpans`, backticks are plain text: for a piece of a line, whose code spans may open before it.
+ */
+export function scanLine(text: string, start = 0, codeSpans = true): ScannedReference[] {
   const out: ScannedReference[] = [];
-  new Line(text, start).scan(0, text.length, true, (r) => {
+  new Line(text, start, codeSpans).scan(0, text.length, true, (r) => {
     out.push(r);
     return true;
   });

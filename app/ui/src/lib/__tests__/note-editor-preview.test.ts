@@ -5,7 +5,7 @@ import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { EditorState } from '@codemirror/state';
 import type { EditorView } from '@codemirror/view';
 import { createNoteEditor } from '../editor/noteEditor';
-import { LONG_BLOCK, SPLIT_MAX_LINES, noteMarkdown } from '../editor/noteMarkdown';
+import { LONG_BLOCK, SPLIT_MAX_LINES, noteMarkdown, startsBlock } from '../editor/noteMarkdown';
 import { previewDecorations, SAFE_LINK } from '../editor/livePreview';
 
 let view: EditorView | undefined;
@@ -255,6 +255,60 @@ describe('live preview', () => {
     // One line: markup is read on its first LONG_BLOCK units only.
     const one = '**début** ' + 'x'.repeat(LONG_BLOCK) + ' **fin**';
     expect(nodes(one, 'StrongEmphasis')).toEqual([{ from: 0, to: 9 }]);
+  });
+
+  it('never cuts a paragraph where the line would start another block: same blocks as stock markdown', () => {
+    // Every node but paragraphs (a cut adds paragraphs, nothing else), as [name, from, to].
+    const blocks = (doc: string, lang: typeof noteMarkdown) => {
+      const state = EditorState.create({ doc, extensions: [lang] });
+      const out: string[] = [];
+      ensureSyntaxTree(state, doc.length, 10_000)!.iterate({
+        enter: (n) => void (n.name !== 'Paragraph' && out.push(`${n.name}@${n.from}-${n.to}`)),
+      });
+      return out;
+    };
+    const same = (doc: string) => expect(blocks(doc, noteMarkdown), doc.slice(-60)).toEqual(blocks(doc, markdownLanguage));
+    const x17 = Array.from({ length: 17 }, () => 'x').join('\n');
+    // Each of these lines would end the paragraph by its hash alone (`startsBlock`).
+    const after = (line: string, rest = '') => {
+      expect(startsBlock(line), line).toBe(true);
+      same(`${x17}\n${line}${rest}`);
+    };
+    after('<span data-n="6">', '\nUn **gras** et un [lien](https://exemple.org).');
+    after('<u title="t4">', '\nUn **gras** à la suite.');
+    for (const n of [28, 31]) after('='.repeat(n));
+    after('-'.repeat(26));
+    after('53. Point suivant');
+    after('[note35]: https://exemple.org');
+    after('- Point 9');
+    // Nor before a line that makes it a heading or a table's header.
+    const x16 = Array.from({ length: 16 }, () => 'x').join('\n');
+    for (const [line, next] of [
+      ['Ligne 5 du carnet', '================'],
+      ['Ligne 14 du carnet', '----------------'],
+      ['Ligne 16 | colonne', '--- | ---'],
+    ]) {
+      expect(startsBlock(line), line).toBe(true);
+      same(`${x16}\n${line}\n${next}\nUn **gras**`);
+    }
+    // At the 1,000-line cap too: lines that never start a block by themselves.
+    const filler = ['aa', 'ab', 'ac', 'ad', 'ae', 'af', 'ag', 'ah'].find((l) => !startsBlock(l))!;
+    const capped = Array.from({ length: SPLIT_MAX_LINES }, () => filler).join('\n');
+    same(`${capped}\n</u>\nUn **gras** et un [lien](https://exemple.org).`);
+    same(`${capped}\n6. Point suivant`);
+    // Tables, with and without outer pipes, at the top and in a quote, of rows that cut a paragraph.
+    const tasks = ['arroser', 'tailler', 'pailler', 'semer', 'récolter', 'désherber', 'rempoter'];
+    const rows = Array.from({ length: 300 }, (_, i) => `${i} | ${tasks[(i * 5) % 7]} le bac ${(i * 37) % 101}`);
+    expect(blocks(rows.join('\n'), noteMarkdown)).toEqual([`Document@0-${rows.join('\n').length}`]);
+    const asParagraphs = EditorState.create({ doc: rows.join('\n'), extensions: [noteMarkdown] });
+    let cuts = 0;
+    ensureSyntaxTree(asParagraphs, asParagraphs.doc.length, 10_000)!.iterate({ enter: (n) => void (n.name === 'Paragraph' && cuts++) });
+    expect(cuts).toBeGreaterThan(3);
+    for (const quote of ['', '> '])
+      for (const pipe of [false, true]) {
+        const row = (r: string) => quote + (pipe ? `| ${r} |` : r);
+        same([row('Jour | Tâche'), row('--- | ---'), ...rows.map(row)].join('\n'));
+      }
   });
 
   it('a key or a line break typed in a parsed 1 MiB note without blank lines reparses in under 5 ms', () => {

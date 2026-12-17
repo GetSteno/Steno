@@ -17,6 +17,7 @@ import { locale, t } from '../i18n.svelte';
 import { toast, toastError } from '../ui.svelte';
 import { refKey, scanLine, scanReferences, titleLabel, type ScannedReference } from '../references';
 import { REFERENCE_SCAN } from './linkMatch';
+import { LONG_BLOCK } from './noteMarkdown';
 import type { LinkKind, LinkRef, LinkTarget, ResolvedLink } from '../types';
 
 /** What the editor asks of the screen that hosts it. */
@@ -61,19 +62,21 @@ export function referencesChanged(u: ViewUpdate): boolean {
 /**
  * The references around `ranges`, in document order, outside fenced code (read from the syntax
  * tree). Each line goes through the same scanner as the core's, so a chip shows exactly where the
- * core counts a reference. A line is read within `REFERENCE_SCAN` of the ranges only, never whole:
- * a reference is shorter than that, so one with any part inside a range is found, and a 1 MiB line
- * stays cheap.
+ * core counts a reference. A line of up to `LONG_BLOCK` units is read whole. A longer one is read
+ * within `REFERENCE_SCAN` of the ranges only, so a 1 MiB line stays cheap: a reference is shorter
+ * than that, so one with any part inside a range is found; and its backticks read as plain text,
+ * as the live preview shows the tail of such a line (`LongBlockTail`), since a code span may open
+ * before the part read.
  */
 export function referencesIn(state: EditorState, ranges: readonly { from: number; to: number }[]): ScannedReference[] {
   const doc = state.doc;
   const tree = syntaxTree(state);
   const out: ScannedReference[] = [];
   // The part of a line still to read: windows of the same line that meet are read once.
-  let pending: { line: number; from: number; to: number } | null = null;
+  let pending: { line: number; from: number; to: number; whole: boolean } | null = null;
   const flush = () => {
     if (!pending) return;
-    for (const ref of scanLine(state.sliceDoc(pending.from, pending.to), pending.from)) out.push(ref);
+    for (const ref of scanLine(state.sliceDoc(pending.from, pending.to), pending.from, pending.whole)) out.push(ref);
     pending = null;
   };
   for (const r of ranges) {
@@ -91,15 +94,16 @@ export function referencesIn(state: EditorState, ranges: readonly { from: number
       const line = doc.lineAt(pos);
       pos = line.to + 1;
       if (fences.some((f) => f.from <= line.from && line.from <= f.to)) continue;
-      const from = Math.max(line.from, r.from - REFERENCE_SCAN);
-      const to = Math.min(line.to, r.to + REFERENCE_SCAN);
+      const whole = line.length <= LONG_BLOCK;
+      const from = whole ? line.from : Math.max(line.from, r.from - REFERENCE_SCAN);
+      const to = whole ? line.to : Math.min(line.to, r.to + REFERENCE_SCAN);
       // Ranges are sorted: a line shared by two of them comes back right after.
       if (pending && pending.line === line.number && from <= pending.to) {
         pending.to = Math.max(pending.to, to);
         continue;
       }
       flush();
-      pending = { line: line.number, from, to };
+      pending = { line: line.number, from, to, whole };
     }
   }
   flush();

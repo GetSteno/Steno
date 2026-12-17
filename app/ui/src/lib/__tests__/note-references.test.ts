@@ -6,6 +6,7 @@ import { runScopeHandlers, type EditorView } from '@codemirror/view';
 import { createNoteEditor } from '../editor/noteEditor';
 import { citationNotice, references, referencesIn, retitle, setResolved, updateTitles, type ReferenceHost } from '../editor/references';
 import { REFERENCE_SCAN } from '../editor/linkMatch';
+import { LONG_BLOCK } from '../editor/noteMarkdown';
 import { EditorState } from '@codemirror/state';
 import { markdownLanguage } from '@codemirror/lang-markdown';
 import { toasts } from '../ui.svelte';
@@ -195,6 +196,35 @@ describe('long lines', () => {
     expect(referencesIn(state, [{ from: 0, to: doc.length }])).toHaveLength(3);
   });
 
+  it('referencesIn reads a line of up to LONG_BLOCK units whole: a code span across the window edge changes nothing', () => {
+    // From 2,000 units before the reference, a reading would start inside the first code span and
+    // pair its closing backtick with the next span's opening one, hiding the reference.
+    const head = 'Avant `ranger la cabane` ';
+    const ref = '[Atelier du jeudi](steno:note/2)';
+    const at = REFERENCE_SCAN + head.indexOf('cabane');
+    const doc = head + 'z'.repeat(at - head.length) + ref + ' puis `arroser` ' + 'w'.repeat(380);
+    expect(doc.length).toBeGreaterThan(2_400);
+    expect(doc.length).toBeLessThanOrEqual(LONG_BLOCK);
+    const state = EditorState.create({ doc, extensions: [markdownLanguage] });
+    const found = referencesIn(state, [{ from: at + 1, to: at + 1 }]);
+    expect(found.map((r) => [r.from, r.ref])).toEqual([[at, { kind: 'note', target: '2' }]]);
+  });
+
+  it('referencesIn finds every reference of a visible part of a huge line, wherever the window starts', () => {
+    const sentence =
+      'Relevé du **jardin** partagé, voir [Réunion de quartier](steno:meeting/m7) et [Liste](steno:note/12), puis `arroser`. ';
+    const doc = sentence.repeat(Math.ceil(300_000 / sentence.length));
+    const state = EditorState.create({ doc, extensions: [markdownLanguage] });
+    const all = [...doc.matchAll(/\[(?:Réunion de quartier|Liste)\]\(steno:[a-z]+\/[a-z0-9]+\)/g)].map((m) => m.index!);
+    // Every offset of one sentence, so some windows start inside `arroser`.
+    for (let o = 100_000; o < 100_000 + sentence.length; o++) {
+      const range = { from: o, to: o + 3_000 };
+      const want = all.filter((i) => i < range.to && i + 20 > range.from);
+      const got = referencesIn(state, [range]).map((r) => r.from);
+      for (const i of want) expect(got, `window at ${o}`).toContain(i);
+    }
+  });
+
   it('still refuses a label over 1000 bytes and accepts one of 1000', () => {
     const at = (n: number) => `[${'é'.repeat(n / 2)}](steno:note/1)`;
     expect(scanReferences(at(1_000))).toHaveLength(1);
@@ -311,6 +341,23 @@ describe('reference chips', () => {
     await settle();
     expect(chip(v)).toBeNull();
     expect(firstLine(v)).toContain('steno:meeting/m1');
+  });
+
+  it('opens a chip of a line over 2,000 units by click and by Mod-Enter, a code span across the window edge or not', async () => {
+    const head = 'Avant `ranger la cabane` ';
+    const at = REFERENCE_SCAN + head.indexOf('cabane');
+    const long = head + 'z'.repeat(at - head.length) + '[Ancien](steno:meeting/m1)' + ' puis `arroser` ' + 'w'.repeat(400);
+    const h = host();
+    const v = make(long, long.length, h);
+    v.dispatch({ effects: setResolved.of([MEETING]) });
+    mousedown(chip(v) as HTMLElement);
+    expect(h.open).toHaveBeenCalledWith(MEETING);
+    vi.mocked(h.open).mockClear();
+    v.dispatch({ selection: { anchor: at + 1 } });
+    await focus(v);
+    const mac = /Mac/.test(navigator.platform);
+    expect(runScopeHandlers(v, new KeyboardEvent('keydown', { key: 'Enter', metaKey: mac, ctrlKey: !mac }), 'editor')).toBe(true);
+    expect(h.open).toHaveBeenCalledWith(MEETING);
   });
 
   it('opens with Mod-Enter at the cursor', async () => {
