@@ -6,7 +6,7 @@
   import { onDestroy, onMount, tick, untrack } from 'svelte';
   import { api, onEvent } from '../../lib/api';
   import type { LinkRef, Memo } from '../../lib/types';
-  import { MemoAutosave, memoLabel, type MemoField, type MemoMeta } from '../../lib/memos';
+  import { MemoAutosave, memoFirstLine, memoLabel, type MemoField, type MemoMeta } from '../../lib/memos';
   import { confirmDialog, copyText, downloadText, slug, toast, toastError } from '../../lib/ui.svelte';
   import { navigate } from '../../lib/router.svelte';
   import { noteHost } from '../../lib/editor/noteHost';
@@ -235,7 +235,7 @@
   /** The new labels are saved by autosave, as typing is. */
   const retitle = () => retitleNote(async () => (await bodyEditor?.updateTitles()) ?? 0);
 
-  const label = () => memoLabel({ title, body, created_at: memo?.created_at ?? new Date().toISOString() }, i18n.lang);
+  const label = () => memoLabel({ title, first_line: memoFirstLine(body), created_at: memo?.created_at ?? new Date().toISOString() }, i18n.lang);
 
   /** The note in Markdown, as the core exports it, once what was typed is saved. */
   async function markdown(): Promise<string | null> {

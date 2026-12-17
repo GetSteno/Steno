@@ -2,9 +2,9 @@
   import { onMount, untrack } from 'svelte';
   import { api, onEvent } from '../lib/api';
   import { router, href, navigate } from '../lib/router.svelte';
-  import type { Memo, MemoFilter, TagCount } from '../lib/types';
+  import type { MemoFilter, MemoSummary, TagCount } from '../lib/types';
   import { debounce, isoDate, shortDate, time } from '../lib/format';
-  import { memoFirstLine, memoLabel } from '../lib/memos';
+  import { memoLabel } from '../lib/memos';
   import { toastError } from '../lib/ui.svelte';
   import Icon from '../lib/components/Icon.svelte';
   import { i18n, t, tn } from '../lib/i18n.svelte';
@@ -26,7 +26,10 @@
       tagList = [];
     }
   }
-  let list = $state<Memo[]>([]);
+  /** Notes asked for at a time (#1111). */
+  const PAGE_SIZE = 50;
+  /** What the list shows: summaries (no body), replaced whole, never mutated. */
+  let list = $state.raw<MemoSummary[]>([]);
   let loading = $state(true);
   let resultsStatus = $state('');
   let seq = 0;
@@ -70,11 +73,13 @@
   async function load(announceResult = false) {
     const my = ++seq;
     try {
-      const l = await api.listMemos(filter());
+      // A search comes best match first (the 200 best at most, no next page); otherwise the most
+      // recently updated first.
+      const page = await api.listMemoSummaries({ ...filter(), limit: PAGE_SIZE, ranked: !!query.trim() });
       if (my !== seq) return;
-      list = l;
+      list = page.memos;
       if (announceResult) {
-        resultsStatus = !filtered ? '' : l.length ? tn(l.length, '{n} note trouvée', '{n} notes trouvées') : t('Aucune note ne correspond.');
+        resultsStatus = !filtered ? '' : page.total ? tn(page.total, '{n} note trouvée', '{n} notes trouvées') : t('Aucune note ne correspond.');
       }
     } catch (e) {
       if (my === seq) toastError(e);
@@ -110,7 +115,7 @@
   });
 
   /** The time for a note updated today, the date otherwise. */
-  const when = (m: Memo) => (isoDate(new Date(m.updated_at)) === isoDate(new Date()) ? time(m.updated_at) : shortDate(m.updated_at));
+  const when = (m: MemoSummary) => (isoDate(new Date(m.updated_at)) === isoDate(new Date()) ? time(m.updated_at) : shortDate(m.updated_at));
 
   function listKeydown(e: KeyboardEvent) {
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
@@ -181,7 +186,7 @@
       {/if}
       {#each list as m (m.id)}
         {@const label = memoLabel(m, i18n.lang)}
-        {@const first = m.title.trim() ? memoFirstLine(m) : ''}
+        {@const first = m.title.trim() ? m.first_line : ''}
         <a class="mitem" class:sel={selectedId === m.id} href={href(`/notes/${m.id}`)} aria-current={selectedId === m.id ? 'true' : undefined}>
           <div class="row top">
             <span class="title grow ellipsis">{label}</span>

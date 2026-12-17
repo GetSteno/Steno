@@ -5,7 +5,7 @@
   import { onMount, tick, untrack } from 'svelte';
   import { api, onEvent } from '../lib/api';
   import { href, navigate } from '../lib/router.svelte';
-  import type { Action, MeetingSummary, Memo, Meeting, UpcomingEvent } from '../lib/types';
+  import type { Action, MeetingSummary, MemoSummary, Meeting, UpcomingEvent } from '../lib/types';
   import { buildDay, msUntilMidnight, type DayItem } from '../lib/today';
   import { memoExcerpt, memoListLabel } from '../lib/memos';
   import { duration, fullDate, isoDate, relDay, shortDate, time } from '../lib/format';
@@ -22,8 +22,9 @@
   let meetings = $state<MeetingSummary[]>([]);
   let planned = $state<Meeting[]>([]);
   let events = $state<UpcomingEvent[]>([]);
-  let dayMemos = $state<Memo[]>([]);
-  let recent = $state<Memo[]>([]);
+  // Summaries (no body), replaced whole, never mutated.
+  let dayMemos = $state.raw<MemoSummary[]>([]);
+  let recent = $state.raw<MemoSummary[]>([]);
   let openActions = $state<Action[]>([]);
   let loaded = $state(false);
   let announcement = $state('');
@@ -40,23 +41,25 @@
     const my = ++seq;
     now = new Date();
     const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+    const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate());
     const results = await Promise.allSettled([
       api.listMeetings({ from: isoDate(yesterday), planned: false }),
       api.upcoming(1),
-      api.listMemos({ limit: 200 }),
+      // The notes created today (local day), and apart the most recently changed for the rail.
+      api.listMemoSummaries({ createdFrom: midnight.toISOString(), limit: 200 }),
+      api.listMemoSummaries({ limit: RAIL_ITEMS }),
       api.listActions({ status: 'open' }),
     ]);
     if (my !== seq) return;
-    const [m, up, memos, actions] = results;
+    const [m, up, memos, latest, actions] = results;
     if (m.status === 'fulfilled') meetings = m.value;
     if (up.status === 'fulfilled') {
       planned = up.value.planned;
       events = up.value.events;
     }
-    if (memos.status === 'fulfilled') {
-      dayMemos = memos.value;
-      recent = memos.value.slice(0, RAIL_ITEMS);
-    }
+    if (memos.status === 'fulfilled') dayMemos = memos.value.memos;
+    // The rail keeps what it last showed when its call fails.
+    if (latest.status === 'fulfilled') recent = latest.value.memos;
     if (actions.status === 'fulfilled') openActions = actions.value.slice(0, RAIL_ITEMS);
     const timelineOk = m.status === 'fulfilled' && up.status === 'fulfilled' && memos.status === 'fulfilled';
     timelineFailed = !timelineOk;
@@ -142,7 +145,7 @@
   function meetingHref(m: MeetingSummary): string {
     return m.status === 'live' ? '/live' : `/meetings/${m.id}`;
   }
-  const memoSub = (m: Memo) => (m.confidential ? t('Confidentielle') : memoExcerpt(m));
+  const memoSub = (m: MemoSummary) => (m.confidential ? t('Confidentielle') : memoExcerpt(m));
 
   let actionsList: HTMLUListElement | undefined = $state();
   let allActionsLink: HTMLAnchorElement | undefined = $state();

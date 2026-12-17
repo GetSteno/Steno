@@ -132,7 +132,7 @@ test('an event under way stays in the day, with « Préparer »', async ({ page 
 test('level-only live events do not reload the day; a state change does', async ({ page }) => {
   await openToday(page);
   // `list_actions` is only called by the home screen in the main window (the sidebar's recents
-  // call `list_meetings` and `list_memos`), so the count measures the home screen's own reloads.
+  // call `list_meetings` and `list_memo_summaries`), so the count measures the home screen's own reloads.
   const count = () => page.evaluate(() => (window as unknown as { __stenoMock: { callCount(c: string): number } }).__stenoMock.callCount('list_actions'));
   await expect(main(page).getByRole('list', { name: 'La journée' })).toContainText('Daily CYGNE');
   const before = await count();

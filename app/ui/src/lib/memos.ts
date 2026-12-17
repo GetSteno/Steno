@@ -4,11 +4,12 @@ import { referenceText } from './references';
 import type { Memo, MemoSummary, SearchHit } from './types';
 
 /**
- * First line of the body that holds text, trimmed, with its references shown as their labels;
- * `''` when there is none.
+ * First line of a body that holds text, trimmed, with its references shown as their labels;
+ * `''` when there is none. Only for the editor's own label: a list reads `first_line` from the
+ * note's summary.
  */
-export function memoFirstLine(m: Pick<Memo, 'body'>): string {
-  for (const line of m.body.split('\n')) {
+export function memoFirstLine(body: string): string {
+  for (const line of body.split('\n')) {
     const text = referenceText(line).trim();
     if (text) return text;
   }
@@ -16,10 +17,10 @@ export function memoFirstLine(m: Pick<Memo, 'body'>): string {
 }
 
 /** What names a note in a list: its title, else its first line, else its creation date. */
-export function memoLabel(m: Pick<Memo, 'title' | 'body' | 'created_at'>, lang: string): string {
+export function memoLabel(m: Pick<MemoSummary, 'title' | 'first_line' | 'created_at'>, lang: string): string {
   const title = m.title.trim();
   if (title) return title;
-  const line = memoFirstLine(m);
+  const line = m.first_line.trim();
   if (line) return line;
   const d = new Date(m.created_at);
   if (!Number.isFinite(d.getTime())) return m.created_at;
@@ -37,27 +38,18 @@ function plainLine(line: string): string {
 }
 
 /**
- * The second line of text of a note, for a list: the first one when the note has a title (the
- * label is then the title), as plain text, cut at `max` characters with `…`. Empty for a
- * confidential note: its body is never shown in a list.
+ * The second line of text of a note, for a list: its first line when the note has a title (the
+ * label is then the title), its next one otherwise, as plain text, cut at `max` characters with
+ * `…`. Empty for a confidential note: its text is never shown in a list.
  */
-export function memoExcerpt(m: Pick<Memo, 'title' | 'body' | 'confidential'>, max = 80): string {
+export function memoExcerpt(m: Pick<MemoSummary, 'title' | 'first_line' | 'excerpt' | 'confidential'>, max = 80): string {
   if (m.confidential) return '';
-  let skip = m.title.trim() ? 0 : 1;
-  for (const line of m.body.split('\n')) {
-    const text = plainLine(line);
-    if (!text) continue;
-    if (skip > 0) {
-      skip--;
-      continue;
-    }
-    return text.length > max ? text.slice(0, max) + '…' : text;
-  }
-  return '';
+  const text = plainLine(m.title.trim() ? m.first_line : m.excerpt);
+  return text.length > max ? text.slice(0, max) + '…' : text;
 }
 
-/** What names a note in a mixed list: [`memoLabel`], but an untitled confidential note never gives its body. */
-export function memoListLabel(m: Pick<Memo, 'title' | 'body' | 'created_at' | 'confidential'>, lang: string): string {
+/** What names a note in a mixed list: [`memoLabel`], but an untitled confidential note never gives its text. */
+export function memoListLabel(m: Pick<MemoSummary, 'title' | 'first_line' | 'created_at' | 'confidential'>, lang: string): string {
   if (m.confidential && !m.title.trim()) return t('Note confidentielle');
   return memoLabel(m, lang);
 }
@@ -68,7 +60,7 @@ export function memoListLabel(m: Pick<Memo, 'title' | 'body' | 'created_at' | 'c
  * else its date (`started_at`: when the note was last changed).
  */
 export function memoHitLabel(h: Pick<SearchHit, 'title' | 'snippet' | 'started_at'>, lang: string): string {
-  return memoLabel({ title: h.title ?? '', body: h.snippet.replace(/^\s*(…|\.\.\.)/, ''), created_at: h.started_at }, lang);
+  return memoLabel({ title: h.title ?? '', first_line: memoFirstLine(h.snippet.replace(/^\s*(…|\.\.\.)/, '')), created_at: h.started_at }, lang);
 }
 
 /** What the user types in a note: its title and its body. */

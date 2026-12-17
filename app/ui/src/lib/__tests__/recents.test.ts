@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { mergeRecents } from '../recents.svelte';
-import type { MeetingSummary, Memo } from '../types';
+import type { MeetingSummary, MemoSummary } from '../types';
 
 const meeting = (id: string, at: string): MeetingSummary => ({ id, title: id, started_at: at, status: 'done' }) as MeetingSummary;
-const memo = (id: number, at: string): Memo =>
-  ({ id, title: `n${id}`, body: '', project_id: null, confidential: false, source: 'typed', tags: [], created_at: at, updated_at: at }) as Memo;
+const memo = (id: number, at: string): MemoSummary => ({
+  id, title: `n${id}`, first_line: '', excerpt: '', project_id: null, confidential: false, source: 'typed', tags: [], created_at: at, updated_at: at,
+});
 
 const key = (l: ReturnType<typeof mergeRecents>) => l.map((i) => (i.kind === 'meeting' ? i.meeting.id : `n${i.memo.id}`));
 

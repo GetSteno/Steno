@@ -53,6 +53,7 @@ vi.mock('../api', () => ({
         // Screens opened after the stop: no calendar, and the meeting page shows its error state.
         if (k === 'upcoming' || k === 'getMeeting') return async () => Promise.reject(new Error('not in this test'));
         if (k === 'getUpdateStatus') return async () => ({ state: 'idle' });
+        if (k === 'listMemoSummaries') return async () => ({ memos: [], next: null, total: 0 });
         // Every other call answers an empty list: these screens only need the ones above.
         return async () => [];
       },

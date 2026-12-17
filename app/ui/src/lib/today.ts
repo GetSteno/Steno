@@ -1,13 +1,13 @@
 // The home screen's day (« Aujourd’hui »): what happened and what is planned on the local calendar
 // day, in time order. Pure functions; the screen calls them.
 import { calendarDate } from './format';
-import type { Meeting, MeetingSummary, Memo, UpcomingEvent } from './types';
+import type { Meeting, MeetingSummary, MemoSummary, UpcomingEvent } from './types';
 
 export type DayItem =
   | { kind: 'meeting'; at: string; meeting: MeetingSummary } // held or live, started today
   | { kind: 'planned'; at: string; meeting: Meeting } // planned meeting scheduled today
   | { kind: 'event'; at: string; event: UpcomingEvent } // calendar event, not linked to a shown meeting
-  | { kind: 'memo'; at: string; memo: Memo }; // note created today
+  | { kind: 'memo'; at: string; memo: MemoSummary }; // note created today
 export type Day = { allDay: UpcomingEvent[]; items: DayItem[]; nowIndex: number };
 
 /** `iso` falls on the same local calendar day as `now`. */
@@ -18,7 +18,7 @@ export function sameLocalDay(iso: string, now: Date): boolean {
 
 const RANK: Record<DayItem['kind'], number> = { meeting: 0, planned: 1, event: 2, memo: 3 };
 
-export function buildDay(input: { now: Date; meetings: MeetingSummary[]; planned: Meeting[]; events: UpcomingEvent[]; memos: Memo[] }): Day {
+export function buildDay(input: { now: Date; meetings: MeetingSummary[]; planned: Meeting[]; events: UpcomingEvent[]; memos: MemoSummary[] }): Day {
   const { now } = input;
   const today = (iso: string) => sameLocalDay(iso, now);
   const items: DayItem[] = [];

@@ -6,7 +6,7 @@
   import { onDestroy, onMount, tick, untrack } from 'svelte';
   import { api, onEvent, onResync, openExternal } from '../lib/api';
   import { router, setQuery, href, navigate } from '../lib/router.svelte';
-  import type { Request, Action, ActionCheck, AgentInfo, AgentTier, AgentTiers, Connector, Decision, MeetingSummary, Memo, ProjectDetail, ProjectFile, ProjectJob, ProjectReport, ProjectSettings, Repo, ReportTemplate, Settings, Extract, MeetingAudio } from '../lib/types';
+  import type { Request, Action, ActionCheck, AgentInfo, AgentTier, AgentTiers, Connector, Decision, MeetingSummary, MemoSummary, ProjectDetail, ProjectFile, ProjectJob, ProjectReport, ProjectSettings, Repo, ReportTemplate, Settings, Extract, MeetingAudio } from '../lib/types';
   import { agentName } from '../lib/agents';
   import { dayLabel, duration, relDay, shortDate, time, upcomingDay } from '../lib/format';
   import { byStart, groupByDay, isOverdue } from '../lib/group';
@@ -50,7 +50,9 @@
   let project = $state<ProjectDetail | null>(null);
   let error = $state<string | null>(null);
   let meetings = $state<MeetingSummary[]>([]);
-  let memos = $state<Memo[]>([]);
+  /** The project's notes loaded (summaries, the first page); `notesTotal` counts them all. */
+  let memos = $state<MemoSummary[]>([]);
+  let notesTotal = $state(0);
   let reports = $state<ProjectReport[]>([]);
   let actions = $state<Action[]>([]);
   let decisions = $state<Decision[]>([]);
@@ -132,7 +134,7 @@
         api.listDecisions(undefined, id),
         api.listMeetings({ noProject: true, limit: freeRows }),
         api.listExtracts({ projectId: id }),
-        api.listMemos({ projectId: id }),
+        api.listMemoSummaries({ projectId: id, limit: PAGE }),
       ]);
       // Le texte en cours de saisie n'est pas écrasé par un rechargement.
       if (!project || (!contextDirty && document.activeElement?.id !== `pctx-${id}`)) contextText = p.context;
@@ -144,7 +146,8 @@
       actions = acts;
       decisions = decs;
       extracts = exs ?? [];
-      memos = notes ?? [];
+      memos = notes?.memos ?? [];
+      notesTotal = notes?.total ?? 0;
       void loadExtractAudio(extracts, mine);
       unassigned = free.filter((m) => m.status !== 'live');
       unassignedRows = free.length;
@@ -311,7 +314,7 @@
   });
   const counts = $derived({
     meetings: pastCount ? String(pastCount) : '',
-    notes: memos.length ? String(memos.length) : '',
+    notes: notesTotal ? String(notesTotal) : '',
     reports: reports.length ? String(reports.length) : '',
     actions: openActions.length ? String(openActions.length) : '',
     decisions: decisions.length ? String(decisions.length) : '',
@@ -513,7 +516,7 @@
     if (!project) return;
     const n = pastCount + planned.length;
     // Its notes outside meetings are never deleted with it: they lose their project.
-    const notesKept = memos.length ? ` ${tn(memos.length, 'Sa note reste dans Sténo, sans projet.', 'Ses {n} notes restent dans Sténo, sans projet.')}` : '';
+    const notesKept = notesTotal ? ` ${tn(notesTotal, 'Sa note reste dans Sténo, sans projet.', 'Ses {n} notes restent dans Sténo, sans projet.')}` : '';
     const ok = await confirmDialog(
       withMeetings
         ? {

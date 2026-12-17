@@ -336,10 +336,10 @@ describe('reference routes and labels', () => {
   });
 
   it('memoFirstLine shows labels, not addresses', () => {
-    expect(memoFirstLine({ body: '\n  Voir [Daily CYGNE](steno:meeting/m1) avec [Inès](steno:person/in%C3%A8s)\nsuite' })).toBe(
+    expect(memoFirstLine('\n  Voir [Daily CYGNE](steno:meeting/m1) avec [Inès](steno:person/in%C3%A8s)\nsuite')).toBe(
       'Voir Daily CYGNE avec Inès',
     );
-    expect(memoFirstLine({ body: '[a](https://exemple.org)' })).toBe('[a](https://exemple.org)');
+    expect(memoFirstLine('[a](https://exemple.org)')).toBe('[a](https://exemple.org)');
   });
 });
 

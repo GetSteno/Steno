@@ -1,16 +1,16 @@
 <script lang="ts">
   // The project's « Notes » tab (#1081): its notes outside meetings, most recently updated first.
   import { href } from '../../lib/router.svelte';
-  import type { Memo } from '../../lib/types';
+  import type { MemoSummary } from '../../lib/types';
   import { isoDate, shortDate, time } from '../../lib/format';
   import { memoLabel } from '../../lib/memos';
   import Icon from '../../lib/components/Icon.svelte';
   import { i18n, t } from '../../lib/i18n.svelte';
 
-  let { id, notes, archived = false }: { id: number; notes: Memo[]; archived?: boolean } = $props();
+  let { id, notes, archived = false }: { id: number; notes: MemoSummary[]; archived?: boolean } = $props();
 
   /** The time for a note updated today, the date otherwise. */
-  const when = (m: Memo) => (isoDate(new Date(m.updated_at)) === isoDate(new Date()) ? time(m.updated_at) : shortDate(m.updated_at));
+  const when = (m: MemoSummary) => (isoDate(new Date(m.updated_at)) === isoDate(new Date()) ? time(m.updated_at) : shortDate(m.updated_at));
 </script>
 
 {#if !archived}
