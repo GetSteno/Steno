@@ -13,18 +13,21 @@ export const PEEK_HIDE_DELAY = 250;
 
 type StorageLike = Pick<Storage, 'getItem' | 'setItem'>;
 
-/** État mémorisé ; toute erreur d'accès au stockage (navigation privée, bac à sable) vaut « déployée ». */
-export function readCollapsed(storage: StorageLike | null | undefined): boolean {
+/**
+ * État mémorisé ; toute erreur d'accès au stockage (navigation privée, bac à sable) vaut « déployée ».
+ * `key`: another collapsible part of the interface remembered the same way (« À venir »).
+ */
+export function readCollapsed(storage: StorageLike | null | undefined, key = STORAGE_KEY): boolean {
   try {
-    return storage?.getItem(STORAGE_KEY) === '1';
+    return storage?.getItem(key) === '1';
   } catch {
     return false;
   }
 }
 
-export function writeCollapsed(storage: StorageLike | null | undefined, collapsed: boolean): void {
+export function writeCollapsed(storage: StorageLike | null | undefined, collapsed: boolean, key = STORAGE_KEY): void {
   try {
-    storage?.setItem(STORAGE_KEY, collapsed ? '1' : '0');
+    storage?.setItem(key, collapsed ? '1' : '0');
   } catch {
     // Stockage indisponible : l'état ne sera simplement pas mémorisé.
   }

@@ -1289,7 +1289,8 @@ test('phase 3 : réunion du calendrier préparée avec l’IA puis démarrée', 
   const list = page.getByRole('region', { name: 'Liste des réunions' });
   await expect(list.getByRole('heading', { name: 'À venir' })).toBeVisible();
   const ev = list.locator('.mitem.event', { hasText: 'Revue Nova — v2' });
-  await expect(ev.getByText('2 invités')).toBeVisible();
+  // One line per event: the calendar and the invitees are in its tooltip.
+  await expect(ev).toHaveAttribute('title', 'Travail · 2 invités');
   await ev.getByRole('button', { name: 'Préparer' }).click();
 
   const detail = page.getByRole('region', { name: 'Détail de la réunion' });
@@ -1328,6 +1329,44 @@ test('phase 3 : prévoir une réunion à la main', async ({ page }) => {
   await dlg.getByRole('button', { name: 'Prévoir' }).click();
   await expect(page.getByRole('region', { name: 'Détail de la réunion' }).getByRole('heading', { name: 'Atelier tarifs' })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Liste des réunions' }).locator('.mitem.planned', { hasText: 'Atelier tarifs' })).toBeVisible();
+});
+
+test('upcoming meetings stay compact: three rows, the rest on demand, folded to the header', async ({ page }) => {
+  await open(page, '/meetings');
+  const list = page.getByRole('region', { name: 'Liste des réunions' });
+  // Two planned meetings on top of the two calendar events: four upcoming items.
+  for (const [title, minutes] of [['Atelier tarifs', '00'], ['Point budget', '30']]) {
+    await list.getByRole('button', { name: 'Prévoir' }).click();
+    const dlg = page.getByRole('dialog', { name: 'Prévoir une réunion' });
+    await dlg.getByLabel('Titre de la réunion').fill(title);
+    const hour = dlg.getByLabel('Heure de la réunion');
+    await hour.fill((await hour.inputValue()).replace(/:\d\d$/, `:${minutes}`));
+    await dlg.getByRole('button', { name: 'Prévoir' }).click();
+    await expect(dlg).toHaveCount(0);
+  }
+
+  const upcoming = list.getByLabel('À venir', { exact: true });
+  const toggle = upcoming.getByRole('button', { name: 'À venir · 4' });
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await expect(upcoming.locator('.mitem')).toHaveCount(3);
+  await expect(upcoming.locator('.mitem.planned', { hasText: 'Atelier tarifs' })).toBeVisible();
+  // The past meetings are in sight without scrolling.
+  await expect(list.locator('.mrow').first()).toBeInViewport();
+
+  await upcoming.getByRole('button', { name: 'Voir l’autre' }).click();
+  await expect(upcoming.locator('.mitem')).toHaveCount(4);
+  await upcoming.getByRole('button', { name: 'Afficher moins' }).click();
+  await expect(upcoming.locator('.mitem')).toHaveCount(3);
+
+  // Folded to its header, and still folded after a reload.
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(upcoming.locator('.mitem')).toHaveCount(0);
+  await page.reload();
+  await expect(list.getByRole('button', { name: /^À venir/ })).toHaveAttribute('aria-expanded', 'false');
+  await expect(list.getByLabel('À venir', { exact: true }).locator('.mitem')).toHaveCount(0);
+  await list.getByRole('button', { name: /^À venir/ }).click();
+  await expect(list.getByLabel('À venir', { exact: true }).locator('.mitem')).toHaveCount(2);
 });
 
 // Linux (`?platform=linux` force la plateforme ; le faux backend renvoie alors un état Linux :
