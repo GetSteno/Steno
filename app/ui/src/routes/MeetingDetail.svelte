@@ -12,6 +12,7 @@
   import TranscriptPanel from './meeting/TranscriptPanel.svelte';
   import RequestsTab from './meeting/RequestsTab.svelte';
   import NotesTab from './meeting/NotesTab.svelte';
+  import ExtractsSection from './meeting/ExtractsSection.svelte';
   import PlannedPanel from './meeting/PlannedPanel.svelte';
   import MeetingAudioBar from '../lib/components/MeetingAudioBar.svelte';
   import MeetingTags from '../lib/components/MeetingTags.svelte';
@@ -390,6 +391,7 @@
           <h2 id="report-title" class="sec-h">{t('Compte rendu')}</h2>
           <ReportTab {detail} reload={load} />
         </section>
+        <ExtractsSection {detail} />
         <section id="requests" class="sec" aria-labelledby="requests-title">
           <h2 id="requests-title" class="sec-h">{t('Demandes')}</h2>
           <RequestsTab {detail} focusId={router.route.query.request} />
@@ -439,7 +441,8 @@
   .projlink { display: inline-flex; color: var(--text-3); }
   .projlink:hover { color: var(--accent-text); }
   .sep { color: var(--text-3); margin: 0 6px; }
-  .sec + .sec { border-top: 1px solid var(--line); }
+  /* `ExtractsSection` draws its own top border: its section is not styled from this component. */
+  .sec:not(#notes) { border-top: 1px solid var(--line); }
   .sec-h { margin: 0; padding: 26px 32px 0; font-size: var(--fs-h2); font-weight: 600; }
   .empty.full { height: 100%; }
 </style>

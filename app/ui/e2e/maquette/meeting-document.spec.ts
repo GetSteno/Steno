@@ -8,7 +8,7 @@ const DECISION = 'Le batch de stations (APP-1251) passe en pagination par 500, a
 const detail = (page: Page) => page.getByRole('region', { name: 'Détail de la réunion' });
 const panel = (page: Page) => page.locator('#transcript-panel');
 const toggle = (page: Page) => detail(page).getByRole('button', { name: 'Transcription', exact: true });
-/** A section's heading, by the section's anchor id (`notes`, `report`, `requests`). */
+/** A section's heading, by the section's anchor id (`notes`, `report`, `extracts`, `requests`). */
 const heading = (page: Page, section: string) => detail(page).locator(`#${section}-title`);
 const doc = (page: Page) => detail(page).locator('.detail > .doc');
 
@@ -33,7 +33,7 @@ test.describe('meeting page as one document', () => {
     await open(page);
     await expect(detail(page).getByRole('tablist')).toHaveCount(0);
     // The sections' own headings (the summary has headings of its own, « Mes notes » among them).
-    await expect(detail(page).locator('section > h2[id$="-title"]')).toHaveText(['Mes notes', 'Compte rendu', 'Demandes']);
+    await expect(detail(page).locator('section > h2[id$="-title"]')).toHaveText(['Mes notes', 'Compte rendu', 'Extraits', 'Demandes']);
     await expect(detail(page).getByRole('region', { name: 'Mes notes', exact: true })).toBeVisible();
     await expect(detail(page).getByRole('region', { name: 'Compte rendu', exact: true })).toBeAttached();
     await expect(detail(page).getByRole('region', { name: 'Demandes', exact: true })).toBeAttached();
@@ -122,6 +122,8 @@ test.describe('meeting page as one document', () => {
         await elsewhere(page);
         await open(page, `/meetings/daily-cygne?tab=${section}`);
         await expect(heading(page, section)).toBeInViewport();
+        // « Extraits » is read after the page: wait for it, or it would push « Demandes » down once it arrives.
+        await expect(heading(page, 'extracts')).toBeAttached();
         await heading(page, 'requests').scrollIntoViewIfNeeded();
         await expect(heading(page, 'requests')).toBeInViewport();
         // Clicked where it is: a pointer click would first scroll the toggle (top of the page) into view.
@@ -294,6 +296,80 @@ test.describe('meeting page as one document', () => {
     await expect.poll(count).toBeGreaterThan(before);
     await expect(panel(page).getByText('Une phrase dite pendant que le document défile.')).toBeAttached();
     await expect(heading(page, 'requests')).toBeInViewport();
+  });
+
+  test('extracts and suggestions are in the document', async ({ page }) => {
+    await open(page);
+    // Between « Compte rendu » and « Demandes ».
+    await expect(detail(page).locator('section > h2[id$="-title"]')).toHaveText(['Mes notes', 'Compte rendu', 'Extraits', 'Demandes']);
+    const section = detail(page).locator('#extracts');
+    await expect(section.getByRole('heading', { name: 'Extraits', level: 2, exact: true })).toBeVisible();
+    // The summary suggests two passages; none is kept yet.
+    const suggested = section.locator('li.suggestion');
+    await expect(suggested).toHaveCount(2);
+    await expect(section.getByRole('list', { name: 'Extraits' })).toHaveCount(0);
+    // No transcript is mounted: they are on the page, not in the panel.
+    await expect(panel(page)).toHaveCount(0);
+
+    // « Garder » moves a suggestion to the extracts.
+    await suggested.first().getByRole('button', { name: /^Garder l’extrait suggéré/ }).click();
+    await expect(suggested).toHaveCount(1);
+    const item = section.getByRole('list', { name: 'Extraits' }).locator('li.extract');
+    await expect(item).toHaveCount(1);
+    await expect(item).toContainText('passe en pagination par 500');
+
+    // Renamed from its menu.
+    await item.getByRole('button', { name: /^Actions sur l’extrait/ }).click();
+    await page.getByRole('menuitem', { name: 'Renommer…' }).click();
+    await page.getByRole('dialog', { name: 'Renommer l’extrait' }).getByRole('textbox').fill('Pagination retenue');
+    await page.keyboard.press('Enter');
+    await expect(item).toContainText('Pagination retenue');
+
+    // Its title opens the transcript panel at its first sentence.
+    await item.getByRole('link', { name: 'Pagination retenue' }).click();
+    await expect(panel(page)).toBeVisible();
+    await expect(page).toHaveURL(/tab=transcript&segment=/);
+    await panel(page).getByRole('button', { name: 'Fermer la transcription' }).click();
+    await expect(panel(page)).toHaveCount(0);
+
+    // Deleted from its menu; the other suggestion is still there.
+    await item.getByRole('button', { name: /^Actions sur l’extrait/ }).click();
+    await page.getByRole('menuitem', { name: 'Supprimer…' }).click();
+    await page.getByRole('dialog', { name: 'Supprimer l’extrait ?' }).getByRole('button', { name: 'Supprimer', exact: true }).click();
+    await expect(section.getByRole('list', { name: 'Extraits' })).toHaveCount(0);
+    await expect(suggested).toHaveCount(1);
+
+    // Dismissing the last suggestion leaves nothing: the section goes.
+    await suggested.first().getByRole('button', { name: /^Écarter l’extrait suggéré/ }).click();
+    await expect(detail(page).locator('#extracts')).toHaveCount(0);
+  });
+
+  test('an extract made in the panel appears in the section', async ({ page }) => {
+    await open(page, '/meetings/daily-cygne?tab=transcript');
+    await expect(panel(page)).toBeVisible();
+    await expect(detail(page).locator('#extracts').getByRole('list', { name: 'Extraits' })).toHaveCount(0);
+    await panel(page).getByRole('button', { name: 'Choisir un passage' }).click();
+    // By keyboard, as in extracts.spec.ts: Space ticks, Shift+Space ticks every sentence since the last one.
+    await panel(page).locator('li.seg', { hasText: 'Sur APP-1251, je propose' }).getByRole('checkbox').focus();
+    await page.keyboard.press('Space');
+    await panel(page).locator('li.seg', { hasText: 'Donc décision : pagination par 500' }).getByRole('checkbox').focus();
+    await page.keyboard.press('Shift+Space');
+    const bar = panel(page).getByRole('group', { name: 'Nouvel extrait' });
+    await bar.getByRole('textbox', { name: 'Titre ou commentaire de l’extrait (facultatif)' }).fill('Pagination du batch');
+    await bar.getByRole('button', { name: 'Enregistrer comme extrait' }).click();
+    await expect(bar).toBeHidden();
+    // Without a reload, and the panel is still open.
+    const item = detail(page).locator('#extracts').getByRole('list', { name: 'Extraits' }).locator('li.extract');
+    await expect(item).toHaveCount(1);
+    await expect(item).toContainText('Pagination du batch');
+    await expect(panel(page)).toBeVisible();
+  });
+
+  test('no Extraits section when there is nothing', async ({ page }) => {
+    await elsewhere(page);
+    await expect(detail(page).locator('section > h2[id$="-title"]')).toHaveText(['Mes notes', 'Compte rendu', 'Demandes']);
+    await expect(detail(page).locator('#extracts')).toHaveCount(0);
+    await expect(detail(page).getByRole('heading', { name: 'Extraits' })).toHaveCount(0);
   });
 
   test('planned meeting: no Transcription button', async ({ page }) => {

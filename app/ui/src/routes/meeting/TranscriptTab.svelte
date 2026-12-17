@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount, tick, untrack } from 'svelte';
   import { api, onEvent, onResync } from '../../lib/api';
-  import type { Chapter, Extract, ExtractSuggestion, MeetingDetail, Segment } from '../../lib/types';
+  import type { Chapter, MeetingDetail, Segment } from '../../lib/types';
   import { offset, shortDate, time, timeS } from '../../lib/format';
   import { insertChrono } from '../../lib/group';
   import { setQuery } from '../../lib/router.svelte';
@@ -14,8 +14,7 @@
   import { t, tn } from '../../lib/i18n.svelte';
   import { SegmentDeletes } from '../../lib/segmentDeletes.svelte';
   import { transcriptLang } from '../../lib/contentLang.svelte';
-  import { canPlay, hasNoAudio, playFrom, player } from '../../lib/audioPlayer.svelte';
-  import ExtractList from '../../lib/components/ExtractList.svelte';
+  import { canPlay, hasNoAudio, playFrom } from '../../lib/audioPlayer.svelte';
   import { MAX_EXTRACT_TITLE, extractLabel } from '../../lib/extracts';
   import { vocabularyCandidate } from '../../lib/segmentEdits';
   import SpeakingTime from './SpeakingTime.svelte';
@@ -61,38 +60,24 @@
     load();
   });
 
-  // Extracts of this meeting (issue #947), listed above the transcript.
-  let extracts = $state.raw<Extract[]>([]);
-  async function loadExtracts() {
-    try {
-      extracts = (await api.listExtracts({ meetingId })) ?? [];
-    } catch (e) {
-      toastError(e);
-    }
-  }
   $effect(() => {
     void meetingId;
-    untrack(() => {
-      void loadExtracts();
-      void loadOutline();
-    });
+    untrack(() => void loadOutline());
   });
 
-  // Chapters and suggested extracts (issue #1030), written by the summary: a table of contents
-  // above the transcript, a heading at each chapter, and suggestions the user keeps or dismisses
-  // (nothing becomes an extract without them).
+  // Chapters (issue #1030), written by the summary: a table of contents above the transcript and
+  // a heading at each chapter. The extracts and the suggested ones are in the document
+  // (`ExtractsSection`), which the panel's « Choisir un passage » feeds through the core's event.
   let chapters = $state.raw<Chapter[]>([]);
-  let suggestions = $state.raw<ExtractSuggestion[]>([]);
   let outlineSeq = 0;
   // Read once before opening at a sentence: the table of contents above it would push it away.
   let outlineLoaded = $state(false);
   async function loadOutline() {
     const mine = ++outlineSeq;
     try {
-      const [c, x] = await Promise.all([api.listChapters(meetingId), api.listExtractSuggestions(meetingId)]);
+      const c = await api.listChapters(meetingId);
       if (mine !== outlineSeq) return;
       chapters = c ?? [];
-      suggestions = x ?? [];
     } catch (e) {
       if (mine === outlineSeq) toastError(e);
     } finally {
@@ -107,33 +92,6 @@
   function openChapter(c: Chapter) {
     void reveal(c.segment_id);
     if (c.t0 != null && canPlay(meetingId, c.t0, false, c.segment_id)) playFrom(c.t0);
-  }
-
-  let deciding = $state<number | null>(null);
-  async function keepSuggestion(x: ExtractSuggestion) {
-    if (deciding !== null) return;
-    deciding = x.id;
-    try {
-      const e = await api.keepExtractSuggestion(x.id);
-      toast(t('Extrait enregistré : {name}', { name: extractLabel(e) }));
-      await Promise.all([loadExtracts(), loadOutline()]);
-    } catch (err) {
-      toastError(err);
-    } finally {
-      deciding = null;
-    }
-  }
-  async function dismissSuggestion(x: ExtractSuggestion) {
-    if (deciding !== null) return;
-    deciding = x.id;
-    try {
-      await api.dismissExtractSuggestion(x.id);
-      await loadOutline();
-    } catch (err) {
-      toastError(err);
-    } finally {
-      deciding = null;
-    }
   }
 
   // "Choose a passage": each sentence gets a checkbox (never an aside's: it can never be in an
@@ -181,7 +139,6 @@
     try {
       const e = await api.createExtract(m.id, { segmentIds: ids }, extractTitle);
       toast(t('Extrait enregistré : {name}', { name: extractLabel(e) }));
-      await loadExtracts();
       await stopSelecting();
     } catch (err) {
       toastError(err);
@@ -199,12 +156,8 @@
 
   onMount(() => {
     const uns = [
-      // An extract made, renamed or deleted elsewhere (the notes tab, another window), or a summary
-      // written again (its chapters and suggestions).
-      onEvent('steno://meetings', () => {
-        void loadExtracts();
-        void loadOutline();
-      }),
+      // A summary written again (its chapters).
+      onEvent('steno://meetings', () => void loadOutline()),
       onEvent('steno://segment', (s) => {
         if (s.meeting_id !== m.id || (s.private && !showPrivate)) return;
         const i = segments.findIndex((x) => x.id === s.id);
@@ -219,7 +172,6 @@
       // Sentences sent while the event stream was down were missed.
       onResync(() => {
         void load();
-        void loadExtracts();
         void loadOutline();
       }),
     ];
@@ -510,32 +462,6 @@
 
   <SpeakingTime segments={kept} speakers={detail.speakers} pending={status === 'live' || status === 'ended' || status === 'processing'} />
 
-  {#if extracts.length}
-    <section class="extracts-sec" aria-labelledby="extracts-title">
-      <h3 id="extracts-title" class="label">{t('Extraits')} <span class="faint tnum">{extracts.length}</span></h3>
-      <ExtractList {extracts} meeting={m} audioOf={(id) => (player.audio?.meeting_id === id ? player.audio : null)} onchanged={loadExtracts} />
-    </section>
-  {/if}
-
-  {#if suggestions.length}
-    <section class="extracts-sec" aria-labelledby="suggested-title">
-      <h3 id="suggested-title" class="label">{t('Extraits suggérés')} <span class="faint tnum">{suggestions.length}</span></h3>
-      <p class="faint small">{t('Le compte rendu propose ces passages, où une décision a été prise ou une action donnée. Aucun n’est gardé sans vous.')}</p>
-      <ul class="suggested">
-        {#each suggestions as x (x.id)}
-          <li class="suggestion" data-suggestion={x.id}>
-            <button class="sugg-open" onclick={() => x.sentences[0] && reveal(x.sentences[0].segment_id)} title={t('Voir ce passage dans la transcription')}>
-              <span class="sugg-title">{x.title}</span>
-              <span class="faint small tnum">{x.t0 != null ? `${offset(x.t0)} · ` : ''}{tn(x.sentences.length, '{n} phrase', '{n} phrases')}</span>
-            </button>
-            <button class="btn sm primary" disabled={deciding !== null} onclick={() => keepSuggestion(x)} aria-label={t('Garder l’extrait suggéré « {title} »', { title: x.title })}>{t('Garder')}</button>
-            <button class="btn sm ghost" disabled={deciding !== null} onclick={() => dismissSuggestion(x)} aria-label={t('Écarter l’extrait suggéré « {title} »', { title: x.title })}>{t('Écarter')}</button>
-          </li>
-        {/each}
-      </ul>
-    </section>
-  {/if}
-
   {#if shownChapters.length}
     <nav class="toc" aria-labelledby="toc-title">
       <h3 id="toc-title" class="label">{t('Chapitres')} <span class="faint tnum">{shownChapters.length}</span></h3>
@@ -707,12 +633,7 @@
     box-shadow: 0 0 0 3px color-mix(in srgb, var(--c) 18%, transparent);
   }
   .segs { list-style: none; margin: 0; padding: 0; }
-  .extracts-sec { margin: 6px 0 14px; display: flex; flex-direction: column; gap: 8px; }
-  .suggested, .toc ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
-  .suggestion { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border: 1px dashed var(--line); border-radius: 10px; }
-  .sugg-open { all: unset; flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; cursor: pointer; border-radius: 6px; }
-  .sugg-open:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  .sugg-title { overflow-wrap: anywhere; }
+  .toc ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
   .toc { margin: 6px 0 14px; display: flex; flex-direction: column; gap: 6px; }
   .toc-item { all: unset; display: flex; gap: 10px; align-items: baseline; padding: 3px 8px; border-radius: 6px; cursor: pointer; }
   .toc-item:hover, .toc-item:focus-visible { background: var(--accent-soft); }
