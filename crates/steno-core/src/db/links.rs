@@ -46,8 +46,18 @@ type Key = (String, String, bool);
 /// Whether the note of the current `memos` row is confidential: its own flag, or a confidential
 /// project it is filed in (the rule of `PUBLIC_MEMO` in `db::memos`; the core keeps the flag in
 /// line with the project, this is a second wall).
-const MEMO_CONFIDENTIAL: &str =
+pub(super) const MEMO_CONFIDENTIAL: &str =
     "(confidential <> 0 OR EXISTS (SELECT 1 FROM projects p WHERE p.id = memos.project_id AND p.confidential <> 0))";
+
+/// What [`reindex_memo`] did to the references of a memo.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct LinkDiff {
+    /// A `memo_links` row was added, removed, or had its `confidential` changed: the spread has
+    /// something new to look at.
+    pub changed: bool,
+    /// One of the memo's rows is confidential now.
+    pub any_confidential: bool,
+}
 
 /// Brings the derived data of a memo in line with `body`: `memo_bodies.search_body` (the body
 /// without the addresses; written only when it differs) and `memo_links` (one row per distinct
@@ -56,10 +66,14 @@ const MEMO_CONFIDENTIAL: &str =
 /// A row's `confidential` is the target's flag when it exists. For a missing target it is the row's
 /// previous value, else the highest flag any note holds for it, else `0`: a reference to deleted
 /// content stays as confidential as it was. Always `0` for a person and for a note citing itself.
-pub(super) fn reindex_memo(t: &Transaction<'_>, memo_id: i64, body: &str) -> rusqlite::Result<()> {
+pub(super) fn reindex_memo(t: &Transaction<'_>, memo_id: i64, body: &str) -> rusqlite::Result<LinkDiff> {
     t.prepare_cached("UPDATE memo_bodies SET search_body=?2 WHERE memo_id=?1 AND search_body <> ?2")?
         .execute(rusqlite::params![memo_id, search_text(body)])?;
+    reindex_links(t, memo_id, body)
+}
 
+/// [`reindex_memo`] but `search_body`, for a caller that has just written it with the body.
+pub(super) fn reindex_links(t: &Transaction<'_>, memo_id: i64, body: &str) -> rusqlite::Result<LinkDiff> {
     let mut seen: HashSet<Key> = HashSet::new();
     let mut want: Vec<(Key, LinkRef)> = Vec::new();
     for r in references(body) {
@@ -80,6 +94,7 @@ pub(super) fn reindex_memo(t: &Transaction<'_>, memo_id: i64, body: &str) -> rus
     }
     // One lookup per distinct target (a link and an embed of the same target share it).
     let mut flags: HashMap<(&str, &str), Option<bool>> = HashMap::new();
+    let mut diff = LinkDiff { changed: false, any_confidential: false };
     for (key, link) in &want {
         let confidential = if link.kind == LinkKind::Person || (link.kind == LinkKind::Note && link.target == memo_id.to_string()) {
             false
@@ -104,23 +119,27 @@ pub(super) fn reindex_memo(t: &Transaction<'_>, memo_id: i64, body: &str) -> rus
                 },
             }
         };
+        diff.any_confidential |= confidential;
         match have.get(key) {
             Some(&c) if c == confidential => {}
             Some(_) => {
                 t.prepare_cached("UPDATE memo_links SET confidential=?5 WHERE memo_id=?1 AND kind=?2 AND target=?3 AND embed=?4")?
                     .execute(rusqlite::params![memo_id, key.0, key.1, key.2, confidential])?;
+                diff.changed = true;
             }
             None => {
                 t.prepare_cached("INSERT INTO memo_links (memo_id, kind, target, embed, confidential) VALUES (?1,?2,?3,?4,?5)")?
                     .execute(rusqlite::params![memo_id, key.0, key.1, key.2, confidential])?;
+                diff.changed = true;
             }
         }
     }
     for key in have.keys().filter(|k| !seen.contains(*k)) {
         t.prepare_cached("DELETE FROM memo_links WHERE memo_id=?1 AND kind=?2 AND target=?3 AND embed=?4")?
             .execute(rusqlite::params![memo_id, key.0, key.1, key.2])?;
+        diff.changed = true;
     }
-    Ok(())
+    Ok(diff)
 }
 
 /// Marks confidential the references to the extracts of a meeting, before they are deleted with it
@@ -141,9 +160,12 @@ pub(super) fn mark_extracts_of(t: &Transaction<'_>, meeting_id: &str) -> rusqlit
 /// own citers confidential. Flags only go from 0 to 1, so it ends, cycles included; a note citing
 /// itself is never its own reason. Never makes anything public. Returns the notes it flagged.
 ///
-/// Runs at the end of exactly three transactions: [`Db::withdraw`] (every meeting or project
-/// privacy change, project merges included), [`Db::insert_memo`] and [`Db::update_memo`] (project
-/// moves and the confidential switch included).
+/// Runs at the end of [`Db::withdraw`] (every meeting or project privacy change, project merges
+/// included) and of [`reindex_all`]. [`Db::insert_memo`] runs it when the new note is confidential
+/// or cites confidential content, and [`Db::update_memo`] when the note's references changed
+/// ([`LinkDiff::changed`]) or it became confidential (project moves and the confidential switch
+/// included): any other save leaves every flag where the last spread put it, since nothing it
+/// reads changed.
 pub(super) fn spread(t: &Transaction<'_>) -> rusqlite::Result<Vec<i64>> {
     let mut flagged = Vec::new();
     loop {
@@ -746,13 +768,15 @@ mod tests {
         let m = db.insert_memo(&new("[A](steno:meeting/m1)")).unwrap();
         let writes = || db.with(|c| Ok(c.total_changes())).unwrap();
         let before = writes();
-        let (_, changed) = db.update_memo(m.id, &MemoChange::default()).unwrap();
-        assert!(!changed);
+        let (_, write) = db.update_memo(m.id, &MemoChange::default()).unwrap();
+        assert!(!write.changed && !write.body_changed && !write.flagged_others);
         assert_eq!(writes(), before);
         // The same body again: the index is not rewritten either (only the body itself is).
         let before = writes();
-        db.with(|c| Ok(c.unchecked_transaction().map(|t| reindex_memo(&t, m.id, "[A](steno:meeting/m1)")))).unwrap().unwrap().unwrap();
+        let diff =
+            db.with(|c| Ok(c.unchecked_transaction().map(|t| reindex_memo(&t, m.id, "[A](steno:meeting/m1)")))).unwrap().unwrap().unwrap();
         assert_eq!(writes(), before);
+        assert_eq!(diff, LinkDiff { changed: false, any_confidential: false });
     }
 
     #[test]
@@ -894,6 +918,157 @@ mod tests {
         let summary: (String, String) =
             db.with(|c| c.query_row("SELECT first_line, title_key FROM memos WHERE id=1", [], |r| Ok((r.get(0)?, r.get(1)?)))).unwrap();
         assert_eq!(summary, ("voir x".to_string(), "note".to_string()));
+    }
+
+    /// A meeting `id`, confidential or not, and a project `name`, confidential or not: written
+    /// before any note cites them, so no spread is owed.
+    fn meeting(db: &Db, id: &str, confidential: bool) {
+        db.with(|c| {
+            c.execute(
+                "INSERT INTO meetings (id, title, started_at, status, confidential) VALUES (?1, 'Point', '2026-03-12T10:00:00+01:00', 'done', ?2)",
+                rusqlite::params![id, confidential],
+            )
+        })
+        .unwrap();
+    }
+
+    fn project(db: &Db, name: &str, confidential: bool) -> i64 {
+        db.with(|c| {
+            c.execute(
+                "INSERT INTO projects (name, created_at, updated_at, confidential) VALUES (?1, '2026-03-12T12:00:00Z', '2026-03-12T12:00:00Z', ?2)",
+                rusqlite::params![name, confidential],
+            )?;
+            Ok(c.last_insert_rowid())
+        })
+        .unwrap()
+    }
+
+    fn secret(db: &Db, id: i64) -> bool {
+        db.memo(id).unwrap().unwrap().confidential
+    }
+
+    fn cite(id: i64) -> String {
+        format!("[Voir](steno:note/{id})")
+    }
+
+    /// The spread is skipped when neither the links nor the note's flag change: a meeting made
+    /// confidential behind the core's back (no spread ran) is not noticed by a title edit, and is
+    /// by a save whose links change.
+    #[test]
+    fn spread_runs_only_when_links_or_confidentiality_change() {
+        let db = Db::open_in_memory().unwrap();
+        meeting(&db, "m1", false);
+        let p = project(&db, "Hublot", false);
+        let a = db.insert_memo(&new("[Point](steno:meeting/m1)")).unwrap();
+        db.with(|c| c.execute("UPDATE meetings SET confidential=1 WHERE id='m1'", [])).unwrap();
+        let (summary, write) = db.update_memo(a.id, &MemoChange { title: Some("Suivi"), ..Default::default() }).unwrap();
+        assert!(write.changed && !write.body_changed && !write.flagged_others);
+        assert!(!summary.confidential && !secret(&db, a.id), "a title edit runs no spread");
+        let body = format!("[Point](steno:meeting/m1) [Hublot](steno:project/{p})");
+        let (summary, write) = db.update_memo(a.id, &MemoChange { body: Some(&body), ..Default::default() }).unwrap();
+        assert!(write.changed && write.body_changed);
+        assert!(summary.confidential && secret(&db, a.id), "a links change runs the spread");
+    }
+
+    /// Review focus 2: a note that starts citing confidential content makes the notes citing it
+    /// confidential, directly and through a chain of notes.
+    #[test]
+    fn adding_a_confidential_reference_still_spreads_to_citing_notes() {
+        let db = Db::open_in_memory().unwrap();
+        meeting(&db, "secret", true);
+        let b = db.insert_memo(&new("Rien encore")).unwrap();
+        let a = db.insert_memo(&new(&cite(b.id))).unwrap();
+        let c = db.insert_memo(&new(&cite(a.id))).unwrap();
+        let other = db.insert_memo(&new("Sans lien")).unwrap();
+        assert!(!secret(&db, a.id) && !secret(&db, b.id) && !secret(&db, c.id));
+        let (summary, write) =
+            db.update_memo(b.id, &MemoChange { body: Some("[Point](steno:meeting/secret)"), ..Default::default() }).unwrap();
+        assert!(summary.confidential && write.changed && write.body_changed && write.flagged_others);
+        assert!(secret(&db, b.id) && secret(&db, a.id) && secret(&db, c.id));
+        assert!(!secret(&db, other.id));
+    }
+
+    #[test]
+    fn moving_a_note_into_a_confidential_project_spreads_to_its_citers() {
+        let db = Db::open_in_memory().unwrap();
+        let hidden = project(&db, "Cygne", true);
+        let b = db.insert_memo(&new("Plan")).unwrap();
+        let a = db.insert_memo(&new(&cite(b.id))).unwrap();
+        let c = db.insert_memo(&new(&cite(a.id))).unwrap();
+        let (summary, write) = db.update_memo(b.id, &MemoChange { project_id: Some(Some(hidden)), ..Default::default() }).unwrap();
+        assert!(summary.confidential && write.changed && !write.body_changed && write.flagged_others);
+        assert!(secret(&db, a.id) && secret(&db, c.id));
+    }
+
+    /// The target changes afterwards: a note switched to confidential, or a cited meeting made
+    /// confidential, flags the notes citing it, directly and transitively.
+    #[test]
+    fn a_target_made_confidential_afterwards_spreads_to_its_citers() {
+        let db = Db::open_in_memory().unwrap();
+        let target = db.insert_memo(&new("Plan")).unwrap();
+        let direct = db.insert_memo(&new(&cite(target.id))).unwrap();
+        let chained = db.insert_memo(&new(&cite(direct.id))).unwrap();
+        let (_, write) = db.update_memo(target.id, &MemoChange { confidential: Some(true), ..Default::default() }).unwrap();
+        assert!(write.changed && write.flagged_others);
+        assert!(secret(&db, direct.id) && secret(&db, chained.id));
+
+        meeting(&db, "m2", false);
+        let a = db.insert_memo(&new("[Point](steno:meeting/m2)")).unwrap();
+        let b = db.insert_memo(&new(&cite(a.id))).unwrap();
+        // A text edit before the change, then the meeting goes confidential through the core.
+        db.update_memo(a.id, &MemoChange { body: Some("[Point](steno:meeting/m2) et du texte"), ..Default::default() }).unwrap();
+        assert!(!secret(&db, a.id));
+        db.set_confidential("m2", true).unwrap();
+        assert!(secret(&db, a.id) && secret(&db, b.id));
+        // A later text-only save keeps them confidential.
+        db.update_memo(a.id, &MemoChange { body: Some("[Point](steno:meeting/m2) et encore du texte"), ..Default::default() }).unwrap();
+        assert!(secret(&db, a.id) && secret(&db, b.id));
+    }
+
+    /// Removing a reference never makes a note public again, neither the note nor its citers; a
+    /// note that no longer cites a target does not follow it.
+    #[test]
+    fn removing_a_reference_never_makes_a_note_public() {
+        let db = Db::open_in_memory().unwrap();
+        meeting(&db, "secret", true);
+        let b = db.insert_memo(&new("[Point](steno:meeting/secret)")).unwrap();
+        let a = db.insert_memo(&new(&cite(b.id))).unwrap();
+        assert!(secret(&db, b.id) && secret(&db, a.id));
+        db.update_memo(b.id, &MemoChange { body: Some("Plus rien"), ..Default::default() }).unwrap();
+        db.update_memo(a.id, &MemoChange { body: Some("Plus rien non plus"), ..Default::default() }).unwrap();
+        assert!(secret(&db, b.id) && secret(&db, a.id));
+
+        let target = db.insert_memo(&new("Plan")).unwrap();
+        let former = db.insert_memo(&new(&cite(target.id))).unwrap();
+        db.update_memo(former.id, &MemoChange { body: Some("Sans lien"), ..Default::default() }).unwrap();
+        db.update_memo(target.id, &MemoChange { confidential: Some(true), ..Default::default() }).unwrap();
+        assert!(!secret(&db, former.id));
+    }
+
+    /// A new note spreads when it is confidential, not only when it cites confidential content:
+    /// a note already citing its id (typed ahead) follows it, directly and transitively.
+    #[test]
+    fn a_new_confidential_note_flags_the_notes_already_citing_its_id() {
+        let db = Db::open_in_memory().unwrap();
+        let first = db.insert_memo(&new("Plan")).unwrap();
+        let ahead = db.insert_memo(&new(&cite(first.id + 3))).unwrap();
+        let chained = db.insert_memo(&new(&cite(ahead.id))).unwrap();
+        let hidden = db.insert_memo(&NewMemo { confidential: true, ..new("Secret") }).unwrap();
+        assert_eq!(hidden.id, first.id + 3);
+        assert!(secret(&db, ahead.id) && secret(&db, chained.id));
+        assert!(!secret(&db, first.id));
+
+        let filed = project(&db, "Cygne", true);
+        let ahead = db.insert_memo(&new(&cite(hidden.id + 2))).unwrap();
+        let in_project = db.insert_memo(&NewMemo { project_id: Some(filed), ..new("Dans le projet") }).unwrap();
+        assert_eq!(in_project.id, hidden.id + 2);
+        assert!(in_project.confidential && secret(&db, ahead.id));
+
+        // A public new note leaves the notes citing it public.
+        let ahead = db.insert_memo(&new(&cite(in_project.id + 2))).unwrap();
+        let public = db.insert_memo(&new("Public")).unwrap();
+        assert_eq!(public.id, in_project.id + 2);
+        assert!(!secret(&db, ahead.id) && !public.confidential);
     }
 
     #[test]

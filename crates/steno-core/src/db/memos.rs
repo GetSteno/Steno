@@ -1,7 +1,7 @@
 //! Notes outside meetings ("memos", issue #1081).
 
 use super::Db;
-use super::links::{INDEXED_KEY, reindex_memo, spread};
+use super::links::{INDEXED_KEY, MEMO_CONFIDENTIAL, reindex_links, spread};
 use super::memo_lines::{memo_lines, memo_title_key};
 use super::privacy::{attach_memo, project_flags, set_memo_confidential};
 use super::search::fts_query;
@@ -187,6 +187,46 @@ pub(crate) struct MemoChange<'a> {
     pub confidential: Option<bool>,
 }
 
+/// What [`Db::update_memo`] did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct MemoWrite {
+    /// The note's title, body, project or flag changed (its `updated_at` moved).
+    pub changed: bool,
+    /// The body changed.
+    pub body_changed: bool,
+    /// Other notes were made confidential because they cite this one (`links::spread`).
+    pub flagged_others: bool,
+}
+
+/// What [`Db::update_memo`] reads of a memo before and after the change: never its body.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Narrow {
+    title: String,
+    project_id: Option<i64>,
+    confidential: bool,
+    /// The note's flag or its project's (`links::MEMO_CONFIDENTIAL`).
+    secret: bool,
+    first_line: String,
+    created_at: String,
+}
+
+fn narrow(t: &Connection, id: i64) -> rusqlite::Result<Option<Narrow>> {
+    t.prepare_cached(&format!(
+        "SELECT title, project_id, confidential <> 0, {MEMO_CONFIDENTIAL}, first_line, created_at FROM memos WHERE id=?1"
+    ))?
+    .query_row([id], |r| {
+        Ok(Narrow {
+            title: r.get(0)?,
+            project_id: r.get(1)?,
+            confidential: r.get(2)?,
+            secret: r.get(3)?,
+            first_line: r.get(4)?,
+            created_at: r.get(5)?,
+        })
+    })
+    .optional()
+}
+
 /// Writes the title of the memo `id` and its summary columns (`first_line`, `excerpt`,
 /// `title_key`) for `title` and `body`; nothing when none of them changes (the full-text index is
 /// not touched for a title written again either).
@@ -230,10 +270,14 @@ impl Db {
                 "INSERT INTO memo_bodies (memo_id, body, search_body) VALUES (?1,?2,?3)",
                 rusqlite::params![id, m.body, search_text(m.body)],
             )?;
-            reindex_memo(t, id, m.body)?;
-            // The notes this flags need no event of their own: every caller tells the lists
-            // (`steno://memos`) for the new note, and that refreshes them too.
-            spread(t)?;
+            let links = reindex_links(t, id, m.body)?;
+            // A note that cites confidential content becomes confidential, and a confidential one
+            // flags the notes that already cited its id (typed ahead). A public note citing nothing
+            // confidential changes no flag. The notes this flags need no event of their own: every
+            // caller tells the lists (`steno://memos`) for the new note, and that refreshes them too.
+            if links.any_confidential || confidential {
+                spread(t)?;
+            }
             Ok(id)
         })?;
         self.memo(id)?.ok_or_else(|| anyhow!("note introuvable"))
@@ -252,45 +296,74 @@ impl Db {
 
     /// Changes a memo, all or nothing: the title and the body (`None` keeps them), the project
     /// (`Some(None)`: out of any; rules of `attach_memo`) and confidentiality (rules of
-    /// `set_memo_confidential`). `updated_at` moves when something changed. Returns the memo and
-    /// whether something changed. Fails with « note introuvable » for an unknown id.
-    pub(crate) fn update_memo(&self, id: i64, change: &MemoChange<'_>) -> Result<(Memo, bool)> {
-        let read = format!("{} WHERE m.id=?1", select_memos(MemoStore::Current));
-        let changed = self.try_tx(|t| {
-            let before = t.query_row(&read, [id], memo_row).optional()?;
-            let before = before.context("note introuvable")?;
+    /// `set_memo_confidential`). `updated_at` moves when something changed. Returns the memo's
+    /// summary and what changed. Fails with « note introuvable » for an unknown id.
+    ///
+    /// Does only the work the change needs: the body is compared in SQL (never read), and written,
+    /// summarized and reindexed only when it differs; the confidentiality spread runs only when the
+    /// references changed or the note became confidential (`links::spread`).
+    pub(crate) fn update_memo(&self, id: i64, change: &MemoChange<'_>) -> Result<(MemoSummary, MemoWrite)> {
+        let summary = format!("SELECT {} FROM memos m WHERE m.id=?1", summary_cols(MemoStore::Current));
+        self.try_tx(|t| {
+            let before = narrow(t, id)?.context("note introuvable")?;
             // The body first: a note may drop its last confidential reference and go public in the
             // same call. Neither the body nor the title is rewritten with the same value: the
             // full-text index would be updated for nothing.
+            let mut body_changed = false;
+            let mut links_changed = false;
+            let mut lines = None;
             if let Some(body) = change.body {
-                t.execute(
-                    "INSERT INTO memo_bodies (memo_id, body) VALUES (?1, ?2) \
-                     ON CONFLICT(memo_id) DO UPDATE SET body=excluded.body WHERE body <> excluded.body",
-                    rusqlite::params![id, body],
-                )?;
-                reindex_memo(t, id, body)?;
+                body_changed = t
+                    .prepare_cached("SELECT body IS NOT ?2 FROM memo_bodies WHERE memo_id=?1")?
+                    .query_row(rusqlite::params![id, body], |r| r.get::<_, bool>(0))
+                    .optional()?
+                    .unwrap_or(true);
+                if body_changed {
+                    t.prepare_cached(
+                        "INSERT INTO memo_bodies (memo_id, body, search_body) VALUES (?1, ?2, ?3) \
+                         ON CONFLICT(memo_id) DO UPDATE SET body=excluded.body, search_body=excluded.search_body",
+                    )?
+                    .execute(rusqlite::params![id, body, search_text(body)])?;
+                    links_changed = reindex_links(t, id, body)?.changed;
+                    lines = Some(memo_lines(body));
+                }
             }
             // The summary columns follow the title and the body.
-            if change.title.is_some() || change.body.is_some() {
-                write_summary(t, id, change.title.unwrap_or(&before.title), change.body.unwrap_or(&before.body), &before.created_at)?;
+            let title = change.title.unwrap_or(&before.title);
+            match &lines {
+                Some(lines) => {
+                    let title_key = memo_title_key(title, &lines.first_line, &before.created_at);
+                    t.prepare_cached("UPDATE memos SET title=?2, first_line=?3, excerpt=?4, title_key=?5 WHERE id=?1")?
+                        .execute(rusqlite::params![id, title, lines.first_line, lines.excerpt, title_key])?;
+                }
+                None if title != before.title => {
+                    let title_key = memo_title_key(title, &before.first_line, &before.created_at);
+                    t.prepare_cached("UPDATE memos SET title=?2, title_key=?3 WHERE id=?1")?
+                        .execute(rusqlite::params![id, title, title_key])?;
+                }
+                None => {}
             }
             if let Some(project) = change.project_id {
                 attach_memo(t, id, project)?;
             }
             if let Some(on) = change.confidential {
-                set_memo_confidential(t, id, on)?;
+                links_changed |= set_memo_confidential(t, id, on)?;
             }
-            let flagged = !spread(t)?.is_empty();
-            let after = t.query_row(&read, [id], memo_row)?;
-            let changed = (&before.title, &before.body, before.project_id, before.confidential)
-                != (&after.title, &after.body, after.project_id, after.confidential);
+            let moved = narrow(t, id)?.context("note introuvable")?;
+            // Flags only go up, and every other change of what the spread reads (a meeting, a
+            // project) runs it in its own transaction: without a new reference and without this
+            // note becoming confidential, it would flag nothing.
+            let became_secret = (!before.confidential && moved.confidential) || (!before.secret && moved.secret);
+            let flagged = if links_changed || became_secret { spread(t)? } else { Vec::new() };
+            let after = if flagged.contains(&id) { narrow(t, id)?.context("note introuvable")? } else { moved };
+            let changed = body_changed
+                || (&before.title, before.project_id, before.confidential) != (&after.title, after.project_id, after.confidential);
             if changed {
-                t.execute("UPDATE memos SET updated_at=?2 WHERE id=?1", rusqlite::params![id, now_iso()])?;
+                t.prepare_cached("UPDATE memos SET updated_at=?2 WHERE id=?1")?.execute(rusqlite::params![id, now_iso()])?;
             }
-            Ok(changed || flagged)
-        })?;
-        let memo = self.memo(id)?.ok_or_else(|| anyhow!("note introuvable"))?;
-        Ok((memo, changed))
+            let summary = t.prepare_cached(&summary)?.query_row([id], summary_row(MemoStore::Current))?;
+            Ok((summary, MemoWrite { changed, body_changed, flagged_others: flagged.iter().any(|&f| f != id) }))
+        })
     }
 
     /// Deletes a memo (its tags go with it). `false` when it did not exist.
@@ -405,9 +478,10 @@ mod tests {
         assert_eq!(read.created_at, read.updated_at);
         assert!(read.tags.is_empty() && !read.confidential && read.project_id.is_none());
 
-        let (up, changed) = db.update_memo(m.id, &MemoChange { body: Some("Quatre écrans"), ..Default::default() }).unwrap();
-        assert!(changed);
-        assert_eq!((up.title.as_str(), up.body.as_str()), ("Idée Hublot", "Quatre écrans"));
+        let (up, write) = db.update_memo(m.id, &MemoChange { body: Some("Quatre écrans"), ..Default::default() }).unwrap();
+        assert!(write.changed);
+        assert_eq!((up.title.as_str(), up.first_line.as_str()), ("Idée Hublot", "Quatre écrans"));
+        assert_eq!(db.memo(m.id).unwrap().unwrap().body, "Quatre écrans");
         assert!(up.updated_at >= m.updated_at && up.created_at == m.created_at);
         assert!(db.update_memo(m.id + 100, &MemoChange { title: Some("x"), ..Default::default() }).is_err());
 
@@ -423,19 +497,39 @@ mod tests {
         let m = db.insert_memo(&new("Idée Hublot", "Trois écrans")).unwrap();
         let writes = || db.with(|c| Ok(c.total_changes())).unwrap();
         let before = writes();
-        let (same, changed) = db.update_memo(m.id, &MemoChange::default()).unwrap();
-        assert!(!changed);
+        let (same, write) = db.update_memo(m.id, &MemoChange::default()).unwrap();
+        assert!(!write.changed);
         assert_eq!((same.title.as_str(), same.updated_at.as_str()), ("Idée Hublot", m.updated_at.as_str()));
         // Not a row written, the full-text index included (its triggers count too).
         assert_eq!(writes(), before);
         // The same title and body again: no change either.
-        let (_, changed) =
+        let (_, write) =
             db.update_memo(m.id, &MemoChange { title: Some("Idée Hublot"), body: Some("Trois écrans"), ..Default::default() }).unwrap();
-        assert!(!changed);
+        assert!(!write.changed);
         // A project alone is a change, and leaves the title and the body alone.
-        let (moved, changed) = db.update_memo(m.id, &MemoChange { project_id: Some(Some(pid)), ..Default::default() }).unwrap();
-        assert!(changed);
-        assert_eq!((moved.title.as_str(), moved.body.as_str(), moved.project_id), ("Idée Hublot", "Trois écrans", Some(pid)));
+        let (moved, write) = db.update_memo(m.id, &MemoChange { project_id: Some(Some(pid)), ..Default::default() }).unwrap();
+        assert!(write.changed && !write.body_changed);
+        assert_eq!((moved.title.as_str(), moved.first_line.as_str(), moved.project_id), ("Idée Hublot", "Trois écrans", Some(pid)));
+        assert_eq!(db.memo(m.id).unwrap().unwrap().body, "Trois écrans");
+    }
+
+    #[test]
+    fn update_memo_reports_what_changed() {
+        let db = Db::open_in_memory().unwrap();
+        let m = db.insert_memo(&new("Idée Hublot", "Trois écrans")).unwrap();
+        let (up, write) = db.update_memo(m.id, &MemoChange { body: Some("Quatre écrans"), ..Default::default() }).unwrap();
+        assert!(write.changed && write.body_changed && !write.flagged_others);
+        assert_eq!((up.id, up.first_line.as_str()), (m.id, "Quatre écrans"));
+        let (up, write) = db.update_memo(m.id, &MemoChange { title: Some("Idée Porte"), ..Default::default() }).unwrap();
+        assert!(write.changed && !write.body_changed);
+        assert_eq!(up.title, "Idée Porte");
+        // The same body again: nothing changed, not a row written.
+        let writes = || db.with(|c| Ok(c.total_changes())).unwrap();
+        let before = writes();
+        let (same, write) = db.update_memo(m.id, &MemoChange { body: Some("Quatre écrans"), ..Default::default() }).unwrap();
+        assert!(!write.changed && !write.body_changed && !write.flagged_others);
+        assert_eq!(writes(), before);
+        assert_eq!(same.updated_at, up.updated_at);
     }
 
     /// The full-text index reads through `memo_search` (migration 035): it follows a title change,

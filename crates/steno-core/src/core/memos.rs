@@ -75,11 +75,11 @@ impl Core {
         let body = input.body.as_deref().map(checked_body).transpose()?;
         let change =
             MemoChange { title: title.as_deref(), body: body.as_deref(), project_id: input.project_id, confidential: input.confidential };
-        let (memo, changed) = self.inner.db.update_memo(id, &change)?;
-        if changed {
+        let (_, write) = self.inner.db.update_memo(id, &change)?;
+        if write.changed || write.flagged_others {
             self.inner.emit(CoreEvent::Memos);
         }
-        Ok(memo)
+        self.inner.db.memo(id)?.ok_or_else(|| anyhow!("note introuvable"))
     }
 
     /// Deletes a note and its tags.
