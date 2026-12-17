@@ -15,7 +15,7 @@ people working on Sténo's code. `CLAUDE.md` imports it: edit this file, not tha
 
 ## The project in brief
 
-Local-first meeting assistant for macOS and Linux (Debian / Ubuntu). Read `README.md` first (French version:
+Local-first notes and meetings app for macOS and Linux (Debian / Ubuntu). Read `README.md` first (French version:
 `README.fr.md`, keep both in sync), then depending on the task:
 - `docs/contracts.md`: **source of truth** for the interfaces (SQLite schema, sidecar
   protocol, `AgentAdapter` trait, settings, API commands, HTTP backend);

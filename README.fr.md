@@ -661,9 +661,9 @@ l'agent, demande annulée, délai dépassé), 3 quand la demande est refusée pa
 projet confidentiel, IA locale seule, publication à l'extérieur) ; `steno ask "…" > reponse.md && …`
 s'arrête donc là.
 
-Donner à votre agent l'accès aux réunions, en lecture seule : `steno skill install` (ou
-Réglages → Agent → « Sténo dans votre agent »). Le skill est copié dans `~/.claude/skills` et
-`~/.agents/skills`, et le serveur MCP `steno` est déclaré dans Claude Code, Codex et Gemini CLI ;
+Donner à votre agent l'accès à vos notes et à vos réunions, en lecture seule :
+`steno skill install` (ou Réglages → Agent → « Sténo dans votre agent »). Le skill est copié
+dans `~/.claude/skills` et `~/.agents/skills`, et le serveur MCP `steno` est déclaré dans Claude Code, Codex et Gemini CLI ;
 relancer la commande répare une déclaration qui pointe encore vers un ancien `steno` (après le
 passage de `make install` au `.deb`, par exemple). Pour OpenCode, ajoutez à la main à sa
 configuration un serveur MCP local qui lance `steno mcp` ([docs/adapters.md](docs/adapters.md)).
