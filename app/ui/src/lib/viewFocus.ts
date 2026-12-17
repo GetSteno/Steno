@@ -2,13 +2,13 @@
 // (WCAG 2.4.2) and the focus moves to the new view's heading (WCAG 2.4.3).
 import { t } from './i18n.svelte';
 import type { Route } from './router.svelte';
-import { MAIN_SECTIONS, SETTINGS_SECTIONS } from './sections';
+import { ALL_SECTIONS, SETTINGS_SECTIONS } from './sections';
 
-/** Window title of a route: `<view> — Sténo`, translated. Unknown sections show the meetings. */
+/** Window title of a route: `<view> — Sténo`, translated. Unknown sections show the home. */
 export function documentTitle(route: Route): string {
   const id = route.parts[0];
   if (id === 'people') return `${t('Personne')} — Sténo`;
-  const main = MAIN_SECTIONS.find((s) => s.id === id) ?? MAIN_SECTIONS[0];
+  const main = ALL_SECTIONS.find((s) => s.id === id) ?? ALL_SECTIONS[0];
   let label: string = main.label;
   if (main.id === 'settings') {
     const sub = route.query.section ?? 'agent';

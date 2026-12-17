@@ -13,7 +13,8 @@ describe('documentTitle', () => {
   it('names the main section, in the interface language', () => {
     expect(documentTitle(parseHash('#/projects'))).toBe('Projets — Sténo');
     expect(documentTitle(parseHash('#/meetings/daily-cygne?tab=report'))).toBe('Réunions — Sténo');
-    expect(documentTitle(parseHash(''))).toBe('Réunions — Sténo');
+    expect(documentTitle(parseHash(''))).toBe('Aujourd’hui — Sténo');
+    expect(documentTitle(parseHash('#/search'))).toBe('Recherche — Sténo');
     setLang('en');
     expect(documentTitle(parseHash('#/projects'))).toBe('Projects — Sténo');
   });
@@ -24,8 +25,8 @@ describe('documentTitle', () => {
     expect(documentTitle(parseHash('#/settings?section=nope'))).toBe('Réglages — Sténo');
   });
 
-  it('falls back to the meetings, as the router does, for an unknown section', () => {
-    expect(documentTitle(parseHash('#/nowhere'))).toBe('Réunions — Sténo');
+  it('falls back to the home, as the router does, for an unknown section', () => {
+    expect(documentTitle(parseHash('#/nowhere'))).toBe('Aujourd’hui — Sténo');
   });
 });
 

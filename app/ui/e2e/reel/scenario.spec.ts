@@ -156,7 +156,8 @@ test('réunion complète : écoute manuelle, demandes, compte rendu, corrélatio
   expect(fs.readFileSync((await srt.path())!, 'utf8')).toMatch(/^1\n\d{2}:\d{2}:\d{2},\d{3} --> /);
 
   // Recherche plein texte.
-  await nav(page).getByRole('link', { name: 'Recherche', exact: true }).click();
+  // Search has no sidebar link any more (⌘K and the search field lead to it).
+  await page.evaluate(() => { location.hash = '#/search'; });
   await page.getByLabel('Rechercher dans toutes les réunions').fill('Brindille');
   await expect(main(page).getByRole('link', { name: /Daily CYGNE/ }).first()).toBeVisible();
   await expect(main(page).locator('mark', { hasText: 'Brindille' }).first()).toBeVisible();

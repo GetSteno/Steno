@@ -3,9 +3,9 @@ import { tick } from 'svelte';
 
 export type Route = { path: string; parts: string[]; query: Record<string, string> };
 
-/** Analyse un hash (`#/meetings/abc?tab=report`) ; vide → `/meetings`. */
+/** Analyse un hash (`#/meetings/abc?tab=report`) ; vide → `/today` (l’accueil « Aujourd’hui »). */
 export function parseHash(hash: string): Route {
-  const raw = hash.replace(/^#/, '') || '/meetings';
+  const raw = hash.replace(/^#/, '') || '/today';
   // Split before decoding, then decode each part exactly once: `decodeURI` for the path,
   // `URLSearchParams` for the query. Decoding the query beforehand would turn a typed `%25`
   // back into `%` and let `URLSearchParams` decode it again (issue #425).

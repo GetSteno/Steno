@@ -127,7 +127,7 @@
   }
 
 
-  const section = $derived(router.route.parts[0] ?? 'meetings');
+  const section = $derived(router.route.parts[0] ?? 'today');
   const currentMeeting = $derived(section === 'meetings' ? router.route.parts[1] : undefined);
   const settingsSection = $derived(router.route.query.section ?? 'agent');
   const s = $derived(live.s);
@@ -310,6 +310,12 @@
     {/if}
 
     <div class="nav scroll">
+      <a class="item new-note" href={href('/notes/new')} title={`${modKey}N`}>
+        <Icon name="plus" size={17} />
+        <span class="grow ellipsis">{t('Nouvelle note')}</span>
+        <span class="kbd-hint" aria-hidden="true">{modKey}N</span>
+      </a>
+
       {#each MAIN_SECTIONS as item, i (item.id)}
         <a
           class="item"
@@ -374,9 +380,7 @@
   <main class="content">
     {#key section}
       <div class="view" bind:this={viewEl}>
-        {#if section === 'today'}
-          <Today />
-        {:else if section === 'live'}
+        {#if section === 'live'}
           <Live />
         {:else if section === 'search'}
           <Search />
@@ -390,8 +394,10 @@
           <Projects />
         {:else if section === 'settings'}
           <Settings />
-        {:else}
+        {:else if section === 'meetings'}
           <Meetings />
+        {:else}
+          <Today />
         {/if}
       </div>
     {/key}
@@ -614,6 +620,8 @@
     box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 1px 2px rgba(0, 0, 0, 0.2);
   }
   .item.active :global(.icon) { opacity: 1; color: var(--side-accent); }
+  .item.new-note, .item.new-note :global(.icon) { color: var(--side-accent); opacity: 1; font-weight: 600; }
+  .item.new-note .kbd-hint { color: var(--side-text); }
   .kbd-hint { font-size: 11px; color: var(--side-text); opacity: 0; transition: opacity var(--t-fast) var(--ease); font-variant-numeric: tabular-nums; }
   .item:hover .kbd-hint { opacity: 1; }
   .item:focus-visible, .subitem:focus-visible, .collapse:focus-visible, .live-card:focus-visible, .start:focus-visible, .cmdk:focus-visible, .tb-btn:focus-visible, .tb-live:focus-visible {

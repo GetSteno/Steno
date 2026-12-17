@@ -9,7 +9,7 @@
   import { toggleShortcut } from '../prefs.svelte';
   import { recent } from '../meetings.svelte';
   import { opened } from '../opened.svelte';
-  import { MAIN_SECTIONS, SETTINGS_SECTIONS } from '../sections';
+  import { MAIN_SECTIONS, SEARCH_SECTION, SETTINGS_SECTIONS } from '../sections';
   import { cleanSnippet, dayLabel, debounce, relDay, time } from '../format';
   import { toastError } from '../ui.svelte';
   import { buildGroups, filterItems, flatten, mergeById, moveIndex, type PaletteItem } from '../palette';
@@ -150,6 +150,13 @@
         shortcut: `${mod}${i + 1}`,
         run: () => go(s.path),
       })),
+      {
+        id: `go:${SEARCH_SECTION.id}`,
+        title: t('Aller à {section}', { section: t(SEARCH_SECTION.label) }),
+        keywords: '',
+        icon: SEARCH_SECTION.icon,
+        run: () => go(SEARCH_SECTION.path),
+      },
       ...SETTINGS_SECTIONS.map((s) => ({
         id: `settings:${s.id}`,
         title: t('Réglages › {section}', { section: t(s.label) }),
