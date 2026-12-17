@@ -254,7 +254,7 @@
       memos = [...memos, ...page.memos.filter((m) => !shown.has(m.id))];
       notesNext = page.next;
     } catch (e) {
-      toastError(e);
+      if (mine === notesSeq) toastError(e);
     } finally {
       loadingNotes = false;
     }
@@ -271,7 +271,9 @@
     const last = before.at(-1);
     // Created after the last row loaded was changed: it was never on an older page.
     if (is && ev.memo && last && ev.memo.created_at > last.updated_at) return 1;
-    // A body change never moves a note to or from a project.
+    // A body change never moves a note to or from a project. This relies on the interface
+    // (`MemoEditor`) saving a project change apart from a body change: one `update_memo` with both
+    // is emitted as `body`, and would leave `notesTotal` off by one.
     return ev.change === 'body' ? 0 : null;
   }
 
@@ -281,7 +283,9 @@
   /** One note changed: its row is patched, and the count follows, without reading the project. */
   function memosChanged(ev: MemosChanged) {
     const patched = applyMemoChange(memos, ev, { keep: (m) => m.project_id === id, complete: notesNext === null });
-    if (!patched) {
+    // Every row loaded left while older notes remain: an empty list offers no « older notes »
+    // button, so the notes are read again.
+    if (!patched || (!patched.length && notesNext)) {
       clearTimeout(notesTimer);
       notesTimer = setTimeout(() => void loadNotes(), RELOAD_DELAY_MS);
       return;

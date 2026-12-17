@@ -240,4 +240,40 @@ describe('project page reloads', () => {
     expect([...target.querySelectorAll('a.nrow')].map((a) => a.getAttribute('href'))).toEqual(['#/notes/9']);
     expect(mocks.calls).not.toContain('getProject');
   });
+
+  it('a page emptied by patches reads the notes again instead of saying the project has none', async () => {
+    notes = [memo(9, 'Récente', 7, '2026-11-26T10:00:00Z')];
+    notesNext = { updated_at: '2026-11-26T10:00:00Z', id: 9 };
+    notesTotal = 2;
+    open('notes');
+    await settle();
+    const rows = () => [...target.querySelectorAll('a.nrow')].map((a) => a.getAttribute('href'));
+    expect(rows()).toEqual(['#/notes/9']);
+
+    // The only note loaded leaves the project; an older one, never loaded, is still in it.
+    notes = [memo(8, 'Plus ancienne', 7, '2026-11-20T10:00:00Z')];
+    notesNext = null;
+    notesTotal = 1;
+    emit('steno://memos', { id: 9, change: 'meta', memo: memo(9, 'Récente', 4, '2026-11-26T11:00:00Z') } satisfies MemosChanged);
+    await afterReloadDelay();
+    expect(rows()).toEqual(['#/notes/8']);
+    expect(target.querySelector('#ptab-notes .cnt')?.textContent).toBe('1');
+  });
+
+  it('a failed older-notes read is not reported once a reload has replaced the list', async () => {
+    notes = [memo(9, 'Récente', 7, '2026-11-26T10:00:00Z')];
+    notesNext = { updated_at: '2026-11-26T10:00:00Z', id: 9 };
+    notesTotal = 2;
+    let fail: (e: Error) => void = () => {};
+    mocks.listMemoSummaries.mockImplementation(async (f: { after?: unknown }) => (f.after ? new Promise((_, reject) => (fail = reject)) : notesPage()));
+    open('notes');
+    await settle();
+    [...target.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.includes('Afficher les notes plus anciennes'))!.click();
+    await settle();
+    emit('steno://memos', { id: null, change: 'meta', memo: null } satisfies MemosChanged);
+    await afterReloadDelay();
+    fail(new Error('Le cœur ne répond pas.'));
+    await settle();
+    expect(toasts.list.map((x) => x.text)).not.toContain('Le cœur ne répond pas.');
+  });
 });
