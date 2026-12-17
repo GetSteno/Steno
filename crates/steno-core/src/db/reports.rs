@@ -1,6 +1,7 @@
 //! Reports, references, decisions, actions and drafts.
 
 use super::Db;
+use super::item_sources::{SourceTable, item_sources};
 use super::rows::{action_row, b, report_row};
 use crate::action_check::Check;
 use crate::core::RunScope;
@@ -17,6 +18,19 @@ fn listed_action_row(r: &Row<'_>) -> rusqlite::Result<Action> {
     a.meeting_started_at = r.get(11)?;
     a.owner_display_name = r.get(12)?;
     Ok(a)
+}
+
+fn ids_of<T>(items: &[T], id: impl Fn(&T) -> i64) -> Vec<i64> {
+    items.iter().map(id).collect()
+}
+
+/// Fills the `source` of the actions that have one.
+fn with_sources(c: &rusqlite::Connection, mut actions: Vec<Action>) -> rusqlite::Result<Vec<Action>> {
+    let mut sources = item_sources(c, SourceTable::Actions, &ids_of(&actions, |a| a.id))?;
+    for a in &mut actions {
+        a.source = sources.remove(&a.id);
+    }
+    Ok(actions)
 }
 
 /// Decision of an earlier meeting of the project that still stands.
@@ -498,9 +512,15 @@ impl Db {
                     replaced_in: r.get(4)?,
                     replaced_by: r.get::<_, Option<String>>(4)?.and(r.get(5)?),
                     meeting_title: None,
+                    source: None,
                 })
             })?;
-            rows.collect()
+            let mut decisions = rows.collect::<rusqlite::Result<Vec<_>>>()?;
+            let mut sources = item_sources(c, SourceTable::Decisions, &ids_of(&decisions, |d| d.id))?;
+            for d in &mut decisions {
+                d.source = sources.remove(&d.id);
+            }
+            Ok(decisions)
         })
     }
 
@@ -542,9 +562,15 @@ impl Db {
                     replaced_in: r.get(4)?,
                     replaced_by: r.get::<_, Option<String>>(4)?.and(r.get(5)?),
                     meeting_title: r.get(6)?,
+                    source: None,
                 })
             })?;
-            rows.collect()
+            let mut decisions = rows.collect::<rusqlite::Result<Vec<_>>>()?;
+            let mut sources = item_sources(c, SourceTable::Decisions, &ids_of(&decisions, |d| d.id))?;
+            for d in &mut decisions {
+                d.source = sources.remove(&d.id);
+            }
+            Ok(decisions)
         })
     }
 
@@ -585,7 +611,7 @@ impl Db {
                  FROM actions WHERE meeting_id=?1 ORDER BY id",
             )?;
             let rows = st.query_map([meeting_id], action_row)?;
-            rows.collect()
+            with_sources(c, rows.collect::<rusqlite::Result<Vec<_>>>()?)
         })
     }
 
@@ -619,7 +645,7 @@ impl Db {
                  ORDER BY a.status='done', unixepoch(m.started_at) DESC, a.id",
             )?;
             let rows = st.query_map(params![f.status, f.owner, f.from, f.to, f.project_id], listed_action_row)?;
-            rows.collect()
+            with_sources(c, rows.collect::<rusqlite::Result<Vec<_>>>()?)
         })
     }
 

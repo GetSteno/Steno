@@ -1,0 +1,52 @@
+//! The transcript sentences a decision or an action comes from (`decision_sources`,
+//! `action_sources`, migration 034). Written by the summary job; read here with the item.
+
+use crate::model::ItemSource;
+use rusqlite::Connection;
+use std::collections::HashMap;
+
+/// The table of one kind of item.
+#[derive(Clone, Copy)]
+pub(super) enum SourceTable {
+    Decisions,
+    Actions,
+}
+
+impl SourceTable {
+    /// Table and the column that holds the item's id.
+    fn names(self) -> (&'static str, &'static str) {
+        match self {
+            SourceTable::Decisions => ("decision_sources", "decision_id"),
+            SourceTable::Actions => ("action_sources", "action_id"),
+        }
+    }
+}
+
+/// The sources of the items `ids`. An item with no sentence left (an aside, an echo, deleted) is
+/// absent. Empty when the table does not exist: `steno mcp` opens a database without migrating it.
+pub(super) fn item_sources(c: &Connection, table: SourceTable, ids: &[i64]) -> rusqlite::Result<HashMap<i64, ItemSource>> {
+    let (name, column) = table.names();
+    let mut sources = HashMap::new();
+    if ids.is_empty()
+        || !c.query_row("SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1)", [name], |r| r.get(0))?
+    {
+        return Ok(sources);
+    }
+    let ids = serde_json::to_string(ids).map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
+    let mut st = c.prepare_cached(&format!(
+        "SELECT x.{column}, s.id, s.t0, s.t1 FROM {name} x JOIN segments s ON s.id = x.segment_id \
+         WHERE x.{column} IN (SELECT value FROM json_each(?1)) AND s.private = 0 AND s.is_echo = 0 \
+         ORDER BY x.{column}, COALESCE(s.t0, 0), s.seq"
+    ))?;
+    let rows =
+        st.query_map([&ids], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, Option<f64>>(2)?, r.get::<_, Option<f64>>(3)?)))?;
+    for row in rows {
+        let (item, segment_id, t0, t1) = row?;
+        let source = sources.entry(item).or_insert_with(|| ItemSource { segment_ids: Vec::new(), t0: None, t1: None });
+        source.segment_ids.push(segment_id);
+        // Same rule as the span of a chapter's sentences: earliest start, latest end (else start).
+        source.t0 = [source.t0, t0.filter(|t| t.is_finite())].into_iter().flatten().reduce(f64::min);
+        source.t1 = [source.t1, t1.or(t0).filter(|t| t.is_finite())].into_iter().flatten().reduce(f64::max);
+    }
+    Ok(sources)
+}

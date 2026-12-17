@@ -349,8 +349,9 @@ Migrations after `001_init.sql` (the schema above):
 | `030_person_merges.sql` | A page per participant (#1035): `person_merges(name_key TEXT PRIMARY KEY, person_key TEXT NOT NULL, merged_at TEXT NOT NULL) WITHOUT ROWID`, index `person_merges(person_key)`. A person is a name found in a meeting that took place (not a planned one): a calendar or typed participant (`meeting_participants`), a named speaker (`speakers.display_name`), or an action owner (`actions.owner`, read as its speaker's name when it is a speaker label of its meeting, left out when that label has no name; « Moi », « Eux », « Salle », « Eux-N » are never people). Names are compared by their key: lowercase, without accents, punctuation as spaces (`text::normalize`). A row says the spelling `name_key` was merged by hand into the person `person_key` (`merge_people`), which is never itself merged into someone else; `separate_person` deletes it. Nothing else is stored: the page is built from the meetings each time it is opened. Read by the app only: never by `steno mcp`, the exports or `.steno` files. "Delete everything" empties it. |
 | `031_meeting_origins.sql` | Meetings imported from another tool's file (#1049, #1050): `meeting_origins(meeting_id PRIMARY KEY REFERENCES meetings(id) ON DELETE CASCADE, kind NOT NULL, name NOT NULL, external_id, imported_at NOT NULL)`, unique index `meeting_origins(kind, external_id) WHERE external_id IS NOT NULL`. `kind`: `file` (a transcript file, `import_transcript`) or `granola` (a Granola export); `name`: the file's name, as shown on the meeting's page; `external_id`: the id the file gives the meeting in the tool it comes from (a Markdown front matter's `id`, `granola_id`…), `NULL` when it gives none: a later import of the same id returns the meeting already there instead of creating it again (deleting the meeting forgets it). Read by the app only (`MeetingDetail.origin`). "Delete everything" empties it. |
 | `032_memos.sql` | Notes outside meetings, called memos in the code (#1081). `memos(id INTEGER PRIMARY KEY, title NOT NULL DEFAULT '', body NOT NULL DEFAULT '', project_id REFERENCES projects(id) ON DELETE SET NULL, confidential NOT NULL DEFAULT 0, source NOT NULL DEFAULT 'typed', created_at NOT NULL, updated_at NOT NULL)`, indexes on `updated_at` and `project_id`; `memos_fts` (FTS5 on `title` and `body`, kept by triggers); `memo_tags(memo_id NOT NULL REFERENCES memos(id) ON DELETE CASCADE, tag NOT NULL, tag_key NOT NULL, PRIMARY KEY (memo_id, tag_key)) WITHOUT ROWID`, index on `tag_key`: tags as for meetings (`029`). `title`: one line, 500 characters at most; `body`: Markdown as typed, 1 MiB at most; `source`: `typed` (later sources get their own value). A memo in a confidential project is confidential, and stays so when its project is deleted, moved or made public: only the user makes it public again. Retention never deletes memos. |
+| `034_summary_sources.sql` | The transcript sentences a decision or an action of a summary comes from (#1099). `decision_sources(decision_id NOT NULL REFERENCES decisions(id) ON DELETE CASCADE, segment_id NOT NULL REFERENCES segments(id) ON DELETE CASCADE, PRIMARY KEY (decision_id, segment_id)) WITHOUT ROWID` and `action_sources(action_id … REFERENCES actions(id), segment_id …)` of the same shape, each with an index on `segment_id`. Written by the summary job only (`save_summary`); kept by a hand edit of the summary, a restore, correlation and making a meeting confidential. Read with the item as its `source` (`ItemSource`): a sentence that became an aside or an echo is left out, and an item with none left has no `source`. A database opened read-only before this migration ran lists decisions and actions without `source`. Numbered `034` because `033` is planned by another change. |
 
-The three tables of `003` and `005`, `meeting_shares` (`017`), `meeting_merges` (`019`), `meeting_audio` (`023`), `extracts` (`024`), `chapters` and `extract_suggestions` (`028`), `meeting_origins` (`031`) are children of `meetings` with `ON DELETE CASCADE` (`extract_segments` of `extracts` and of `segments`, `chapters` of `segments`, `extract_suggestion_segments` of `extract_suggestions` and of `segments`); `project_shares` (`018`) is a child of `projects` with `ON DELETE CASCADE`; so is `meeting_tags` (`029`) of `meetings`, and `memo_tags` (`032`) of `memos`; `memos.project_id` is set to `NULL` when its project is deleted.
+The three tables of `003` and `005`, `meeting_shares` (`017`), `meeting_merges` (`019`), `meeting_audio` (`023`), `extracts` (`024`), `chapters` and `extract_suggestions` (`028`), `meeting_origins` (`031`) are children of `meetings` with `ON DELETE CASCADE` (`extract_segments` of `extracts` and of `segments`, `chapters` of `segments`, `extract_suggestion_segments` of `extract_suggestions` and of `segments`); `project_shares` (`018`) is a child of `projects` with `ON DELETE CASCADE`; so is `meeting_tags` (`029`) of `meetings`, and `memo_tags` (`032`) of `memos`; `decision_sources` and `action_sources` (`034`) are children of `decisions` or `actions` and of `segments`, with `ON DELETE CASCADE` on both sides; `memos.project_id` is set to `NULL` when its project is deleted.
 
 ---
 
@@ -1308,11 +1309,15 @@ type ReportRef = { id: number; kind: string; ref: string; title: string | null; 
   verified: boolean; note: string | null };
 type Decision = { id: number; meeting_id: string; text: string; created_at: string;
   replaced_in?: string | null /* meeting whose decision replaced this one */; replaced_by?: string | null;
-  meeting_title?: string | null /* its meeting's title, from list_decisions only */ };
+  meeting_title?: string | null /* its meeting's title, from list_decisions only */;
+  source?: ItemSource /* the sentences its summary names; absent when none */ };
+// Transcript sentences a decision or an action comes from (#1099): `segment_ids` in transcript order,
+// never an aside, an echo or a deleted sentence; `t0` the earliest start, `t1` the latest end (else start).
+type ItemSource = { segment_ids: number[]; t0: number | null; t1: number | null };
 type Action = { id: number; meeting_id: string; owner: string | null; text: string; due: string | null;
   status: "open" | "done"; meeting_title?: string | null; meeting_started_at?: string;
   owner_display_name?: string /* listed actions: name given to the owner's speaker label in its meeting */;
-  check?: ActionCheck };
+  check?: ActionCheck; source?: ItemSource };
 // Agent check of an action (`check_project_actions`): a suggestion, never applied by itself.
 type ActionCheck = { status: "done" | "in_progress" | "not_started" | "unknown"; evidence: string;
   url: string | null; checked_at: string };
@@ -2803,7 +2808,9 @@ before done ones): `{"actions": […], "next_offset"}` / `{"decisions": […], "
 `offset` (default 0) and `limit` (default 100, at most 500, a larger one is lowered to 500; 0 is
 refused) are non-negative integers (a string of digits is accepted); `next_offset` is the `offset`
 of the next page, `null` on the last one. Confidential meetings are left out before the page is
-cut. `list_actions` also takes `from` / `to`, ISO dates of the meeting (included).
+cut. `list_actions` also takes `from` / `to`, ISO dates of the meeting (included). Each action and
+decision (and each one of `get_meeting`) carries a `source` (`ItemSource`) when its summary named the
+transcript sentences it comes from, and none otherwise.
 
 `search_meetings` takes an optional `tag` (#1034): only the meetings with that tag, compared without
 case (a leading `#` and extra spaces ignored), for the meetings and the hits alike; a `tag` alone,

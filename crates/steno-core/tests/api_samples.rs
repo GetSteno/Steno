@@ -135,6 +135,15 @@ fn decision(full: bool) -> Decision {
         replaced_in: full.then(|| "m2".into()),
         replaced_by: full.then(|| "Livrer lundi".into()),
         meeting_title: full.then(|| "Point Nova".into()),
+        source: full.then(|| item_source(true)),
+    }
+}
+
+fn item_source(full: bool) -> ItemSource {
+    if full {
+        ItemSource { segment_ids: vec![3, 4], t0: Some(642.0), t1: Some(655.5) }
+    } else {
+        ItemSource { segment_ids: Vec::new(), t0: None, t1: None }
     }
 }
 
@@ -155,6 +164,7 @@ fn action(full: bool) -> Action {
             url: some("https://example.com/note"),
             checked_at: AT.into(),
         }),
+        source: full.then(|| item_source(true)),
     }
 }
 
@@ -1161,6 +1171,7 @@ fn samples() -> Value {
         "MeetingContext": pair(context(true), context(false)),
         "SearchHit": pair(hit(true), hit(false)),
         "Action": pair(action(true), action(false)),
+        "ItemSource": pair(item_source(true), item_source(false)),
         "Decision": pair(decision(true), decision(false)),
         "Connector": json!([connector]),
         "Repo": json!([repo]),

@@ -14,6 +14,14 @@
       "meeting_title": "Point Nova",
       "owner": "Eux-2",
       "owner_display_name": "Sacha",
+      "source": {
+        "segment_ids": [
+          3,
+          4
+        ],
+        "t0": 642.0,
+        "t1": 655.5
+      },
       "status": "open",
       "text": "Publier la note"
     },
@@ -597,6 +605,14 @@
       "meeting_title": "Point Nova",
       "replaced_by": "Livrer lundi",
       "replaced_in": "m2",
+      "source": {
+        "segment_ids": [
+          3,
+          4
+        ],
+        "t0": 642.0,
+        "t1": 655.5
+      },
       "text": "Livrer vendredi"
     },
     {
@@ -1088,6 +1104,21 @@
     "stop",
     "history"
   ],
+  "ItemSource": [
+    {
+      "segment_ids": [
+        3,
+        4
+      ],
+      "t0": 642.0,
+      "t1": 655.5
+    },
+    {
+      "segment_ids": [],
+      "t0": null,
+      "t1": null
+    }
+  ],
   "JobFailure": [
     {
       "error": "délai dépassé",
@@ -1456,6 +1487,14 @@
           "meeting_title": "Point Nova",
           "owner": "Eux-2",
           "owner_display_name": "Sacha",
+          "source": {
+            "segment_ids": [
+              3,
+              4
+            ],
+            "t0": 642.0,
+            "t1": 655.5
+          },
           "status": "open",
           "text": "Publier la note"
         }
@@ -1468,6 +1507,14 @@
           "meeting_title": "Point Nova",
           "replaced_by": "Livrer lundi",
           "replaced_in": "m2",
+          "source": {
+            "segment_ids": [
+              3,
+              4
+            ],
+            "t0": 642.0,
+            "t1": 655.5
+          },
           "text": "Livrer vendredi"
         }
       ],
@@ -1911,6 +1958,14 @@
           "meeting_title": "Point Nova",
           "replaced_by": "Livrer lundi",
           "replaced_in": "m2",
+          "source": {
+            "segment_ids": [
+              3,
+              4
+            ],
+            "t0": 642.0,
+            "t1": 655.5
+          },
           "text": "Livrer vendredi"
         }
       ],
@@ -1950,6 +2005,14 @@
           "meeting_title": "Point Nova",
           "owner": "Eux-2",
           "owner_display_name": "Sacha",
+          "source": {
+            "segment_ids": [
+              3,
+              4
+            ],
+            "t0": 642.0,
+            "t1": 655.5
+          },
           "status": "open",
           "text": "Publier la note"
         }
@@ -2135,6 +2198,14 @@
           "meeting_title": "Point Nova",
           "owner": "Eux-2",
           "owner_display_name": "Sacha",
+          "source": {
+            "segment_ids": [
+              3,
+              4
+            ],
+            "t0": 642.0,
+            "t1": 655.5
+          },
           "status": "open",
           "text": "Publier la note"
         }
@@ -2147,6 +2218,14 @@
           "meeting_title": "Point Nova",
           "replaced_by": "Livrer lundi",
           "replaced_in": "m2",
+          "source": {
+            "segment_ids": [
+              3,
+              4
+            ],
+            "t0": 642.0,
+            "t1": 655.5
+          },
           "text": "Livrer vendredi"
         }
       ],

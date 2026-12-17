@@ -167,6 +167,7 @@ impl Db {
                     replaced_in: r.get(4)?,
                     replaced_by: r.get::<_, Option<String>>(4)?.and(r.get(5)?),
                     meeting_title: r.get(6)?,
+                    source: None,
                 })
             })?;
             rows.collect()
