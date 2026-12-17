@@ -132,6 +132,6 @@
         }
       }
     },
-    "longDescription": "Sténo keeps your notes, transcribes your calls (Teams, Slack, Zoom, Meet…) and\nin-person meetings, writes sourced summaries and answers your spoken questions\nwith the AI agent you already use. Transcription runs on this computer: no audio ever\nleaves it. Audio capture needs PipeWire (with pipewire-pulse) or PulseAudio."
+    "longDescription": "Sténo keeps your notes, transcribes your calls (Teams, Slack, Zoom, Meet…)\nand in-person meetings, writes sourced summaries and answers your spoken\nquestions with the AI agent you already use. Transcription runs on this\ncomputer: no audio ever leaves it. Audio capture needs PipeWire (with\npipewire-pulse) or PulseAudio."
   }
 }
