@@ -14,7 +14,8 @@ import {
 } from '@codemirror/view';
 import { ICON_PATHS } from '../components/Icon.svelte';
 import { locale, t } from '../i18n.svelte';
-import { escapeLabel, refKey, scanLine, scanReferences, type ScannedReference } from '../references';
+import { toast, toastError } from '../ui.svelte';
+import { refKey, scanLine, scanReferences, titleLabel, type ScannedReference } from '../references';
 import type { LinkKind, LinkRef, LinkTarget, ResolvedLink } from '../types';
 
 /** What the editor asks of the screen that hosts it. */
@@ -29,7 +30,7 @@ export type ReferenceHost = {
 /** Wait after a change before the visible references are resolved. */
 const RESOLVE_AFTER_MS = 150;
 /** Most references per `resolve` call (the core's bound). */
-const RESOLVE_BATCH = 500;
+export const RESOLVE_BATCH = 500;
 
 /** Resolutions to add to the editor's (they replace earlier ones for the same reference). */
 export const setResolved = StateEffect.define<ResolvedLink[]>();
@@ -112,7 +113,7 @@ export const ICONS: Record<LinkKind, string> = {
   decision: 'flag',
 };
 
-function kindLabel(kind: LinkKind): string {
+export function kindLabel(kind: LinkKind): string {
   switch (kind) {
     case 'note':
       return t('Note');
@@ -137,8 +138,11 @@ export function dayMonth(iso: string): string {
   return Number.isFinite(d.getTime()) ? new Intl.DateTimeFormat(locale(), { day: 'numeric', month: 'long' }).format(d) : '';
 }
 
-/** An `Icon.svelte` icon as a DOM node, for widgets and menus drawn outside Svelte. */
-export function icon(name: string, cls: string): SVGSVGElement {
+/**
+ * An `Icon.svelte` icon as a DOM node, for widgets and menus drawn outside Svelte. Decorative
+ * (hidden from assistive technology) unless `label` says what it means.
+ */
+export function icon(name: string, cls: string, label?: string): SVGSVGElement {
   const ns = 'http://www.w3.org/2000/svg';
   const svg = document.createElementNS(ns, 'svg');
   for (const [k, v] of Object.entries({
@@ -151,9 +155,12 @@ export function icon(name: string, cls: string): SVGSVGElement {
     'stroke-width': '1.8',
     'stroke-linecap': 'round',
     'stroke-linejoin': 'round',
-    'aria-hidden': 'true',
   }))
     svg.setAttribute(k, v);
+  if (label) {
+    svg.setAttribute('role', 'img');
+    svg.setAttribute('aria-label', label);
+  } else svg.setAttribute('aria-hidden', 'true');
   const path = document.createElementNS(ns, 'path');
   path.setAttribute('d', ICON_PATHS[name] ?? '');
   svg.appendChild(path);
@@ -216,7 +223,10 @@ class ChipWidget extends WidgetType {
     }
     if (state === 'deleted') after('cm-ref-status', t('Supprimé'));
     if (state === 'moved') after('cm-ref-status', t('Plus dans le compte rendu'));
-    if (resolved?.confidential) span.appendChild(icon('lock', 'cm-ref-lock'));
+    if (resolved?.confidential) {
+      span.appendChild(icon('lock', 'cm-ref-lock'));
+      parts.push(t('Confidentiel'));
+    }
     span.setAttribute('aria-label', t('{kind} : {title}', { kind: kindLabel(ref.kind), title: parts.join(' ') }));
     return span;
   }
@@ -374,9 +384,11 @@ export function refreshReferences(view: EditorView): void {
  * Writes each reference's current title as its label (« Mettre à jour les titres »), in one
  * undoable change that autosave sees as typing. The whole document is read, not only what is
  * visible. People are skipped: a person's name comes from people data, which must not end up in
- * the text of a public note, and from there in MCP. Returns the number of labels changed.
+ * the text of a public note, and from there in MCP. Returns the number of labels changed, or `null`
+ * when the text moved while the titles were asked for (nothing is written). A failing `resolve`
+ * rejects.
  */
-export async function updateTitles(view: EditorView, resolve: ReferenceHost['resolve']): Promise<number> {
+export async function updateTitles(view: EditorView, resolve: ReferenceHost['resolve']): Promise<number | null> {
   const doc = view.state.doc.toString();
   const refs = scanReferences(doc).filter((r) => r.ref.kind !== 'person');
   const distinct = new Map<string, LinkRef>();
@@ -387,14 +399,37 @@ export async function updateTitles(view: EditorView, resolve: ReferenceHost['res
     for (const r of (await resolve(wanted.slice(i, i + RESOLVE_BATCH))) ?? [])
       if (r.status === 'found' && r.title !== null && r.title.trim() !== '') titles.set(refKey(r), r.title);
   // The text moved while the titles were asked for: nothing is written over it.
-  if (view.state.doc.toString() !== doc) return 0;
+  if (view.state.doc.toString() !== doc) return null;
   const changes: { from: number; to: number; insert: string }[] = [];
   for (const r of refs) {
     const title = titles.get(refKey(r.ref));
     if (title === undefined) continue;
-    const next = escapeLabel(title);
+    const next = titleLabel(title);
     if (next !== doc.slice(r.labelFrom, r.labelTo)) changes.push({ from: r.labelFrom, to: r.labelTo, insert: next });
   }
   if (changes.length) view.dispatch({ changes, userEvent: 'input.retitle' });
   return changes.length;
+}
+
+/**
+ * Runs « Mettre à jour les titres » and tells the user what it did. A failure is shown as an
+ * error; when the text moved while the titles were asked for (`null`), nothing was written and
+ * nothing is said: the user is typing, and can ask again.
+ */
+export async function retitle(update: () => Promise<number | null>): Promise<void> {
+  try {
+    const n = await update();
+    if (n === null) return;
+    toast(n === 0 ? t('Aucun titre à mettre à jour.') : t('Titres mis à jour : {n}', { n }));
+  } catch (e) {
+    toastError(e);
+  }
+}
+
+/** « Confidentielle : cite … »: the first three labels, then `…` when there are more. */
+export function citationNotice(labels: readonly string[]): string {
+  if (!labels.length) return '';
+  const shown = labels.slice(0, 3).map((label) => t('« {label} »', { label }));
+  if (labels.length > 3) shown.push('…');
+  return t('Confidentielle : cite {refs}', { refs: shown.join(', ') });
 }

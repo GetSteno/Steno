@@ -70,8 +70,8 @@
     return !!view && view.root.activeElement === view.contentDOM;
   }
 
-  /** Writes the current title of each reference as its label; returns how many changed. */
-  export async function updateTitles(): Promise<number> {
+  /** Writes the current title of each reference as its label; returns how many changed (`null`: the text moved meanwhile). */
+  export async function updateTitles(): Promise<number | null> {
     const refs = untrack(() => referenceHost);
     return view && refs ? updateTitlesIn(view, refs.resolve) : 0;
   }

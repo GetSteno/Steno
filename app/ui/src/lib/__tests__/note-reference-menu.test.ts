@@ -116,6 +116,29 @@ describe('reference menu', () => {
     expect(h.picked).not.toHaveBeenCalled();
   });
 
+  it('inserts a title with a newline as one line', async () => {
+    const h = host({ find: vi.fn(async () => [target({ kind: 'note', target: '7', title: 'Budget\n  Cygne ' })]) });
+    const view = editor('[[bud', h);
+    await open(view);
+    key(view, 'Enter');
+    expect(view.state.doc.toString()).toBe('[Budget Cygne](steno:note/7)');
+  });
+
+  it('says the kind of each option to assistive technology', async () => {
+    const h = host({
+      find: vi.fn(async () => [
+        target({ kind: 'meeting', target: 'm1', title: 'Cygne' }),
+        target({ kind: 'project', target: '3', title: 'Cygne' }),
+      ]),
+    });
+    const view = editor('@cyg', h);
+    await open(view);
+    const kinds = [...view.dom.querySelectorAll('.cm-completionKind')];
+    expect(kinds.map((k) => k.getAttribute('role'))).toEqual(['img', 'img']);
+    expect(kinds.map((k) => k.getAttribute('aria-label'))).toEqual(['Réunion', 'Projet']);
+    expect(kinds.some((k) => k.hasAttribute('aria-hidden'))).toBe(false);
+  });
+
   it('offers « Créer la note « Nouvelle note » » and inserts it where it was typed', async () => {
     let done: (id: number | null) => void = () => {};
     const created = new Promise<number | null>((r) => (done = r));

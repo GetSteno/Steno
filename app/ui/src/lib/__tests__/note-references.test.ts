@@ -3,13 +3,15 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { runScopeHandlers, type EditorView } from '@codemirror/view';
 import { createNoteEditor } from '../editor/noteEditor';
-import { references, setResolved, updateTitles, type ReferenceHost } from '../editor/references';
+import { citationNotice, references, retitle, setResolved, updateTitles, type ReferenceHost } from '../editor/references';
+import { toasts } from '../ui.svelte';
 import {
   formatAddress,
   parseAddress,
   referenceRoute,
   referenceText,
   scanReferences,
+  titleLabel,
 } from '../references';
 import { memoFirstLine } from '../memos';
 import type { LinkRef, ResolvedLink } from '../types';
@@ -127,7 +129,47 @@ describe('references grammar', () => {
   });
 });
 
+describe('long lines', () => {
+  it('stay fast whatever the nesting of brackets', () => {
+    const started = performance.now();
+    const MIB = 1 << 20;
+    // Nested `[`…`](` and nested `[`…`]` in groups of 400, so every `[` has its `]` within the
+    // label limit: a scan that walks each label is quadratic (minutes at 1 MiB). The budget only
+    // has to tell that apart from a slow CI runner.
+    const unit = (close: string) => '['.repeat(400) + close.repeat(400);
+    for (const close of [']', '](']) {
+      const one = unit(close);
+      const body = one.repeat(Math.ceil(MIB / one.length));
+      expect(scanReferences(body)).toEqual([]);
+      expect(referenceText(body)).toBe(body);
+    }
+    expect(performance.now() - started).toBeLessThan(2_000);
+  });
+
+  it('still refuses a label over 1000 bytes and accepts one of 1000', () => {
+    const at = (n: number) => `[${'é'.repeat(n / 2)}](steno:note/1)`;
+    expect(scanReferences(at(1_000))).toHaveLength(1);
+    expect(scanReferences(at(1_002))).toHaveLength(0);
+  });
+});
+
+describe('titleLabel', () => {
+  it('collapses whitespace runs and newlines, trims, and escapes', () => {
+    expect(titleLabel('  Budget\n\n  [v2]\t Cygne \n')).toBe('Budget \\[v2\\] Cygne');
+    const label = titleLabel('Point\nbudget');
+    expect(scanReferences(`[${label}](steno:note/1)`)).toHaveLength(1);
+  });
+});
+
 describe('reference chips', () => {
+  it('names a confidential target in the accessible name', () => {
+    const v = make('Voir [Ancien](steno:meeting/m1) ici', 0);
+    v.dispatch({ effects: setResolved.of([{ ...MEETING, confidential: true }]) });
+    expect(chip(v)?.getAttribute('aria-label')).toContain('Confidentiel');
+    v.dispatch({ effects: setResolved.of([{ ...MEETING, confidential: false }]) });
+    expect(chip(v)?.getAttribute('aria-label')).not.toContain('Confidentiel');
+  });
+
   const doc = 'Voir [Ancien](steno:meeting/m1) ici';
   // `[` of the reference, and the offset just past its `)`.
   const from = doc.indexOf('[');
@@ -325,7 +367,46 @@ describe('updateTitles', () => {
       w.dispatch({ changes: { from: 0, insert: 'x ' } });
       return links.map((r) => found(r, 'T'));
     };
-    expect(await updateTitles(w, slow)).toBe(0);
+    expect(await updateTitles(w, slow)).toBeNull();
     expect(w.state.doc.toString()).toBe('x [a](steno:note/1)');
+  });
+
+  it('writes a title with a newline as one line', async () => {
+    const v = make('[a](steno:note/1)', 0);
+    expect(await updateTitles(v, async (links) => links.map((r) => found(r, 'Point\nbudget')))).toBe(1);
+    expect(v.state.doc.toString()).toBe('[Point budget](steno:note/1)');
+  });
+
+  it('rejects when the titles cannot be read, and writes nothing', async () => {
+    const v = make('[a](steno:note/1)', 0);
+    await expect(updateTitles(v, async () => Promise.reject(new Error('hors ligne')))).rejects.toThrow('hors ligne');
+    expect(v.state.doc.toString()).toBe('[a](steno:note/1)');
+  });
+});
+
+describe('retitle', () => {
+  const said = () => toasts.list.map((x) => `${x.kind ?? 'info'}:${x.text}`);
+  afterEach(() => (toasts.list = []));
+
+  it('shows an error toast when the update fails', async () => {
+    await retitle(() => Promise.reject(new Error('hors ligne')));
+    expect(said()).toEqual(['err:hors ligne']);
+  });
+
+  it('says what it did, and nothing when the text moved meanwhile', async () => {
+    await retitle(async () => 0);
+    await retitle(async () => 2);
+    await retitle(async () => null);
+    expect(said()).toHaveLength(2);
+    expect(said()[0]).toContain('Aucun titre');
+    expect(said()[1]).toContain('2');
+  });
+});
+
+describe('citationNotice', () => {
+  it('names three labels in guillemets, then an ellipsis', () => {
+    expect(citationNotice([])).toBe('');
+    expect(citationNotice(['A', 'B'])).toBe('Confidentielle : cite « A », « B »');
+    expect(citationNotice(['A', 'B', 'C', 'D'])).toBe('Confidentielle : cite « A », « B », « C », …');
   });
 });

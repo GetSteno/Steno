@@ -68,11 +68,12 @@ test('notes: a reference typed with a typo resolves against the real core and ex
     // CodeMirror ignores Enter for 75 ms after the menu opens.
     await page.waitForTimeout(150);
     await page.keyboard.press('Enter');
-    const chip = body.locator('.cm-ref');
-    await expect(chip.locator('.cm-ref-title')).toHaveText('Carnet des balises');
+    // The citing note exists from its first character: clean it up whatever the assertions say.
     await expect(page).toHaveURL(/#\/notes\/\d+/);
     const citing = Number(/notes\/(\d+)/.exec(page.url())![1]);
     ids.push(citing);
+    const chip = body.locator('.cm-ref');
+    await expect(chip.locator('.cm-ref-title')).toHaveText('Carnet des balises');
     await expect
       .poll(async () => (await invoke('get_memo', { id: citing })).body)
       .toContain(`](steno:note/${cited.id})`);

@@ -68,10 +68,14 @@ test('[[ creates a note on the fly and stays', async ({ page }) => {
   // Still on this note, which was created by the first input.
   await expect(page).toHaveURL(/#\/notes\/\d+$/);
   const url = page.url();
+  const currentId = /notes\/(\d+)$/.exec(url)![1];
   // The created note is in the list, next to the one being written (current: aria-current).
   const list = page.locator('main').getByRole('region', { name: 'Liste des notes' });
-  await expect(list.locator('a.mitem:not([aria-current])', { hasText: 'Nouvelle note' })).toHaveCount(1);
-  expect(page.url()).toBe(url);
+  const created = list.locator('a.mitem:not([aria-current])', { hasText: 'Nouvelle note' });
+  await expect(created).toHaveCount(1);
+  // The page did not move to the created note, and the created note is another one.
+  await expect(page).toHaveURL(url);
+  expect(await created.getAttribute('href')).not.toMatch(new RegExp(`/notes/${currentId}$`));
 });
 
 test('filters switch by keyboard', async ({ page }) => {
@@ -85,6 +89,7 @@ test('filters switch by keyboard', async ({ page }) => {
   await expect(bar.getByRole('button', { name: 'Tout', exact: true })).toHaveAttribute('aria-pressed', 'false');
   // Only meetings: the seeded action is gone from the menu, a meeting is there.
   const menu = page.locator('.cm-tooltip-autocomplete');
+  await expect(menu.getByRole('option', { name: /Daily CYGNE/ })).toBeVisible();
   await expect(menu.getByRole('option', { name: /Daily CYGNE/ })).toBeVisible();
   await expect(menu.getByRole('option', { name: /Ajouter la reprise sur erreur/ })).toHaveCount(0);
 });

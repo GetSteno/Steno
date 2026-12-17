@@ -138,6 +138,14 @@ export function escapeLabel(s: string): string {
   return s.replace(/[\\[\]]/g, '\\$&');
 }
 
+/**
+ * A target's title as the label of a reference: runs of whitespace (newlines included) become one
+ * space and the ends are trimmed, so the reference stays on one line and reads back as one.
+ */
+export function titleLabel(title: string): string {
+  return escapeLabel(title.replace(/\s+/g, ' ').trim());
+}
+
 function unescapeLabel(raw: string): string {
   let out = '';
   for (let i = 0; i < raw.length; i++) {
@@ -171,6 +179,8 @@ function partitionPoint(starts: number[], at: number): number {
 class Line {
   /** For each `[` a backslash does not escape, the offset of its matching `]`; -1 when none. */
   private readonly matches: Int32Array;
+  /** `bytes[i]`: the UTF-8 length of `text[0, i)`, so any span's length is one subtraction. */
+  private readonly bytes: Int32Array;
   /** The starts of the maximal backtick runs, by run length, in increasing order. */
   private readonly runs = new Map<number, number[]>();
 
@@ -180,6 +190,8 @@ class Line {
   ) {
     const n = text.length;
     this.matches = new Int32Array(n).fill(-1);
+    this.bytes = new Int32Array(n + 1);
+    for (let i = 0; i < n; i++) this.bytes[i + 1] = this.bytes[i] + unitBytes(text.charCodeAt(i));
     const open: number[] = [];
     for (let i = 0; i < n; i++) {
       const c = text.charCodeAt(i);
@@ -219,9 +231,10 @@ class Line {
     const close = this.matches[open];
     const labelStart = open + 1;
     if (close < 0) return null;
-    // More code units than `MAX_LABEL` is always more bytes; otherwise count the bytes.
-    if (close - labelStart > MAX_LABEL || utf8Length(text, labelStart, close) > MAX_LABEL) return null;
+    // The cheap check first: most brackets are not followed by `(`. The label's length is then
+    // two lookups, never a walk over the label (nested brackets would make that quadratic).
     if (close + 1 >= text.length || text.charCodeAt(close + 1) !== PAREN_OPEN) return null;
+    if (this.bytes[close] - this.bytes[labelStart] > MAX_LABEL) return null;
     const destStart = close + 2;
     // The destination is searched within its length limit only (`MAX_ADDRESS + 1` bytes).
     let destEnd = -1;

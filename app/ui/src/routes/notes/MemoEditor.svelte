@@ -10,7 +10,8 @@
   import { confirmDialog, copyText, downloadText, slug, toast, toastError } from '../../lib/ui.svelte';
   import { navigate } from '../../lib/router.svelte';
   import { noteHost } from '../../lib/editor/noteHost';
-  import { scanReferences } from '../../lib/references';
+  import { refKey, scanReferences } from '../../lib/references';
+  import { RESOLVE_BATCH, citationNotice, retitle as retitleNote } from '../../lib/editor/references';
   import { i18n, t } from '../../lib/i18n.svelte';
   import { pickable, projects } from '../../lib/projects.svelte';
   import Icon from '../../lib/components/Icon.svelte';
@@ -182,25 +183,20 @@
   // confidential ones it cites. Read after a load or a save, not at every keystroke.
   let citedConfidential = $state<string[]>([]);
   let citedRun = 0;
-  const citedText = $derived.by(() => {
-    if (!citedConfidential.length) return '';
-    const shown = citedConfidential.slice(0, 3).map((l) => `« ${l} »`);
-    if (citedConfidential.length > 3) shown.push('…');
-    return t('Confidentielle : cite {refs}', { refs: shown.join(', ') });
-  });
+  const citedText = $derived(citationNotice(citedConfidential));
 
   async function explainConfidential() {
     const run = ++citedRun;
     const self = saver.id;
     const refs = memo?.confidential && !lockedByProject ? scanReferences(body).filter((r) => r.ref.kind !== 'person' && !(r.ref.kind === 'note' && r.ref.target === String(self))) : [];
     const distinct = new Map<string, LinkRef>();
-    for (const r of refs) distinct.set(`${r.ref.kind}/${r.ref.target}`, r.ref);
+    for (const r of refs) distinct.set(refKey(r.ref), r.ref);
     const wanted = [...distinct.values()];
     const names = new Map<string, string>();
     try {
-      for (let i = 0; i < wanted.length; i += 500) {
-        for (const r of (await api.resolveLinks(wanted.slice(i, i + 500))) ?? [])
-          if (r.confidential) names.set(`${r.kind}/${r.target}`, r.title ?? '');
+      for (let i = 0; i < wanted.length; i += RESOLVE_BATCH) {
+        for (const r of (await api.resolveLinks(wanted.slice(i, i + RESOLVE_BATCH))) ?? [])
+          if (r.confidential) names.set(refKey(r), r.title ?? '');
       }
     } catch {
       return;
@@ -208,7 +204,7 @@
     if (run !== citedRun || destroyed) return;
     const labels: string[] = [];
     for (const r of refs) {
-      const key = `${r.ref.kind}/${r.ref.target}`;
+      const key = refKey(r.ref);
       if (!names.has(key)) continue;
       const name = r.label.trim() || names.get(key)?.trim() || '…';
       if (!labels.includes(name)) labels.push(name);
@@ -229,11 +225,8 @@
     navigate,
   });
 
-  async function retitle() {
-    // The new labels are saved by autosave, as typing is.
-    const n = (await bodyEditor?.updateTitles()) ?? 0;
-    toast(n === 0 ? t('Aucun titre à mettre à jour.') : t('Titres mis à jour : {n}', { n }));
-  }
+  /** The new labels are saved by autosave, as typing is. */
+  const retitle = () => retitleNote(async () => (await bodyEditor?.updateTitles()) ?? 0);
 
   const label = () => memoLabel({ title, body, created_at: memo?.created_at ?? new Date().toISOString() }, i18n.lang);
 

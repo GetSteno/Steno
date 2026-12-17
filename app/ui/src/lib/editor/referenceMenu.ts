@@ -18,9 +18,9 @@ import { syntaxTree } from '@codemirror/language';
 import { Prec, StateEffect, StateField, type EditorState, type Extension } from '@codemirror/state';
 import { keymap, showTooltip, type Command, type EditorView, type Tooltip, type TooltipView } from '@codemirror/view';
 import { t } from '../i18n.svelte';
-import { LINK_KINDS, escapeLabel, formatAddress, scanLine } from '../references';
+import { LINK_KINDS, formatAddress, scanLine, titleLabel } from '../references';
 import type { LinkKind, LinkTarget } from '../types';
-import { ICONS, dayMonth, icon, type ReferenceHost } from './references';
+import { ICONS, dayMonth, icon, kindLabel, type ReferenceHost } from './references';
 
 /** Where a reference is being typed: `[[` or `@`, its position and the text typed after it. */
 export type Trigger = { mark: '[[' | '@'; from: number; query: string };
@@ -229,7 +229,7 @@ function finishCreation(view: EditorView, id: number, title: string, noteId: num
     view.dispatch({ effects: endCreation.of(id) });
     return;
   }
-  const insert = `[${escapeLabel(title)}](${formatAddress({ kind: 'note', target: String(noteId) })})`;
+  const insert = `[${titleLabel(title)}](${formatAddress({ kind: 'note', target: String(noteId) })})`;
   const sel = view.state.selection.main;
   // A cursor still right after the typed title goes after the reference; elsewhere it stays.
   const follow = sel.empty && sel.head === range.to;
@@ -249,7 +249,7 @@ function detail(target: LinkTarget): string {
 }
 
 function targetOption(host: ReferenceHost, target: LinkTarget): ReferenceCompletion {
-  const text = `[${escapeLabel(target.title)}](${formatAddress({ kind: target.kind, target: target.target })})`;
+  const text = `[${titleLabel(target.title)}](${formatAddress({ kind: target.kind, target: target.target })})`;
   return {
     label: target.title,
     type: target.kind,
@@ -313,8 +313,9 @@ export const referenceOptionParts = [
     position: 20,
     render(completion: Completion): Node | null {
       const kind = completion.type;
-      const name = kind === 'create' ? 'plus' : kind && kind in ICONS ? ICONS[kind as LinkKind] : null;
-      return name ? icon(name, 'cm-completionKind') : null;
+      // The kind is spoken: a meeting and a project with one title must not sound alike.
+      if (kind === 'create') return icon('plus', 'cm-completionKind');
+      return kind && kind in ICONS ? icon(ICONS[kind as LinkKind], 'cm-completionKind', kindLabel(kind as LinkKind)) : null;
     },
   },
   {

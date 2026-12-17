@@ -863,6 +863,7 @@ const en: Record<string, string> = {
   'Mettre à jour les titres': 'Update titles',
   'Titres mis à jour : {n}': 'Titles updated: {n}',
   'Aucun titre à mettre à jour.': 'No title to update.',
+  '« {label} »': '“{label}”',
   'Confidentielle : cite {refs}': 'Confidential: cites {refs}',
   'Cette note deviendra confidentielle : elle cite un contenu confidentiel.': 'This note will become confidential: it cites confidential content.',
 };
