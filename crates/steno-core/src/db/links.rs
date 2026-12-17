@@ -3,6 +3,7 @@
 
 use super::Db;
 use super::memos::{MemoStore, memo_store};
+use crate::core::NOTE_CANDIDATES;
 use crate::inbound::links::{references, search_text};
 use crate::model::{LinkKind, LinkRef, LinkStatus, ResolvedLink};
 use anyhow::Result;
@@ -301,6 +302,13 @@ pub(crate) struct Candidate {
     /// project.
     pub project_id: Option<i64>,
     pub confidential: bool,
+    /// A note's creation date, for the title of a note with neither title nor text
+    /// ([`crate::export::dated_note_title`]); `None` for the other kinds.
+    pub created_at: Option<String>,
+    /// A note's match, as `steno_link_score` gave it on its stored title key (`0` exact, `1` one
+    /// typo): the key of a note with neither title nor text holds its dated title in both
+    /// languages, which the title shown does not. `None` for the other kinds: the core scores them.
+    pub score: Option<u8>,
 }
 
 /// What [`Db::link_candidates`] reads of an extract, an action or a decision: its meeting.
@@ -315,6 +323,8 @@ fn of_meeting(kind: LinkKind, target: String, title: Option<String>, r: &rusqlit
         meeting: r.get(at + 1)?,
         project_id: r.get(at + 2)?,
         confidential: r.get(at + 3)?,
+        created_at: None,
+        score: None,
     })
 }
 
@@ -323,26 +333,34 @@ fn non_empty(text: Option<String>) -> Option<String> {
     text.filter(|t| !t.trim().is_empty())
 }
 
-/// The candidates of one kind, most recent first, at most `limit`.
-fn candidates_of(c: &Connection, kind: LinkKind, limit: i64) -> rusqlite::Result<Vec<Candidate>> {
+/// The candidates of one kind, at most `limit`: the notes that match `query`, those of the
+/// project `project_id` first, then exact matches, then the most recent, at most
+/// [`NOTE_CANDIDATES`]; every other kind most recent first, `query` aside (the core matches them).
+fn candidates_of(c: &Connection, kind: LinkKind, limit: i64, query: &str, project_id: Option<i64>) -> rusqlite::Result<Vec<Candidate>> {
     match kind {
         LinkKind::Note => {
-            // The body is read only when the title is empty (a title is stored trimmed).
-            let mut st = c.prepare(&format!(
-                "SELECT id, title, CASE WHEN title = '' THEN (SELECT body FROM memo_bodies WHERE memo_id = memos.id) END, \
-                   updated_at, project_id, {MEMO_CONFIDENTIAL} \
-                 FROM memos ORDER BY updated_at DESC, id DESC LIMIT ?1"
+            // Filtered and ranked on the stored `title_key`, titled from the stored `first_line`:
+            // no body is read. Only the app asks (a database opened to write: migrated and filled).
+            // `coalesce(… = ?3, 0)`: no project asked for puts no note first.
+            let limit = limit.min(i64::try_from(NOTE_CANDIDATES).unwrap_or(i64::MAX));
+            let mut st = c.prepare_cached(&format!(
+                "SELECT id, title, first_line, created_at, updated_at, project_id, {MEMO_CONFIDENTIAL}, \
+                   steno_link_score(?2, title_key) AS score \
+                 FROM memos WHERE steno_link_score(?2, title_key) IS NOT NULL \
+                 ORDER BY coalesce(project_id = ?3, 0) DESC, score, updated_at DESC, id DESC LIMIT ?1"
             ))?;
-            let rows = st.query_map([limit], |r| {
-                let (title, body): (String, Option<String>) = (r.get(1)?, r.get(2)?);
+            let rows = st.query_map(rusqlite::params![limit, query, project_id], |r| {
+                let (title, first_line): (String, String) = (r.get(1)?, r.get(2)?);
                 Ok(Candidate {
                     kind,
                     target: r.get::<_, i64>(0)?.to_string(),
-                    title: crate::export::memo_text_title(&title, body.as_deref().unwrap_or_default()),
-                    date: r.get(3)?,
+                    title: crate::export::memo_text_title(&title, &first_line),
+                    created_at: Some(r.get(3)?),
+                    date: r.get(4)?,
                     meeting: None,
-                    project_id: r.get(4)?,
-                    confidential: r.get(5)?,
+                    project_id: r.get(5)?,
+                    confidential: r.get(6)?,
+                    score: r.get(7)?,
                 })
             })?;
             rows.collect()
@@ -361,6 +379,8 @@ fn candidates_of(c: &Connection, kind: LinkKind, limit: i64) -> rusqlite::Result
                     meeting: None,
                     project_id: r.get(3)?,
                     confidential: r.get(4)?,
+                    created_at: None,
+                    score: None,
                 })
             })?;
             rows.collect()
@@ -416,6 +436,8 @@ fn candidates_of(c: &Connection, kind: LinkKind, limit: i64) -> rusqlite::Result
                     meeting: None,
                     project_id: None,
                     confidential: r.get(2)?,
+                    created_at: None,
+                    score: None,
                 })
             })?;
             rows.collect()
@@ -461,22 +483,24 @@ fn lookup(c: &Connection, refs: &[LinkRef]) -> rusqlite::Result<Vec<ResolvedLink
 
     let notes = targets_of(refs, LinkKind::Note);
     if !notes.is_empty() {
-        // The body is read only when the title is empty (a title is stored trimmed). Before
-        // migration 035 (`steno mcp` does not migrate), it is still a column of `memos`.
-        let body = match memo_store(c)? {
-            MemoStore::Legacy => "body",
-            MemoStore::Current | MemoStore::Unfilled => "(SELECT body FROM memo_bodies WHERE memo_id = memos.id)",
+        // The stored first line, for a note without title (a title is stored trimmed): no body is
+        // read. A database `steno mcp` opened read-only and that the app has not filled yet
+        // ([`MemoStore`]) has no first line to read: its body is, only when the title is empty.
+        let text = match memo_store(c)? {
+            MemoStore::Current => "first_line",
+            MemoStore::Unfilled => "CASE WHEN title = '' THEN (SELECT body FROM memo_bodies WHERE memo_id = memos.id) END",
+            MemoStore::Legacy => "CASE WHEN title = '' THEN body END",
         };
         let mut st = c.prepare(&format!(
-            "SELECT id, title, CASE WHEN title = '' THEN {body} END, updated_at, {MEMO_CONFIDENTIAL} \
+            "SELECT id, title, {text}, updated_at, {MEMO_CONFIDENTIAL} \
              FROM memos WHERE id IN (SELECT value FROM json_each(?1))"
         ))?;
         let rows = st.query_map([json_of(&ids_of(&notes, false))?], |r| {
-            let (title, body): (String, Option<String>) = (r.get(1)?, r.get(2)?);
+            let (title, text): (String, Option<String>) = (r.get(1)?, r.get(2)?);
             Ok((
                 r.get::<_, i64>(0)?.to_string(),
                 Seen {
-                    title: crate::export::memo_text_title(&title, body.as_deref().unwrap_or_default()),
+                    title: crate::export::memo_text_title(&title, text.as_deref().unwrap_or_default()),
                     date: r.get(3)?,
                     meeting_id: None,
                     segment_id: None,
@@ -669,13 +693,22 @@ const LINKS_INDEXED_KEY: &str = "memo_links_indexed";
 
 impl Db {
     /// What a note can cite, for each of `kinds` but person (planned meetings, archived projects
-    /// and replaced decisions included): most recent first, at most `per_kind` of each.
-    pub(crate) fn link_candidates(&self, kinds: &[LinkKind], per_kind: usize) -> Result<Vec<Candidate>> {
+    /// and replaced decisions included), at most `per_kind` of each: the notes whose title matches
+    /// `query` (`steno_link_score`), those of the project `project_id` first, then exact matches,
+    /// then the most recent, at most [`NOTE_CANDIDATES`]; the other kinds most recent first,
+    /// whatever `query`.
+    pub(crate) fn link_candidates(
+        &self,
+        kinds: &[LinkKind],
+        per_kind: usize,
+        query: &str,
+        project_id: Option<i64>,
+    ) -> Result<Vec<Candidate>> {
         let limit = i64::try_from(per_kind).unwrap_or(i64::MAX);
         self.with(|c| {
             let mut out = Vec::new();
             for &kind in kinds {
-                out.extend(candidates_of(c, kind, limit)?);
+                out.extend(candidates_of(c, kind, limit, query, project_id)?);
             }
             Ok(out)
         })
@@ -778,6 +811,30 @@ mod tests {
 
     fn row(kind: &str, target: &str, embed: bool) -> (String, String, bool) {
         (kind.into(), target.into(), embed)
+    }
+
+    /// `steno_link_score` is `LinkQuery::score` in SQL, on every connection the core opens: in
+    /// memory, to write, and read-only (`steno mcp`).
+    #[test]
+    fn steno_link_score_matches_link_query() {
+        let score = |db: &Db, q: &str| {
+            db.with(|c| c.query_row("SELECT steno_link_score(?1, 'point budget cygne')", [q], |r| r.get::<_, Option<i64>>(0))).unwrap()
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("steno.db");
+        drop(Db::open(&path).unwrap());
+        for db in [Db::open_in_memory().unwrap(), Db::open(&path).unwrap(), Db::open_read_only(&path).unwrap()] {
+            assert_eq!(score(&db, "budjet"), Some(1));
+            assert_eq!(score(&db, "bud"), Some(0));
+            assert_eq!(score(&db, "get"), None);
+            assert_eq!(score(&db, ""), Some(0));
+        }
+        // A NULL key matches nothing; a NULL query is an empty one.
+        let db = Db::open_in_memory().unwrap();
+        let null_key: Option<i64> = db.with(|c| c.query_row("SELECT steno_link_score('bud', NULL)", [], |r| r.get(0))).unwrap();
+        assert_eq!(null_key, None);
+        let null_query: Option<i64> = db.with(|c| c.query_row("SELECT steno_link_score(NULL, 'point')", [], |r| r.get(0))).unwrap();
+        assert_eq!(null_query, Some(0));
     }
 
     #[test]
@@ -923,7 +980,7 @@ mod tests {
         let link = LinkRef { kind: LinkKind::Note, target: filed.id.to_string() };
         assert_eq!(db.with(|c| target_confidential(c, &link)).unwrap(), Some(true));
         assert!(db.lookup_links(std::slice::from_ref(&link)).unwrap()[0].confidential);
-        let candidate = db.link_candidates(&[LinkKind::Note], 10).unwrap().into_iter().find(|c| c.target == link.target).unwrap();
+        let candidate = db.link_candidates(&[LinkKind::Note], 10, "", None).unwrap().into_iter().find(|c| c.target == link.target).unwrap();
         assert!(candidate.confidential);
         let citer = db.insert_memo(&new(&format!("[Plan](steno:note/{})", filed.id))).unwrap();
         assert!(db.memo(citer.id).unwrap().unwrap().confidential);
@@ -946,7 +1003,7 @@ mod tests {
         for l in db.lookup_links(&refs).unwrap() {
             assert_eq!((l.status, l.title), (LinkStatus::Found, None), "{:?}", l.kind);
         }
-        for c in db.link_candidates(&[LinkKind::Action, LinkKind::Decision], 10).unwrap() {
+        for c in db.link_candidates(&[LinkKind::Action, LinkKind::Decision], 10, "", None).unwrap() {
             assert_eq!(c.title, None, "{:?}", c.kind);
         }
     }

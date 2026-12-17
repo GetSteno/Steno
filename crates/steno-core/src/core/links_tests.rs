@@ -308,6 +308,67 @@ fn exact_matches_come_before_typo_matches() {
     assert_eq!(titles(&found), [(LinkKind::Meeting, "Point budget"), (LinkKind::Meeting, "Budjet des ateliers")]);
 }
 
+/// A note without title is offered by its first line, and one with neither title nor text by
+/// « Note du <date> », from the stored `title_key` and `first_line` only: no body is read.
+#[test]
+fn untitled_and_textless_notes_are_found_without_bodies() {
+    let core = core();
+    let untitled = note(&core, "x").id;
+    core.update_memo(
+        untitled,
+        MemoInput { title: Some(String::new()), body: Some("Point budget Cygne\nsuite".into()), ..Default::default() },
+    )
+    .unwrap();
+    let emptied = note(&core, "x").id;
+    core.update_memo(emptied, MemoInput { title: Some(String::new()), body: Some(String::new()), ..Default::default() }).unwrap();
+    let notes = [LinkKind::Note];
+    let check = |core: &Core| {
+        let found = find(core, "budjet cyg", Some(&notes), None, None);
+        assert_eq!(titles(&found), [(LinkKind::Note, "Point budget Cygne")]);
+        assert_eq!(found[0].target, untitled.to_string());
+        let found = find(core, "note du", Some(&notes), None, None);
+        assert_eq!(found.iter().map(|t| t.target.clone()).collect::<Vec<_>>(), [emptied.to_string()]);
+        assert!(found[0].title.starts_with("Note du "), "{}", found[0].title);
+        let resolved = resolve(core, &[(LinkKind::Note, &untitled.to_string()), (LinkKind::Note, &emptied.to_string())]);
+        assert_eq!(resolved[0].title.as_deref(), Some("Point budget Cygne"));
+        assert_eq!(resolved[1].title.as_deref(), Some(found[0].title.as_str()));
+    };
+    check(&core);
+    // The bodies blanked behind the core's back: the same notes, the same titles.
+    core.db().with(|c| c.execute("UPDATE memo_bodies SET body=''", [])).unwrap();
+    check(&core);
+}
+
+/// The note candidates are a window of 200: the project's notes are taken first, however many
+/// newer notes elsewhere match.
+#[test]
+fn project_notes_rank_first_beyond_the_window() {
+    let core = core();
+    let p = core.create_project("Cygne").unwrap().project.id;
+    let own = core.create_memo(MemoInput { title: Some("Budget P".into()), project_id: Some(Some(p)), ..Default::default() }).unwrap();
+    set_updated(&core, own.id, "2026-01-05T08:00:00Z");
+    for i in 0..250 {
+        core.create_memo(MemoInput { title: Some(format!("Budget {i}")), ..Default::default() }).unwrap();
+    }
+    let found = find(&core, "budget", Some(&[LinkKind::Note]), Some(p), Some(20));
+    assert_eq!(found.len(), 20);
+    assert_eq!((found[0].title.as_str(), found[0].target.clone()), ("Budget P", own.id.to_string()));
+}
+
+/// Exact matches are taken into the window before typos, however many newer notes match by a typo.
+#[test]
+fn exact_matches_beat_typos_beyond_the_window() {
+    let core = core();
+    let exact = core.create_memo(MemoInput { title: Some("Budjet".into()), ..Default::default() }).unwrap();
+    set_updated(&core, exact.id, "2026-01-05T08:00:00Z");
+    for i in 0..250 {
+        core.create_memo(MemoInput { title: Some(format!("Budget {i}")), ..Default::default() }).unwrap();
+    }
+    let found = find(&core, "budjet", Some(&[LinkKind::Note]), None, Some(20));
+    assert_eq!(found.len(), 20);
+    assert_eq!((found[0].title.as_str(), found[0].target.clone()), ("Budjet", exact.id.to_string()));
+}
+
 #[test]
 fn every_kind_is_offered_with_its_title() {
     let core = core();
