@@ -149,38 +149,58 @@ fn unescape_label(raw: &str) -> String {
     out
 }
 
+const NO_MATCH: usize = usize::MAX;
+
+/// For each `[` of the line that a backslash does not escape, the offset of its matching `]`
+/// (`NO_MATCH` when none). One pass, so a long line of brackets stays linear. `\` escapes the next
+/// ASCII punctuation character.
+fn bracket_matches(line: &str) -> Vec<usize> {
+    let bytes = line.as_bytes();
+    let mut matches = vec![NO_MATCH; bytes.len()];
+    let mut open = Vec::new();
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'\\' if bytes.get(i + 1).is_some_and(u8::is_ascii_punctuation) => i += 1,
+            b'[' => open.push(i),
+            b']' => {
+                if let Some(o) = open.pop() {
+                    matches[o] = i;
+                }
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    matches
+}
+
 /// Tries to read a reference whose `[` is at `open` (`start` is the `!` when embedded), in `line`
-/// (which starts at `line_start` in the body). Returns it and the end offset in `line`.
-fn parse_at(line: &str, line_start: usize, start: usize, open: usize, embed: bool) -> Option<(Reference, usize)> {
+/// (which starts at `line_start` in the body); `close` is the matching `]`. Returns it and the end
+/// offset in `line`. The destination is searched within its length limit only.
+fn parse_at(line: &str, line_start: usize, start: usize, open: usize, close: usize, embed: bool) -> Option<(Reference, usize)> {
     let bytes = line.as_bytes();
     let label_start = open + 1;
-    let mut depth = 0usize;
-    let mut i = label_start;
-    let close = loop {
-        if i - label_start > MAX_LABEL {
-            return None;
-        }
-        match *bytes.get(i)? {
-            b'\\' if bytes.get(i + 1).is_some_and(u8::is_ascii_punctuation) => i += 2,
-            b'[' => {
-                depth += 1;
-                i += 1;
-            }
-            b']' if depth == 0 => break i,
-            b']' => {
-                depth -= 1;
-                i += 1;
-            }
-            _ => i += 1,
-        }
-    };
-    if close - label_start > MAX_LABEL || *bytes.get(close + 1)? != b'(' {
+    if close == NO_MATCH || close - label_start > MAX_LABEL || *bytes.get(close + 1)? != b'(' {
         return None;
     }
     let dest_start = close + 2;
-    let dest_len = line.get(dest_start..)?.find(')')?;
+    let window = bytes.get(dest_start..)?;
+    let window = &window[..window.len().min(MAX_ADDRESS + 1)];
+    let mut dest_len = None;
+    for (n, &b) in window.iter().enumerate() {
+        match b {
+            b')' => {
+                dest_len = Some(n);
+                break;
+            }
+            b'(' | b'<' | b'>' | b' ' | b'\t' | b'\r' | 0x0b | 0x0c => return None,
+            _ => {}
+        }
+    }
+    let dest_len = dest_len?;
     let dest = &line[dest_start..dest_start + dest_len];
-    if dest.chars().any(|c| c.is_whitespace() || matches!(c, '<' | '>' | '(')) {
+    if dest.chars().any(char::is_whitespace) {
         return None;
     }
     let link = parse_address(dest)?;
@@ -226,9 +246,11 @@ fn fence_close(line: &str, fence: (u8, usize)) -> bool {
 
 fn scan_line(line: &str, line_start: usize, out: &mut Vec<Reference>) {
     let bytes = line.as_bytes();
+    let matches = bracket_matches(line);
     let mut i = 0;
     while i < bytes.len() {
         match bytes[i] {
+            b'\\' if bytes.get(i + 1).is_some_and(u8::is_ascii_punctuation) => i += 2,
             b'`' => {
                 let n = bytes[i..].iter().take_while(|&&b| b == b'`').count();
                 let mut j = i + n;
@@ -248,7 +270,7 @@ fn scan_line(line: &str, line_start: usize, out: &mut Vec<Reference>) {
                 i = closed.unwrap_or(i + n);
             }
             b'!' if bytes.get(i + 1) == Some(&b'[') => {
-                if let Some((r, end)) = parse_at(line, line_start, i, i + 1, true) {
+                if let Some((r, end)) = parse_at(line, line_start, i, i + 1, matches[i + 1], true) {
                     out.push(r);
                     i = end;
                 } else {
@@ -256,7 +278,7 @@ fn scan_line(line: &str, line_start: usize, out: &mut Vec<Reference>) {
                 }
             }
             b'[' => {
-                if let Some((r, end)) = parse_at(line, line_start, i, i, false) {
+                if let Some((r, end)) = parse_at(line, line_start, i, i, matches[i], false) {
                     out.push(r);
                     i = end;
                 } else {
@@ -394,6 +416,19 @@ mod tests {
     fn rewrite_replaces_only_references() {
         let out = rewrite_references("x [a](steno:note/1) [b](https://e.org)", |r| r.label.clone());
         assert_eq!(out, "x a [b](https://e.org)");
+    }
+
+    #[test]
+    fn long_lines_stay_fast() {
+        let started = std::time::Instant::now();
+        for unit in ["[a](x", "[", "[a]("] {
+            let body = unit.repeat((1 << 20) / unit.len());
+            assert!(references(&body).is_empty());
+            assert_eq!(search_text(&body), body);
+        }
+        let body = "[a](steno:note/1)".repeat(60_000);
+        assert_eq!(references(&body).len(), 60_000);
+        assert!(started.elapsed() < std::time::Duration::from_secs(2), "{:?}", started.elapsed());
     }
 
     #[test]
