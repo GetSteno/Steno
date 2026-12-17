@@ -58,7 +58,7 @@
       events = up.value.events;
     }
     if (memos.status === 'fulfilled') dayMemos = memos.value.memos;
-    // The rail keeps what it last showed when its call fails.
+    // On purpose, the rail fails silently: it keeps what it last showed, and the timeline does not depend on it.
     if (latest.status === 'fulfilled') recent = latest.value.memos;
     if (actions.status === 'fulfilled') openActions = actions.value.slice(0, RAIL_ITEMS);
     const timelineOk = m.status === 'fulfilled' && up.status === 'fulfilled' && memos.status === 'fulfilled';

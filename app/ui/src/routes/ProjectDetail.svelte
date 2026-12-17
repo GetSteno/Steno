@@ -51,7 +51,7 @@
   let error = $state<string | null>(null);
   let meetings = $state<MeetingSummary[]>([]);
   /** The project's notes loaded (summaries, the first page); `notesTotal` counts them all. */
-  let memos = $state<MemoSummary[]>([]);
+  let memos = $state.raw<MemoSummary[]>([]);
   let notesTotal = $state(0);
   let reports = $state<ProjectReport[]>([]);
   let actions = $state<Action[]>([]);

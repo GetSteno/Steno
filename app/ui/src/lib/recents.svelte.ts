@@ -20,14 +20,24 @@ export function mergeRecents(meetings: MeetingSummary[], memos: MemoSummary[], n
   return items.sort((a, b) => ms(b) - ms(a)).slice(0, n);
 }
 
-export const recents = $state<{ memos: MemoSummary[] }>({ memos: [] });
+class RecentMemos {
+  /** The latest notes (summaries), replaced whole, never mutated: not proxied. */
+  memos = $state.raw<MemoSummary[]>([]);
+}
+export const recents = new RecentMemos();
 
 let started = false;
 /** Loads the latest notes, and reloads them when notes change. */
 export function initRecentMemos(): void {
   if (started) return;
   started = true;
-  const load = () => api.listMemoSummaries({ limit: 6 }).then((p) => (recents.memos = p.memos)).catch(() => {});
+  const load = () =>
+    api
+      .listMemoSummaries({ limit: 6 })
+      .then((p) => {
+        recents.memos = p.memos;
+      })
+      .catch(() => {});
   load();
   onEvent('steno://memos', load);
 }
