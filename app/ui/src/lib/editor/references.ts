@@ -101,7 +101,8 @@ function referenceAt(state: EditorState, pos: number): ScannedReference | null {
   return refs.find((r) => r.from === pos) ?? refs[0] ?? null;
 }
 
-const ICONS: Record<LinkKind, string> = {
+/** The icon of each kind of target (`Icon.svelte`'s names). */
+export const ICONS: Record<LinkKind, string> = {
   note: 'note',
   meeting: 'calendar',
   extract: 'paperclip',
@@ -131,12 +132,13 @@ function kindLabel(kind: LinkKind): string {
 }
 
 /** « 12 mars »; `''` for a value that is not a date. */
-function dayMonth(iso: string): string {
+export function dayMonth(iso: string): string {
   const d = new Date(iso);
   return Number.isFinite(d.getTime()) ? new Intl.DateTimeFormat(locale(), { day: 'numeric', month: 'long' }).format(d) : '';
 }
 
-function icon(name: string, cls: string): SVGSVGElement {
+/** An `Icon.svelte` icon as a DOM node, for widgets and menus drawn outside Svelte. */
+export function icon(name: string, cls: string): SVGSVGElement {
   const ns = 'http://www.w3.org/2000/svg';
   const svg = document.createElementNS(ns, 'svg');
   for (const [k, v] of Object.entries({

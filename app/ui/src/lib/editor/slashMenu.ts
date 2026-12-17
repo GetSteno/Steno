@@ -1,15 +1,10 @@
 // The `/` menu: typing `/` at the start of a line lists the blocks that can be inserted.
 // Built on CodeMirror's autocompletion; its Escape binding (`closeCompletion`) closes the menu
 // and prevents the event, so app-level Escape handlers see `defaultPrevented`.
-import {
-  autocompletion,
-  type Completion,
-  type CompletionContext,
-  type CompletionResult,
-} from '@codemirror/autocomplete';
-import type { Extension } from '@codemirror/state';
+import type { Completion, CompletionContext, CompletionResult } from '@codemirror/autocomplete';
 import type { EditorView } from '@codemirror/view';
 import { t } from '../i18n.svelte';
+import { noteAutocomplete } from './completion';
 import { insertCodeBlock, insertDivider, insertTable, setBlock, type StateCommand } from './format';
 
 const LINE = /^\s*\/([\p{L}\d]*)$/u;
@@ -61,6 +56,5 @@ export function slashSource(ctx: CompletionContext): CompletionResult | null {
   return { from: ctx.pos - m[1].length - 1, options, filter: false };
 }
 
-export function slashMenu(): Extension {
-  return autocompletion({ override: [slashSource], icons: false });
-}
+/** The `/` menu alone: the editor's autocompletion without references (`completion.ts`). */
+export const slashMenu = () => noteAutocomplete();

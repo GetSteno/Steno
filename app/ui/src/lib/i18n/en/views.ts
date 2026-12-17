@@ -858,5 +858,7 @@ const en: Record<string, string> = {
   'Supprimé': 'Deleted',
   'Plus dans le compte rendu': 'No longer in the summary',
   '{kind} : {title}': '{kind}: {title}',
+  'Types de référence': 'Reference types',
+  'Créer la note « {title} »': 'Create the note “{title}”',
 };
 export default en;
