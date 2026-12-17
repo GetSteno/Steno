@@ -135,7 +135,8 @@ fn push_paging(f: &MemoFilter, order: &str, sql: &mut String, args: &mut Vec<Val
         args.push(Value::Text(after.updated_at.clone()));
         args.push(Value::Integer(after.id));
         let (at, id) = (args.len() - 1, args.len());
-        // `updated_at <= ?` bounds the walk of the `memos_updated` index; the rest breaks ties.
+        // `updated_at <= ?` bounds the walk of the `memos_updated` index (`memos_project_updated`
+        // for one project); the rest breaks ties.
         sql.push_str(&format!(" AND m.updated_at <= ?{at} AND (m.updated_at < ?{at} OR m.id < ?{id})"));
     }
     args.push(Value::Integer(f.limit.unwrap_or(-1)));
