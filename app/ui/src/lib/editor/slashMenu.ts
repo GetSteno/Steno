@@ -8,6 +8,8 @@ import { noteAutocomplete } from './completion';
 import { insertCodeBlock, insertDivider, insertTable, setBlock, type StateCommand } from './format';
 
 const LINE = /^\s*\/([\p{L}\d]*)$/u;
+/** How far into a line, in UTF-16 units, the `/` menu still opens. */
+const SLASH_SCAN = 64;
 
 type Item = { label: () => string; command: StateCommand };
 
@@ -46,6 +48,8 @@ function apply(command: StateCommand) {
 export function slashSource(ctx: CompletionContext): CompletionResult | null {
   if (ctx.view?.composing) return null;
   const line = ctx.state.doc.lineAt(ctx.pos);
+  // Only near the start of a line: a long line is never sliced on a keystroke.
+  if (ctx.pos - line.from > SLASH_SCAN) return null;
   const m = LINE.exec(ctx.state.sliceDoc(line.from, ctx.pos));
   if (!m) return null;
   const query = fold(m[1]);

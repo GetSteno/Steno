@@ -21,6 +21,7 @@ import type { LinkKind, LinkRef, LinkTarget, ResolvedLink } from '../types';
 /** What the editor asks of the screen that hosts it. */
 export type ReferenceHost = {
   resolve(links: LinkRef[]): Promise<ResolvedLink[]>;
+  /** The core's targets, in its order: at most `FIND_LIMIT`, and fewer only when there is no other match. */
   find(query: string, kinds: LinkKind[]): Promise<LinkTarget[]>;
   createNote(title: string): Promise<number | null>;
   open(r: ResolvedLink): void;

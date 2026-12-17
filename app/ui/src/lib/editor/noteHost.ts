@@ -5,6 +5,7 @@ import { api } from '../api';
 import { t } from '../i18n.svelte';
 import { referenceRoute } from '../references';
 import { toast, toastError } from '../ui.svelte';
+import { FIND_LIMIT } from './linkMatch';
 import type { ReferenceHost } from './references';
 
 export type NoteHostState = {
@@ -22,10 +23,12 @@ export function noteHost(s: NoteHostState): ReferenceHost {
     resolve: async (links) => (await api.resolveLinks(links)) ?? [],
     async find(query, kinds) {
       const projectId = s.projectId();
-      const found = await api.findLinkTargets({ query, kinds, projectId: projectId ?? undefined, limit: 20 });
+      // One more than shown: with the note itself left out, fewer than `FIND_LIMIT` still means
+      // the core had no other match, which lets the menu narrow its list as the user types.
+      const found = await api.findLinkTargets({ query, kinds, projectId: projectId ?? undefined, limit: FIND_LIMIT + 1 });
       const self = s.selfId();
       // A note cannot cite itself from the menu.
-      return (found ?? []).filter((x) => !(self !== null && x.kind === 'note' && x.target === String(self)));
+      return (found ?? []).filter((x) => !(self !== null && x.kind === 'note' && x.target === String(self))).slice(0, FIND_LIMIT);
     },
     async createNote(title) {
       try {

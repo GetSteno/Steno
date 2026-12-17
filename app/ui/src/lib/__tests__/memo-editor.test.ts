@@ -613,7 +613,13 @@ describe('Note routes', () => {
       { kind: 'note', target: '2', title: 'Courses vendredi' },
     ]);
     expect((await host.find('a', ['note'])).map((x) => x.target)).toEqual(['2']);
-    expect(mocks.findLinkTargets).toHaveBeenCalledWith({ query: 'a', kinds: ['note'], projectId: 1, limit: 20 });
+    // One more than the menu shows: without the note itself, a full list still reads as cut.
+    expect(mocks.findLinkTargets).toHaveBeenCalledWith({ query: 'a', kinds: ['note'], projectId: 1, limit: 21 });
+    const many = Array.from({ length: 21 }, (_, i) => ({ kind: 'note', target: String(i + 2), title: `Atelier ${i}` }));
+    mocks.findLinkTargets.mockResolvedValueOnce(many);
+    expect(await host.find('a', ['note'])).toHaveLength(20);
+    mocks.findLinkTargets.mockResolvedValueOnce([{ kind: 'note', target: '1', title: 'Atelier du jeudi' }, ...many.slice(0, 20)]);
+    expect(await host.find('a', ['note'])).toHaveLength(20);
   });
 
   it('updates stale titles in one undoable change, people aside', async () => {

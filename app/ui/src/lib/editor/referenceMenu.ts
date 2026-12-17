@@ -20,6 +20,7 @@ import { keymap, showTooltip, type Command, type EditorView, type Tooltip, type 
 import { t } from '../i18n.svelte';
 import { LINK_KINDS, formatAddress, scanLine, titleLabel } from '../references';
 import type { LinkKind, LinkTarget } from '../types';
+import { FIND_LIMIT, REFERENCE_SCAN, TRIGGER_SCAN, narrowTargets } from './linkMatch';
 import { ICONS, dayMonth, icon, kindLabel, type ReferenceHost } from './references';
 
 /** Where a reference is being typed: `[[` or `@`, its position and the text typed after it. */
@@ -42,20 +43,30 @@ function insideNoMenu(state: EditorState, pos: number): boolean {
   return false;
 }
 
-/** The reference being typed just before `pos`, or `null`. */
+/**
+ * The reference being typed just before `pos`, or `null`. Reads at most `TRIGGER_SCAN` units
+ * before `pos` and `REFERENCE_SCAN` around it, never the whole line: a 1 MiB line stays cheap.
+ */
 export function referenceTrigger(state: EditorState, pos: number): Trigger | null {
   const line = state.doc.lineAt(pos);
-  const before = state.sliceDoc(line.from, pos);
+  const start = Math.max(line.from, pos - TRIGGER_SCAN);
+  const before = state.sliceDoc(start, pos);
   let trigger: Trigger | null = null;
   const wiki = WIKI.exec(before);
-  if (wiki) trigger = { mark: '[[', from: line.from + wiki.index, query: wiki[1] };
+  if (wiki) trigger = { mark: '[[', from: start + wiki.index, query: wiki[1] };
   else {
     const mention = MENTION.exec(before);
-    if (mention) trigger = { mark: '@', from: pos - mention[1].length - 1, query: mention[1] };
+    // An @ opening a window cut inside the line (a query of astral characters can be that long):
+    // `^` stood for the cut, so the character before the window decides.
+    const cut =
+      mention?.index === 0 && before[0] === '@' && start > line.from && !/[\s(]/u.test(state.sliceDoc(start - 1, start));
+    if (mention && !cut) trigger = { mark: '@', from: pos - mention[1].length - 1, query: mention[1] };
   }
   if (!trigger || insideNoMenu(state, pos)) return null;
   // Editing the label of a reference that is already there (the scanner the chips use).
-  if (scanLine(line.text, line.from).some((r) => r.from < pos && pos < r.to)) return null;
+  const from = Math.max(line.from, pos - REFERENCE_SCAN);
+  const around = state.sliceDoc(from, Math.min(line.to, pos + REFERENCE_SCAN));
+  if (scanLine(around, from).some((r) => r.from < pos && pos < r.to)) return null;
   return trigger;
 }
 
@@ -280,6 +291,45 @@ function createOption(host: ReferenceHost, title: string): ReferenceCompletion {
 
 const fold = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 
+/** The title « Créer la note » offers for `trigger` among `found`, or `null` when it offers none. */
+function creationTitle(trigger: Trigger, choice: FilterChoice, found: readonly LinkTarget[]): string | null {
+  const title = trigger.query.trim();
+  if (trigger.mark !== '[[' || choice !== 'note' || !title) return null;
+  return found.some((target) => target.kind === 'note' && fold(target.title) === fold(title)) ? null : title;
+}
+
+/** What the core answered for a query, which typing narrows (`narrowTargets`). */
+type Answer = { query: string; found: readonly LinkTarget[]; complete: boolean };
+
+/**
+ * The menu for `trigger` showing `targets`. While the user types, `update` narrows the core's
+ * `answer` without asking again; it returns `null`, and CodeMirror asks the source, when the
+ * trigger moved, the filter changed or only the core can tell (`narrowTargets`).
+ */
+function referenceResult(
+  host: ReferenceHost,
+  trigger: Trigger,
+  choice: FilterChoice,
+  answer: Answer,
+  targets: readonly LinkTarget[],
+): CompletionResult | null {
+  const options = targets.map((target) => targetOption(host, target));
+  const title = creationTitle(trigger, choice, targets);
+  if (title) options.push(createOption(host, title));
+  if (!options.length) return null;
+  return {
+    from: trigger.from,
+    options,
+    filter: false,
+    update(_current, from, _to, ctx) {
+      const now = referenceTrigger(ctx.state, ctx.pos);
+      if (!now || now.mark !== trigger.mark || now.from !== from || choiceFor(ctx.state, now) !== choice) return null;
+      const narrowed = narrowTargets(answer, now.query);
+      return narrowed && referenceResult(host, now, choice, answer, narrowed);
+    },
+  };
+}
+
 /** The `[[` / `@` source: asks the host for targets of the current filter. */
 export function referenceSource(host: ReferenceHost): CompletionSource {
   return async (ctx: CompletionContext): Promise<CompletionResult | null> => {
@@ -294,16 +344,8 @@ export function referenceSource(host: ReferenceHost): CompletionSource {
       return null;
     }
     if (ctx.aborted) return null;
-    const options = found.map((target) => targetOption(host, target));
-    const title = trigger.query.trim();
-    if (
-      trigger.mark === '[[' &&
-      choice === 'note' &&
-      title &&
-      !found.some((target) => target.kind === 'note' && fold(target.title) === fold(title))
-    )
-      options.push(createOption(host, title));
-    return options.length ? { from: trigger.from, options, filter: false } : null;
+    const answer = { query: trigger.query, found, complete: found.length < FIND_LIMIT };
+    return referenceResult(host, trigger, choice, answer, found);
   };
 }
 

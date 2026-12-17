@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { CompletionContext, completionStatus, currentCompletions, startCompletion } from '@codemirror/autocomplete';
@@ -62,6 +62,16 @@ describe('slashSource', () => {
   it('is inactive away from the line start', () => {
     expect(slashSource(ctxAt('un /ti'))).toBeNull();
     expect(slashSource(ctxAt('/ti suite'))).toBeNull();
+  });
+  it('the / menu does not open past 64 characters into a line', () => {
+    expect(slashSource(ctxAt(`${' '.repeat(61)}/ti`))).not.toBeNull();
+    expect(slashSource(ctxAt(`${' '.repeat(62)}/ti`))).toBeNull();
+    // A 1 MiB line is not read.
+    const long = `${'a'.repeat(1 << 20)} /ti`;
+    const state = EditorState.create({ doc: long });
+    const slice = vi.spyOn(state, 'sliceDoc');
+    expect(slashSource(new CompletionContext(state, long.length, false))).toBeNull();
+    expect(slice).not.toHaveBeenCalled();
   });
   it('is active after indentation and replaces only the /word', () => {
     const r = slashSource(ctxAt('  /ti'));
