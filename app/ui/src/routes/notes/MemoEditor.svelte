@@ -14,6 +14,9 @@
   import Icon from '../../lib/components/Icon.svelte';
   import Menu from '../../lib/components/Menu.svelte';
   import MemoTags from '../../lib/components/MemoTags.svelte';
+  import NoteEditor from '../../lib/components/NoteEditor.svelte';
+  import FormatBar from '../../lib/components/FormatBar.svelte';
+  import type { EditorView } from '@codemirror/view';
 
   /**
    * `id`: the note, or `null` for a new one. Read once: a new note keeps this editor when its route
@@ -35,7 +38,8 @@
   const draftProject = $derived(chosenProject !== undefined ? chosenProject : wantedProject);
   let draftConfidential = $state(false);
   let titleField: HTMLInputElement | undefined = $state();
-  let bodyField: HTMLTextAreaElement | undefined = $state();
+  let bodyEditor: NoteEditor | undefined = $state();
+  let bodyView = $state<EditorView | null>(null);
   let destroyed = false;
 
   const saver = new MemoAutosave(
@@ -90,17 +94,23 @@
       }
       if (!m) return;
       memo = m;
-      const set = saver.merge(m, { title: document.activeElement === titleField, body: document.activeElement === bodyField });
+      const set = saver.merge(m, { title: document.activeElement === titleField, body: bodyEditor?.hasFocus() ?? false });
       if (set.title !== undefined) title = set.title;
-      if (set.body !== undefined) body = set.body;
+      if (set.body !== undefined) setBody(set.body);
     });
+  }
+
+  /** Shows a stored body: the editor is told, since it only reads its value once. */
+  function setBody(v: string) {
+    body = v;
+    bodyEditor?.setValue(v);
   }
 
   function left(f: MemoField) {
     const v = saver.blurred(f);
     if (v !== undefined) {
       if (f === 'title') title = v;
-      else body = v;
+      else setBody(v);
     }
     void saver.save();
   }
@@ -117,7 +127,7 @@
       if (initialId !== null) return;
       // A new note: the user writes at once (as with the "Nouvelle note" shortcut).
       await tick();
-      bodyField?.focus();
+      bodyEditor?.focus();
     });
     const off = onEvent('steno://memos', reload);
     document.addEventListener('visibilitychange', onvisibilitychange);
@@ -214,7 +224,7 @@
     // Enter in the title goes on to the body.
     if (e.key === 'Enter' && !e.isComposing) {
       e.preventDefault();
-      bodyField?.focus();
+      bodyEditor?.focus();
     }
   }
 </script>
@@ -268,16 +278,19 @@
         {#if lockedByProject}<span id="memo-conf-reason" class="sr-only">{t('Le projet de cette note est confidentiel.')}</span>{/if}
       </div>
     </header>
-    <textarea
-      class="mbody scroll"
-      data-memo-body
-      bind:this={bodyField}
-      bind:value={body}
-      oninput={() => saver.typed()}
-      onblur={() => left('body')}
+    <FormatBar view={bodyView} />
+    <NoteEditor
+      bind:this={bodyEditor}
+      value={body}
+      label={t('Texte de la note')}
       placeholder={t('Écrivez votre note…')}
-      aria-label={t('Texte de la note')}
-    ></textarea>
+      onchange={(v) => {
+        body = v;
+        saver.typed();
+      }}
+      onblur={() => left('body')}
+      onview={(v) => (bodyView = v)}
+    />
   {/if}
 </section>
 
@@ -303,20 +316,5 @@
   .projsel:hover { background: var(--hover); }
   .tags { min-width: 160px; }
   .conf { cursor: pointer; }
-  .mbody {
-    flex: 1;
-    min-height: 0;
-    width: 100%;
-    border: 0;
-    outline: 0;
-    resize: none;
-    background: transparent;
-    color: var(--text);
-    font: inherit;
-    font-size: var(--fs-body);
-    line-height: 1.6;
-    padding: 16px 28px 32px;
-  }
-  .mbody::placeholder { color: var(--text-3); }
   .empty.full { height: 100%; }
 </style>

@@ -1,5 +1,9 @@
 import { flushSync, mount, tick, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { CompletionContext, type CompletionResult } from '@codemirror/autocomplete';
+import { StateEffect } from '@codemirror/state';
+import { EditorView } from '@codemirror/view';
+import { slashSource } from '../editor/slashMenu';
 import type { Memo } from '../types';
 import { router } from '../router.svelte';
 import { projects } from '../projects.svelte';
@@ -50,11 +54,25 @@ async function settle(ms = 0) {
   await tick();
 }
 const titleField = () => target.querySelector<HTMLInputElement>('input[data-memo-title]')!;
-const bodyField = () => target.querySelector<HTMLTextAreaElement>('textarea[data-memo-body]')!;
-function typeIn(el: HTMLInputElement | HTMLTextAreaElement, text: string) {
+/** The body's editable element (CodeMirror's content DOM). */
+const bodyField = () => target.querySelector<HTMLElement>('[data-memo-body]')!;
+const bodyView = () => EditorView.findFromDOM(bodyField())!;
+const bodyText = () => bodyView().state.doc.toString();
+function typeIn(el: HTMLInputElement, text: string) {
   el.focus();
   el.value = text;
   el.dispatchEvent(new Event('input', { bubbles: true }));
+  flushSync();
+}
+/** Types in the body: focused, then its whole text replaced as a user edit. */
+function typeInBody(text: string) {
+  const view = bodyView();
+  view.focus();
+  view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: text }, userEvent: 'input.type' });
+  flushSync();
+}
+function blurBody() {
+  bodyField().blur();
   flushSync();
 }
 /** The window is closed: the app only hides it (the document's `visibilityState` turns `hidden`). */
@@ -117,32 +135,32 @@ afterEach(async () => {
 describe('Note editor', () => {
   it('a reload while typing does not revert the text', async () => {
     await edit(1);
-    expect(bodyField().value).toBe('Un atelier court.');
-    typeIn(bodyField(), 'Un atelier court pour présenter la page');
+    expect(bodyText()).toBe('Un atelier court.');
+    typeInBody('Un atelier court pour présenter la page');
     // The core still has the older text (a reload caused by another write, or by an earlier save).
     emit('steno://memos');
     await settle();
-    expect(bodyField().value).toBe('Un atelier court pour présenter la page');
+    expect(bodyText()).toBe('Un atelier court pour présenter la page');
     // Nor does a reload bringing a text changed elsewhere, focused or not: the user's text wins.
     stored = { ...stored, body: 'Changé ailleurs' };
     emit('steno://memos');
     await settle();
-    expect(bodyField().value).toBe('Un atelier court pour présenter la page');
+    expect(bodyText()).toBe('Un atelier court pour présenter la page');
     // Left, with a save that fails: the text is still unsaved, and still not reverted.
     mocks.updateMemo.mockRejectedValueOnce('Base de données indisponible.');
-    bodyField().blur();
+    blurBody();
     await settle();
     expect(mocks.updateMemo).toHaveBeenCalledTimes(1);
     emit('steno://memos');
     await settle();
-    expect(bodyField().value).toBe('Un atelier court pour présenter la page');
-    typeIn(bodyField(), 'Un atelier court pour présenter la page');
+    expect(bodyText()).toBe('Un atelier court pour présenter la page');
+    typeInBody('Un atelier court pour présenter la page');
     await settle(400);
     expect(mocks.updateMemo).toHaveBeenLastCalledWith(1, expect.objectContaining({ body: 'Un atelier court pour présenter la page' }));
     // The reload that the save itself causes does not revert it either.
     emit('steno://memos');
     await settle();
-    expect(bodyField().value).toBe('Un atelier court pour présenter la page');
+    expect(bodyText()).toBe('Un atelier court pour présenter la page');
   });
 
   it('a reload refreshes a field the user is not editing', async () => {
@@ -152,6 +170,62 @@ describe('Note editor', () => {
     await settle();
     expect(titleField().value).toBe('Atelier du vendredi');
     expect(target.querySelector<HTMLSelectElement>('select[data-memo-project]')!.value).toBe('1');
+    // The body too, when it is not focused.
+    stored = { ...stored, body: 'Un atelier long.' };
+    emit('steno://memos');
+    await settle();
+    expect(bodyText()).toBe('Un atelier long.');
+    await settle(400);
+    expect(mocks.updateMemo).not.toHaveBeenCalled();
+  });
+
+  it('does not replace the body while it is focused; applies the reload on blur', async () => {
+    await edit(1);
+    bodyView().focus();
+    stored = { ...stored, body: 'Changé ailleurs' };
+    emit('steno://memos');
+    await settle();
+    expect(bodyText()).toBe('Un atelier court.');
+    blurBody();
+    expect(bodyText()).toBe('Changé ailleurs');
+    // The value shown is the stored one: nothing is written back.
+    await settle(400);
+    expect(mocks.updateMemo).not.toHaveBeenCalled();
+  });
+
+  it('saves the body at once when the window is hidden', async () => {
+    await edit(1);
+    typeInBody('Un atelier court, salle Nova, 10 h');
+    hideWindow();
+    // No debounce wait: only the queued promises run.
+    await settle();
+    expect(mocks.updateMemo).toHaveBeenCalledWith(1, { body: 'Un atelier court, salle Nova, 10 h' });
+  });
+
+  it('a / menu item applied to a note made only of « /ti » never writes it empty nor deletes it', async () => {
+    stored = memo({ title: '', body: '' });
+    const c = await edit(1);
+    typeInBody('/ti');
+    await settle(400);
+    expect(mocks.updateMemo).toHaveBeenLastCalledWith(1, { body: '/ti' });
+    const view = bodyView();
+    // Every text the editor reports, to see the intermediate empty one.
+    const reported: string[] = [];
+    view.dispatch({ effects: StateEffect.appendConfig.of(EditorView.updateListener.of((u) => u.docChanged && reported.push(u.state.doc.toString()))) });
+    view.dispatch({ selection: { anchor: 3 } });
+    const menu = slashSource(new CompletionContext(view.state, 3, true)) as CompletionResult;
+    const heading = menu.options[0];
+    expect(heading.label).toBe('Titre 1');
+    (heading.apply as (v: EditorView, c: unknown, from: number, to: number) => void)(view, heading, menu.from, 3);
+    flushSync();
+    expect(reported).toEqual(['', '# ']);
+    await settle(1000);
+    expect(mocks.updateMemo).toHaveBeenCalledTimes(2);
+    expect(mocks.updateMemo).toHaveBeenLastCalledWith(1, { body: '# ' });
+    expect(mocks.deleteMemo).not.toHaveBeenCalled();
+    await leave(c);
+    expect(mocks.deleteMemo).not.toHaveBeenCalled();
+    expect(mocks.updateMemo).toHaveBeenCalledTimes(2);
   });
 
   it('a reload leaves the focused field alone until it is left', async () => {
@@ -178,7 +252,7 @@ describe('Note editor', () => {
 
   it('closing the window within 400 ms saves the note', async () => {
     await edit(1);
-    typeIn(bodyField(), 'Un atelier court, salle Nova');
+    typeInBody('Un atelier court, salle Nova');
     hideWindow();
     await settle();
     expect(mocks.updateMemo).toHaveBeenCalledWith(1, { body: 'Un atelier court, salle Nova' });
@@ -186,10 +260,10 @@ describe('Note editor', () => {
 
   it('closing the window right after typing a new note saves what follows its first character', async () => {
     await edit(null);
-    typeIn(bodyField(), 'I');
+    typeInBody('I');
     await settle();
     expect(mocks.createMemo).toHaveBeenCalledWith(expect.objectContaining({ body: 'I' }));
-    typeIn(bodyField(), 'Idée onboarding');
+    typeInBody('Idée onboarding');
     hideWindow();
     await settle();
     expect(mocks.createMemo).toHaveBeenCalledTimes(1);
@@ -212,11 +286,11 @@ describe('Note editor', () => {
     );
     const created = vi.fn();
     await edit(null, created);
-    typeIn(bodyField(), 'C');
+    typeInBody('C');
     await settle(400);
-    typeIn(bodyField(), 'Courses');
+    typeInBody('Courses');
     await settle(400);
-    typeIn(bodyField(), 'Courses vendredi');
+    typeInBody('Courses vendredi');
     await settle(400);
     expect(mocks.createMemo).toHaveBeenCalledTimes(1);
     expect(mocks.createMemo).toHaveBeenCalledWith(expect.objectContaining({ body: 'C' }));
@@ -230,7 +304,7 @@ describe('Note editor', () => {
   it('an emptied note is never saved empty and is deleted when left', async () => {
     const c = await edit(1);
     typeIn(titleField(), '');
-    typeIn(bodyField(), '  \n');
+    typeInBody('  \n');
     await settle(1000);
     expect(mocks.updateMemo).not.toHaveBeenCalled();
     // A reload meanwhile does not bring the old text back.
@@ -282,12 +356,12 @@ describe('Note routes', () => {
     router.route = { path: '/notes/1', parts: ['notes', '1'], query: {} };
     components.push(mount(Notes, { target }));
     await settle();
-    typeIn(bodyField(), 'Un atelier court, jeudi 10 h');
+    typeInBody('Un atelier court, jeudi 10 h');
     router.route = { path: '/notes/2', parts: ['notes', '2'], query: {} };
     await settle();
     expect(mocks.updateMemo).toHaveBeenCalledWith(1, { body: 'Un atelier court, jeudi 10 h' });
     expect(titleField().value).toBe('Courses vendredi');
-    expect(bodyField().value).toBe('Pain');
+    expect(bodyText()).toBe('Pain');
   });
 
   it('keeps the field, its focus and its text when /notes/new becomes /notes/<id>', async () => {
@@ -295,14 +369,14 @@ describe('Note routes', () => {
     components.push(mount(Notes, { target }));
     await settle();
     const field = bodyField();
-    typeIn(field, 'Idée');
+    typeInBody('Idée');
     await settle(400);
-    typeIn(field, 'Idée onboarding');
+    typeInBody('Idée onboarding');
     await settle();
     expect(router.route.path).toBe('/notes/7');
     expect(bodyField()).toBe(field);
     expect(document.activeElement).toBe(field);
-    expect(field.value).toBe('Idée onboarding');
+    expect(bodyText()).toBe('Idée onboarding');
     await settle(400);
     expect(mocks.updateMemo).toHaveBeenLastCalledWith(7, expect.objectContaining({ body: 'Idée onboarding' }));
   });

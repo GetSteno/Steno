@@ -36,6 +36,8 @@
   }
 
   async function onkeydown(e: KeyboardEvent) {
+    // Already handled where it was pressed: Escape closes the `/` menu of a note's body.
+    if (e.key === 'Escape' && e.defaultPrevented) return;
     // The island has no other screen to go to: only Escape, to leave its field.
     if (isIsland) {
       if (e.key === 'Escape' && editable(document.activeElement)) (document.activeElement as HTMLElement).blur();

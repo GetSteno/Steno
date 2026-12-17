@@ -18,13 +18,15 @@ test('notes: a typed note survives a reload, is found by Search and can be made 
     await editor.getByRole('textbox', { name: 'Titre de la note' }).fill('Carnet des lanternes');
     await expect(page).toHaveURL(/#\/notes\/\d+/);
     memoId = Number(/notes\/(\d+)/.exec(page.url())![1]);
-    await editor.getByRole('textbox', { name: 'Texte de la note' }).fill('Compter les lanternes du phare avant mardi.');
+    // The body is a CodeMirror editor: click it and type.
+    await editor.getByRole('textbox', { name: 'Texte de la note' }).click();
+    await page.keyboard.type('Compter les lanternes du phare avant mardi.');
     await expect.poll(async () => (await invoke('get_memo', { id: memoId })).body).toBe('Compter les lanternes du phare avant mardi.');
 
     // After a reload the note is still there, in the list and in the editor.
     await page.reload();
     await expect(main(page).getByRole('textbox', { name: 'Titre de la note' })).toHaveValue('Carnet des lanternes');
-    await expect(main(page).getByRole('textbox', { name: 'Texte de la note' })).toHaveValue('Compter les lanternes du phare avant mardi.');
+    await expect(main(page).getByRole('textbox', { name: 'Texte de la note' })).toHaveText('Compter les lanternes du phare avant mardi.');
     await expect(main(page).getByRole('region', { name: 'Liste des notes' }).getByRole('link', { name: /Carnet des lanternes/ })).toBeVisible();
 
     // Search finds it.

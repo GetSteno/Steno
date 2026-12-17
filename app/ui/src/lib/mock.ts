@@ -3266,6 +3266,15 @@ export function createMockBackend(): Backend {
       handlers.start_meeting({});
       return true;
     },
+    /** Test helper: creates a note with the given body (even a very long one) and returns its id. */
+    createMemo(title: string, body: string): number {
+      const m = handlers.create_memo({ title, body }) as { id: number };
+      return m.id;
+    },
+    /** Test helper: the saved body of a note. */
+    memoBody(id: number): string {
+      return (handlers.get_memo({ id }) as { body: string }).body;
+    },
     /** Raccourci : appel Teams (ou fin d'appel avec `false`). */
     teams(active: boolean, title: string | null = TEAMS_TITLE): boolean {
       return mockApi.call(active ? 'teams' : null, active ? title : null);
