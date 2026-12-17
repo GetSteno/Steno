@@ -15,6 +15,8 @@ import {
 import { tags } from '@lezer/highlight';
 import type { SyntaxNode } from '@lezer/common';
 import { t } from '../i18n.svelte';
+import type { ScannedReference } from '../references';
+import { chipTheme, referenceChip, referencesChanged, referencesIn } from './references';
 
 /**
  * Links that may open: what `openExternal` (`lib/api.ts`) lets through. Anything else does
@@ -105,10 +107,23 @@ function linkTarget(raw: string): string {
   return raw.startsWith('<') && raw.endsWith('>') ? raw.slice(1, -1) : raw;
 }
 
+/** The last of the sorted, disjoint `refs` that starts before `pos`, or `undefined`. */
+function lastBefore(refs: readonly ScannedReference[], pos: number): ScannedReference | undefined {
+  let lo = 0;
+  let hi = refs.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (refs[mid].from < pos) lo = mid + 1;
+    else hi = mid;
+  }
+  return refs[lo - 1];
+}
+
 /**
  * Builds the preview decorations for `ranges` only: the syntax tree is walked inside each range
  * and nothing outside them is decorated. Lines touched by the selection stay raw, but only while
- * the editor is `focused`. Pure, so it can be tested without a view.
+ * the editor is `focused`. A `steno:` reference is the exception: it renders as a chip unless a
+ * selection range overlaps its inside, whatever its line. Pure, so it can be tested without a view.
  */
 export function previewDecorations(
   state: EditorState,
@@ -125,6 +140,17 @@ export function previewDecorations(
         to: doc.lineAt(r.to).to,
       }));
   const raw = (from: number, to: number) => active.some((a) => a.from <= to && a.to >= from);
+  // References, sorted and disjoint: the scanner decides where they are, not the syntax tree,
+  // which reads `[a [b] c](…)` differently from the core.
+  const refs = referencesIn(state, ranges);
+  const insideRef = (from: number, to: number) => {
+    const r = lastBefore(refs, from + 1);
+    return !!r && to <= r.to;
+  };
+  const overlapsRef = (from: number, to: number) => {
+    const r = lastBefore(refs, to);
+    return !!r && r.to > from;
+  };
   const out: Range<Decoration>[] = [];
   // A node across two ranges is entered twice: decorate it once.
   const seen = new Set<string>();
@@ -163,6 +189,8 @@ export function previewDecorations(
       from: r.from,
       to: r.to,
       enter: (n) => {
+        // A reference's own nodes (its link, the marks of its label) are the chip's business.
+        if (refs.length && insideRef(n.from, n.to)) return false;
         const name = n.name;
         const heading = /^(ATX|Setext)Heading(\d)$/.exec(name);
         if (heading) {
@@ -196,7 +224,8 @@ export function previewDecorations(
             mark(n.from, n.to, dim);
             return;
           case 'Link':
-            if (!raw(n.from, n.to)) renderLink(n.node);
+            // A link around a reference stays as typed: it never opens, nor holds a chip.
+            if (!raw(n.from, n.to) && !overlapsRef(n.from, n.to)) renderLink(n.node);
             return;
           case 'QuoteMark':
             if (!raw(n.from, n.to)) {
@@ -234,6 +263,13 @@ export function previewDecorations(
       },
     });
   }
+
+  // A chip per reference, except where a selection range overlaps its inside (an empty cursor
+  // at its edge does not): there its raw text shows for editing.
+  const selected = focused ? state.selection.ranges : [];
+  for (const r of refs)
+    if (!selected.some((s) => s.from < r.to && s.to > r.from))
+      add(`c${r.from}`, referenceChip(state, r.ref, r.label).range(r.from, r.to));
 
   // `[label](url)` → only the label. A label whose URL may open is styled as a link and carries
   // the URL for the click handler; any other stays plain text.
@@ -294,7 +330,10 @@ const theme = EditorView.baseTheme({
   '.cm-md-dim': { color: 'var(--text-3)' },
 });
 
-/** The live preview: decorations over the visible ranges, link clicks, task checkboxes. */
+/**
+ * The live preview: decorations over the visible ranges, link clicks, task checkboxes, reference
+ * chips. Without `references()` (`references.ts`), a chip shows its typed label.
+ */
 export function livePreview(openLink: (url: string) => void): Extension {
   const plugin = ViewPlugin.fromClass(
     class {
@@ -308,6 +347,7 @@ export function livePreview(openLink: (url: string) => void): Extension {
           u.selectionSet ||
           u.viewportChanged ||
           u.focusChanged ||
+          referencesChanged(u) ||
           syntaxTree(u.startState) !== syntaxTree(u.state)
         )
           this.decorations = previewDecorations(u.state, u.view.visibleRanges, u.view.hasFocus);
@@ -319,7 +359,7 @@ export function livePreview(openLink: (url: string) => void): Extension {
         // On press, before the cursor moves into the line and shows it raw. The webview never
         // navigates: the label is a span, not an anchor.
         mousedown(e) {
-          if (e.button !== 0 || !(e.target instanceof Element)) return false;
+          if (e.button !== 0 || !(e.target instanceof Element) || e.target.closest('.cm-ref')) return false;
           const url = e.target.closest('.cm-link')?.getAttribute('data-url');
           if (url == null || !SAFE_LINK.test(url)) return false;
           e.preventDefault();
@@ -329,5 +369,5 @@ export function livePreview(openLink: (url: string) => void): Extension {
       },
     },
   );
-  return [plugin, syntaxHighlighting(highlight), theme];
+  return [plugin, syntaxHighlighting(highlight), theme, chipTheme];
 }

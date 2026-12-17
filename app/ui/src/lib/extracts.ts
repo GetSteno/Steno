@@ -49,10 +49,14 @@ export function extractOffset(e: Extract): string {
   return offset(e.t0);
 }
 
+/** The meeting page's transcript, opened at `segmentId` when there is one. */
+export function extractRouteOf(meetingId: string, segmentId: number | null): string {
+  return `/meetings/${meetingId}?tab=transcript${segmentId != null ? `&segment=${segmentId}` : ''}`;
+}
+
 /** The meeting page's transcript, opened at the extract's first sentence. */
 export function extractRoute(e: Extract): string {
-  const first = e.sentences[0];
-  return `/meetings/${e.meeting_id}?tab=transcript${first ? `&segment=${first.segment_id}` : ''}`;
+  return extractRouteOf(e.meeting_id, e.sentences[0]?.segment_id ?? null);
 }
 
 /** Saves the extract as text or Markdown: the "Save as…" window in the app, a download elsewhere. */

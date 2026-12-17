@@ -1,0 +1,367 @@
+// References in the note editor (`[label](steno:kind/id)`, issue #1092): each one shows as a chip
+// with its target's current title. The titles come from the host (`resolve_links`), asked for the
+// visible references only, in batches; until one answers, the chip shows the typed label. The
+// document is never changed here: chips are decorations drawn by the live preview.
+import { syntaxTree } from '@codemirror/language';
+import { Prec, StateEffect, StateField, type EditorState, type Extension } from '@codemirror/state';
+import {
+  Decoration,
+  EditorView,
+  ViewPlugin,
+  WidgetType,
+  keymap,
+  type ViewUpdate,
+} from '@codemirror/view';
+import { ICON_PATHS } from '../components/Icon.svelte';
+import { locale, t } from '../i18n.svelte';
+import { refKey, scanLine, type ScannedReference } from '../references';
+import type { LinkKind, LinkRef, LinkTarget, ResolvedLink } from '../types';
+
+/** What the editor asks of the screen that hosts it. */
+export type ReferenceHost = {
+  resolve(links: LinkRef[]): Promise<ResolvedLink[]>;
+  find(query: string, kinds: LinkKind[]): Promise<LinkTarget[]>;
+  createNote(title: string): Promise<number | null>;
+  open(r: ResolvedLink): void;
+  picked(t: LinkTarget): void;
+};
+
+/** Wait after a change before the visible references are resolved. */
+const RESOLVE_AFTER_MS = 150;
+/** Most references per `resolve` call (the core's bound). */
+const RESOLVE_BATCH = 500;
+
+/** Resolutions to add to the editor's (they replace earlier ones for the same reference). */
+export const setResolved = StateEffect.define<ResolvedLink[]>();
+/** Makes the resolver ask again for every visible reference (`refreshReferences`). */
+const resetResolved = StateEffect.define<null>();
+
+/** The last resolution of each reference, by `refKey`. */
+export const resolvedField = StateField.define<ReadonlyMap<string, ResolvedLink>>({
+  create: () => new Map(),
+  update(value, tr) {
+    let next: Map<string, ResolvedLink> | null = null;
+    for (const e of tr.effects)
+      if (e.is(setResolved))
+        for (const r of e.value) (next ??= new Map(value)).set(refKey(r), r);
+    return next ?? value;
+  },
+});
+
+/** Whether the update brought resolutions, so chips must be drawn again. */
+export function referencesChanged(u: ViewUpdate): boolean {
+  return u.transactions.some((tr) => tr.effects.some((e) => e.is(setResolved)));
+}
+
+/**
+ * The references of the lines touched by `ranges`, in document order, outside fenced code
+ * (read from the syntax tree). Each line goes through the same scanner as the core's, so a chip
+ * shows exactly where the core counts a reference.
+ */
+export function referencesIn(state: EditorState, ranges: readonly { from: number; to: number }[]): ScannedReference[] {
+  const doc = state.doc;
+  const tree = syntaxTree(state);
+  const out: ScannedReference[] = [];
+  let last = 0;
+  for (const r of ranges) {
+    const fences: { from: number; to: number }[] = [];
+    tree.iterate({
+      from: r.from,
+      to: r.to,
+      enter: (n) => {
+        if (n.name !== 'FencedCode') return;
+        fences.push({ from: n.from, to: n.to });
+        return false;
+      },
+    });
+    for (let pos = r.from; pos <= r.to; ) {
+      const line = doc.lineAt(pos);
+      pos = line.to + 1;
+      // Ranges are sorted: a line shared by two of them is read once.
+      if (line.number <= last) continue;
+      last = line.number;
+      if (fences.some((f) => f.from <= line.from && line.from <= f.to)) continue;
+      for (const ref of scanLine(line.text, line.from)) out.push(ref);
+    }
+  }
+  return out;
+}
+
+/** The distinct references inside `ranges`. */
+export function visibleReferences(state: EditorState, ranges: readonly { from: number; to: number }[]): LinkRef[] {
+  const seen = new Map<string, LinkRef>();
+  for (const r of referencesIn(state, ranges)) if (!seen.has(refKey(r.ref))) seen.set(refKey(r.ref), r.ref);
+  return [...seen.values()];
+}
+
+/** The reference at `pos` (inside or at an edge); the one starting there when two touch. */
+function referenceAt(state: EditorState, pos: number): ScannedReference | null {
+  const line = state.doc.lineAt(pos);
+  const refs = referencesIn(state, [{ from: line.from, to: line.to }]).filter((r) => r.from <= pos && pos <= r.to);
+  return refs.find((r) => r.from === pos) ?? refs[0] ?? null;
+}
+
+const ICONS: Record<LinkKind, string> = {
+  note: 'note',
+  meeting: 'calendar',
+  extract: 'paperclip',
+  person: 'user',
+  project: 'project',
+  action: 'actions',
+  decision: 'flag',
+};
+
+function kindLabel(kind: LinkKind): string {
+  switch (kind) {
+    case 'note':
+      return t('Note');
+    case 'meeting':
+      return t('Réunion');
+    case 'extract':
+      return t('Extrait');
+    case 'person':
+      return t('Personne');
+    case 'project':
+      return t('Projet');
+    case 'action':
+      return t('Action');
+    case 'decision':
+      return t('Décision');
+  }
+}
+
+/** « 12 mars »; `''` for a value that is not a date. */
+function dayMonth(iso: string): string {
+  const d = new Date(iso);
+  return Number.isFinite(d.getTime()) ? new Intl.DateTimeFormat(locale(), { day: 'numeric', month: 'long' }).format(d) : '';
+}
+
+function icon(name: string, cls: string): SVGSVGElement {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  for (const [k, v] of Object.entries({
+    class: cls,
+    width: '13',
+    height: '13',
+    viewBox: '0 0 24 24',
+    fill: 'none',
+    stroke: 'currentColor',
+    'stroke-width': '1.8',
+    'stroke-linecap': 'round',
+    'stroke-linejoin': 'round',
+    'aria-hidden': 'true',
+  }))
+    svg.setAttribute(k, v);
+  const path = document.createElementNS(ns, 'path');
+  path.setAttribute('d', ICON_PATHS[name] ?? '');
+  svg.appendChild(path);
+  return svg;
+}
+
+const sameResolution = (a: ResolvedLink | undefined, b: ResolvedLink | undefined) =>
+  a === b ||
+  (!!a &&
+    !!b &&
+    a.status === b.status &&
+    a.title === b.title &&
+    a.date === b.date &&
+    a.confidential === b.confidential);
+
+class ChipWidget extends WidgetType {
+  constructor(
+    readonly ref: LinkRef,
+    readonly label: string,
+    readonly resolved: ResolvedLink | undefined,
+  ) {
+    super();
+  }
+
+  eq(other: ChipWidget): boolean {
+    return (
+      other.ref.kind === this.ref.kind &&
+      other.ref.target === this.ref.target &&
+      other.label === this.label &&
+      sameResolution(other.resolved, this.resolved)
+    );
+  }
+
+  toDOM(): HTMLElement {
+    const { ref, label, resolved } = this;
+    const state = !resolved ? 'pending' : resolved.status === 'deleted' ? 'deleted' : resolved.status === 'not_in_report' ? 'moved' : null;
+    const span = document.createElement('span');
+    span.className = `cm-ref cm-ref-${ref.kind}${state ? ` cm-ref-${state}` : ''}`;
+    span.setAttribute('role', 'link');
+    span.setAttribute('data-ref', refKey(ref));
+    span.appendChild(icon(ICONS[ref.kind], 'cm-ref-icon'));
+
+    const title = document.createElement('span');
+    title.className = 'cm-ref-title';
+    title.textContent = resolved?.status === 'found' ? (resolved.title ?? label) : label;
+    span.appendChild(title);
+    const parts = [title.textContent];
+    const after = (cls: string, text: string) => {
+      const s = document.createElement('span');
+      s.className = cls;
+      s.textContent = text;
+      span.appendChild(s);
+      parts.push(text);
+    };
+    if (resolved?.status === 'found' && ref.kind === 'meeting' && resolved.date) {
+      const day = dayMonth(resolved.date);
+      if (day) after('cm-ref-date', `· ${day}`);
+    }
+    if (state === 'deleted') after('cm-ref-status', t('Supprimé'));
+    if (state === 'moved') after('cm-ref-status', t('Plus dans le compte rendu'));
+    if (resolved?.confidential) span.appendChild(icon('lock', 'cm-ref-lock'));
+    span.setAttribute('aria-label', t('{kind} : {title}', { kind: kindLabel(ref.kind), title: parts.join(' ') }));
+    return span;
+  }
+
+  // Presses reach the editor's handlers (`references`), which open the chip or edit it.
+  ignoreEvent(): boolean {
+    return false;
+  }
+}
+
+/** A chip in place of a reference: its target's current title, or `label` until it is known. */
+export function referenceChip(state: EditorState, ref: LinkRef, label: string): Decoration {
+  const resolved = state.field(resolvedField, false)?.get(refKey(ref));
+  return Decoration.replace({ widget: new ChipWidget(ref, label, resolved) });
+}
+
+/** The chips' look, in the app's colors. */
+export const chipTheme = EditorView.baseTheme({
+  '.cm-ref': {
+    display: 'inline-flex',
+    alignItems: 'baseline',
+    gap: '4px',
+    maxWidth: '100%',
+    padding: '0 6px',
+    border: '1px solid var(--line)',
+    borderRadius: '6px',
+    backgroundColor: 'var(--accent-soft-2)',
+    color: 'var(--text)',
+    cursor: 'pointer',
+    lineHeight: '1.45',
+  },
+  '.cm-ref svg': { flex: 'none', alignSelf: 'center', color: 'var(--text-2)' },
+  '.cm-ref-title': { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
+  '.cm-ref-date, .cm-ref-status': { color: 'var(--text-2)', whiteSpace: 'nowrap' },
+  '.cm-ref-pending': { backgroundColor: 'transparent', color: 'var(--text-2)' },
+  '.cm-ref-deleted': { backgroundColor: 'transparent' },
+  '.cm-ref-deleted .cm-ref-title': { textDecoration: 'line-through', color: 'var(--text-2)' },
+});
+
+/**
+ * A press or Mod-Enter on a reference: opens a target that exists (`not_in_report` too: its
+ * meeting's summary). With Mod, or for a target gone or not known yet, the cursor moves into the
+ * reference so its text shows for editing; nothing opens.
+ */
+function activate(view: EditorView, host: ReferenceHost, r: ScannedReference, mod: boolean): void {
+  const resolved = view.state.field(resolvedField, false)?.get(refKey(r.ref));
+  if (!mod && resolved && (resolved.status === 'found' || resolved.status === 'not_in_report')) {
+    host.open(resolved);
+    return;
+  }
+  view.dispatch({ selection: { anchor: r.from + 1 }, scrollIntoView: true });
+  view.focus();
+}
+
+/** The references extension: resolutions, the resolver, opening by press and by Mod-Enter. */
+export function references(host: ReferenceHost): Extension {
+  const resolver = ViewPlugin.fromClass(
+    class {
+      timer: ReturnType<typeof setTimeout> | null = null;
+      /** Asked for, answered or given by `setResolved`: not asked again until a refresh. */
+      requested = new Set<string>();
+      generation = 0;
+      destroyed = false;
+
+      constructor(readonly view: EditorView) {
+        this.schedule();
+      }
+
+      update(u: ViewUpdate) {
+        let reset = false;
+        for (const tr of u.transactions)
+          for (const e of tr.effects) {
+            if (e.is(setResolved)) for (const r of e.value) this.requested.add(refKey(r));
+            if (e.is(resetResolved)) {
+              this.requested.clear();
+              this.generation++;
+              reset = true;
+            }
+          }
+        if (reset || u.docChanged || u.viewportChanged || u.focusChanged) this.schedule();
+      }
+
+      schedule() {
+        if (this.timer === null)
+          this.timer = setTimeout(() => {
+            this.timer = null;
+            this.collect();
+          }, RESOLVE_AFTER_MS);
+      }
+
+      collect() {
+        if (this.destroyed) return;
+        const todo = visibleReferences(this.view.state, this.view.visibleRanges).filter((r) => !this.requested.has(refKey(r)));
+        const generation = this.generation;
+        for (let i = 0; i < todo.length; i += RESOLVE_BATCH) {
+          const batch = todo.slice(i, i + RESOLVE_BATCH);
+          for (const r of batch) this.requested.add(refKey(r));
+          host.resolve(batch).then(
+            (links) => {
+              if (!this.destroyed && generation === this.generation && links.length)
+                this.view.dispatch({ effects: setResolved.of(links) });
+            },
+            () => {
+              // Asked again at the next change.
+              if (generation === this.generation) for (const r of batch) this.requested.delete(refKey(r));
+            },
+          );
+        }
+      }
+
+      destroy() {
+        this.destroyed = true;
+        if (this.timer !== null) clearTimeout(this.timer);
+      }
+    },
+  );
+
+  const openAtCursor = (view: EditorView): boolean => {
+    const r = referenceAt(view.state, view.state.selection.main.head);
+    if (!r) return false;
+    activate(view, host, r, false);
+    return true;
+  };
+
+  return [
+    resolvedField,
+    resolver,
+    // Chips are not tab stops (the editor's content is the only one): this is the keyboard path.
+    Prec.high(keymap.of([{ key: 'Mod-Enter', run: openAtCursor }])),
+    EditorView.domEventHandlers({
+      mousedown(e, view) {
+        if (e.button !== 0 || !(e.target instanceof Element)) return false;
+        const chip = e.target.closest('.cm-ref');
+        if (!chip || !view.contentDOM.contains(chip)) return false;
+        const r = referenceAt(view.state, view.posAtDOM(chip));
+        if (!r) return false;
+        e.preventDefault();
+        // ⌘ on macOS, Ctrl elsewhere; both are accepted, as by the app's other handlers.
+        activate(view, host, r, e.metaKey || e.ctrlKey);
+        return true;
+      },
+    }),
+  ];
+}
+
+/**
+ * Forgets every resolution and resolves the visible references again (a title changed). Chips
+ * keep showing what they showed until the new answer comes, so they do not flicker.
+ */
+export function refreshReferences(view: EditorView): void {
+  view.dispatch({ effects: resetResolved.of(null) });
+}

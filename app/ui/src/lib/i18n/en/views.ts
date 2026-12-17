@@ -853,5 +853,10 @@ const en: Record<string, string> = {
   'Italique': 'Italic',
   'Barré': 'Strikethrough',
   'Lien': 'Link',
+  'Action': 'Action',
+  'Décision': 'Decision',
+  'Supprimé': 'Deleted',
+  'Plus dans le compte rendu': 'No longer in the summary',
+  '{kind} : {title}': '{kind}: {title}',
 };
 export default en;

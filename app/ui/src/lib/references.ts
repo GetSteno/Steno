@@ -1,0 +1,391 @@
+// `steno:` references in note bodies: the TypeScript mirror of the core's grammar and scanner
+// (`crates/steno-core/src/inbound/links.rs`, `docs/contracts.md` §9). Both pass the shared tables
+// in `fixtures/references/`. Offsets are UTF-16 (JavaScript strings); the length limits are in
+// UTF-8 bytes, as in the core.
+import { extractRouteOf } from './extracts';
+import type { LinkKind, LinkRef, ResolvedLink } from './types';
+
+export const LINK_KINDS: readonly LinkKind[] = ['note', 'meeting', 'extract', 'person', 'project', 'action', 'decision'];
+
+/** Longest whole destination, in bytes. */
+const MAX_ADDRESS = 512;
+/** Longest raw label, in bytes. */
+const MAX_LABEL = 1_000;
+/** Longest person key, in characters, once decoded. */
+const MAX_PERSON = 200;
+const MAX_ID = '9223372036854775807';
+
+/** A reference found in a text. */
+export type ScannedReference = {
+  /** The whole `[label](dest)` (or `![label](dest)`). */
+  from: number;
+  to: number;
+  /** The raw text between the brackets. */
+  labelFrom: number;
+  labelTo: number;
+  /** The label, unescaped. */
+  label: string;
+  ref: LinkRef;
+  embed: boolean;
+};
+
+const BACKSLASH = 0x5c;
+const BACKTICK = 0x60;
+const OPEN = 0x5b;
+const CLOSE = 0x5d;
+const PAREN_OPEN = 0x28;
+const PAREN_CLOSE = 0x29;
+const BANG = 0x21;
+
+/** Rust's `u8::is_ascii_punctuation`. */
+const punct = (c: number) => (c >= 33 && c <= 47) || (c >= 58 && c <= 64) || (c >= 91 && c <= 96) || (c >= 123 && c <= 126);
+/** Rust's `char::is_whitespace` (the Unicode `White_Space` property). */
+const WHITESPACE = /[\t-\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]/;
+const ONLY_WHITESPACE = /^[\t-\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]*$/;
+/** Rust's `char::is_control` (general category Cc). */
+const CONTROL = /[\u0000-\u001f\u007f-\u009f]/;
+
+/** UTF-8 length of one UTF-16 code unit (a surrogate counts half of its pair's 4 bytes). */
+const unitBytes = (c: number) => (c < 0x80 ? 1 : c < 0x800 || (c >= 0xd800 && c <= 0xdfff) ? 2 : 3);
+
+function utf8Length(s: string, from = 0, to = s.length): number {
+  let n = 0;
+  for (let i = from; i < to; i++) n += unitBytes(s.charCodeAt(i));
+  return n;
+}
+
+/** A positive decimal id: digits only, no leading zero, within `i64`. */
+const validId = (s: string) => /^[1-9][0-9]*$/.test(s) && (s.length < MAX_ID.length || (s.length === MAX_ID.length && s <= MAX_ID));
+const validMeetingId = (s: string) => /^[A-Za-z0-9_-]{1,128}$/.test(s);
+
+function hex(b: number | undefined): number | null {
+  if (b === undefined) return null;
+  if (b >= 0x30 && b <= 0x39) return b - 0x30;
+  if (b >= 0x61 && b <= 0x66) return b - 0x61 + 10;
+  if (b >= 0x41 && b <= 0x46) return b - 0x41 + 10;
+  return null;
+}
+
+function percentDecode(s: string): string | null {
+  const bytes = new TextEncoder().encode(s);
+  const out: number[] = [];
+  for (let i = 0; i < bytes.length; ) {
+    if (bytes[i] === 0x25) {
+      const hi = hex(bytes[i + 1]);
+      const lo = hex(bytes[i + 2]);
+      if (hi === null || lo === null) return null;
+      out.push((hi << 4) | lo);
+      i += 3;
+    } else out.push(bytes[i++]);
+  }
+  try {
+    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(new Uint8Array(out));
+  } catch {
+    return null;
+  }
+}
+
+function percentEncode(s: string): string {
+  let out = '';
+  for (const b of new TextEncoder().encode(s)) {
+    const c = String.fromCharCode(b);
+    out += /[A-Za-z0-9\-._~]/.test(c) ? c : `%${b.toString(16).toUpperCase().padStart(2, '0')}`;
+  }
+  return out;
+}
+
+/** Whether `target` is the canonical, valid target of `kind`. */
+function validTarget(kind: LinkKind, target: string): boolean {
+  switch (kind) {
+    case 'note':
+    case 'extract':
+    case 'project':
+      return validId(target);
+    case 'meeting':
+      return validMeetingId(target);
+    case 'action':
+    case 'decision': {
+      const at = target.indexOf('/');
+      return at >= 0 && validMeetingId(target.slice(0, at)) && validId(target.slice(at + 1));
+    }
+    case 'person': {
+      const n = [...target].length;
+      return n >= 1 && n <= MAX_PERSON && !CONTROL.test(target);
+    }
+  }
+}
+
+/** Parses a whole link destination (`steno:meeting/…`). `null` when it is not a valid address. */
+export function parseAddress(url: string): LinkRef | null {
+  if (!url.startsWith('steno:') || utf8Length(url) > MAX_ADDRESS) return null;
+  const rest = url.slice('steno:'.length);
+  const at = rest.indexOf('/');
+  if (at < 0) return null;
+  const kind = LINK_KINDS.find((k) => k === rest.slice(0, at));
+  if (!kind) return null;
+  const raw = rest.slice(at + 1);
+  const target = kind === 'person' ? percentDecode(raw) : raw;
+  return target !== null && validTarget(kind, target) ? { kind, target } : null;
+}
+
+/** The address of a reference: the inverse of [`parseAddress`]. */
+export function formatAddress(r: LinkRef): string {
+  return `steno:${r.kind}/${r.kind === 'person' ? percentEncode(r.target) : r.target}`;
+}
+
+/** Puts a backslash before `\`, `[` and `]`. */
+export function escapeLabel(s: string): string {
+  return s.replace(/[\\[\]]/g, '\\$&');
+}
+
+function unescapeLabel(raw: string): string {
+  let out = '';
+  for (let i = 0; i < raw.length; i++) {
+    if (raw.charCodeAt(i) === BACKSLASH && i + 1 < raw.length && punct(raw.charCodeAt(i + 1))) i++;
+    out += raw[i];
+  }
+  return out;
+}
+
+/** `kind/target`: the key of a reference in maps and sets. */
+export function refKey(r: LinkRef): string {
+  return `${r.kind}/${r.target}`;
+}
+
+/** First index of the sorted `starts` that is not below `at`. */
+function partitionPoint(starts: number[], at: number): number {
+  let lo = 0;
+  let hi = starts.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (starts[mid] < at) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+/**
+ * A line being scanned, with its bracket and backtick indexes built once so every scan of the
+ * line stays linear (as `Line` in the core).
+ */
+class Line {
+  /** For each `[` a backslash does not escape, the offset of its matching `]`; -1 when none. */
+  private readonly matches: Int32Array;
+  /** The starts of the maximal backtick runs, by run length, in increasing order. */
+  private readonly runs = new Map<number, number[]>();
+
+  constructor(
+    private readonly text: string,
+    private readonly start: number,
+  ) {
+    const n = text.length;
+    this.matches = new Int32Array(n).fill(-1);
+    const open: number[] = [];
+    for (let i = 0; i < n; i++) {
+      const c = text.charCodeAt(i);
+      if (c === BACKSLASH && i + 1 < n && punct(text.charCodeAt(i + 1))) i++;
+      else if (c === OPEN) open.push(i);
+      else if (c === CLOSE) {
+        const o = open.pop();
+        if (o !== undefined) this.matches[o] = i;
+      }
+    }
+    for (let i = 0; i < n; ) {
+      if (text.charCodeAt(i) !== BACKTICK) {
+        i++;
+        continue;
+      }
+      const run = this.runAt(i);
+      const starts = this.runs.get(run);
+      if (starts) starts.push(i);
+      else this.runs.set(run, [i]);
+      i += run;
+    }
+  }
+
+  private runAt(i: number): number {
+    let j = i;
+    while (j < this.text.length && this.text.charCodeAt(j) === BACKTICK) j++;
+    return j - i;
+  }
+
+  /**
+   * Tries to read a reference whose `[` is at `open` (`start` is the `!` when embedded). With
+   * `checkLabel`, a candidate whose label itself holds a reference is not one (a link cannot
+   * contain a link): the caller goes on inside the label and finds the inner one.
+   */
+  private parseAt(start: number, open: number, embed: boolean, checkLabel: boolean): [ScannedReference, number] | null {
+    const text = this.text;
+    const close = this.matches[open];
+    const labelStart = open + 1;
+    if (close < 0) return null;
+    // More code units than `MAX_LABEL` is always more bytes; otherwise count the bytes.
+    if (close - labelStart > MAX_LABEL || utf8Length(text, labelStart, close) > MAX_LABEL) return null;
+    if (close + 1 >= text.length || text.charCodeAt(close + 1) !== PAREN_OPEN) return null;
+    const destStart = close + 2;
+    // The destination is searched within its length limit only (`MAX_ADDRESS + 1` bytes).
+    let destEnd = -1;
+    for (let j = destStart, bytes = 0; j < text.length && bytes <= MAX_ADDRESS; j++) {
+      const c = text.charCodeAt(j);
+      if (c === PAREN_CLOSE) {
+        destEnd = j;
+        break;
+      }
+      // `(`, `<`, `>`, space, tab, CR, vertical tab, form feed.
+      if (c === PAREN_OPEN || c === 0x3c || c === 0x3e || c === 0x20 || c === 0x09 || c === 0x0d || c === 0x0b || c === 0x0c)
+        return null;
+      bytes += unitBytes(c);
+    }
+    if (destEnd < 0) return null;
+    const dest = text.slice(destStart, destEnd);
+    if (WHITESPACE.test(dest)) return null;
+    const ref = parseAddress(dest);
+    if (!ref) return null;
+    const raw = text.slice(labelStart, close);
+    if (checkLabel && raw.includes('[') && this.holdsReference(labelStart, close)) return null;
+    const end = destEnd + 1;
+    return [
+      {
+        from: this.start + start,
+        to: this.start + end,
+        labelFrom: this.start + labelStart,
+        labelTo: this.start + close,
+        label: unescapeLabel(raw),
+        ref,
+        embed,
+      },
+      end,
+    ];
+  }
+
+  /**
+   * Reads the references lying within `text[from, to)`, in order, and gives each to `found`
+   * until it returns `false`. With `checkLabels`, a candidate whose label holds a reference is
+   * skipped and the scan goes on inside its label.
+   */
+  scan(from: number, to: number, checkLabels: boolean, found: (r: ScannedReference) => boolean): void {
+    const text = this.text;
+    let i = from;
+    while (i < to) {
+      const c = text.charCodeAt(i);
+      let candidate: [ScannedReference, number] | null = null;
+      if (c === BACKSLASH && i + 1 < text.length && punct(text.charCodeAt(i + 1))) {
+        i += 2;
+        continue;
+      } else if (c === BACKTICK) {
+        const n = this.runAt(i);
+        const after = i + n;
+        const starts = this.runs.get(n);
+        const closer = starts?.[partitionPoint(starts, after)];
+        i = closer !== undefined ? closer + n : after;
+        continue;
+      } else if (c === BANG && text.charCodeAt(i + 1) === OPEN) candidate = this.parseAt(i, i + 1, true, checkLabels);
+      else if (c === OPEN) candidate = this.parseAt(i, i, false, checkLabels);
+      if (candidate && candidate[1] <= to) {
+        if (!found(candidate[0])) return;
+        i = candidate[1];
+      } else i++;
+    }
+  }
+
+  /** Whether `text[from, to)` holds a reference. */
+  private holdsReference(from: number, to: number): boolean {
+    let any = false;
+    this.scan(from, to, false, () => {
+      any = true;
+      return false;
+    });
+    return any;
+  }
+}
+
+/** The references of one line of text (no fence handling), at `start` in the whole text. */
+export function scanLine(text: string, start = 0): ScannedReference[] {
+  const out: ScannedReference[] = [];
+  new Line(text, start).scan(0, text.length, true, (r) => {
+    out.push(r);
+    return true;
+  });
+  return out;
+}
+
+type Fence = { char: number; run: number };
+
+/** Leading spaces of a line, when there are at most 3 of them (a fence's indentation). */
+function indent(line: string): number | null {
+  let n = 0;
+  while (n < line.length && line.charCodeAt(n) === 0x20) n++;
+  return n > 3 ? null : n;
+}
+
+function fenceOpen(line: string): Fence | null {
+  const at = indent(line);
+  if (at === null) return null;
+  const char = line.charCodeAt(at);
+  if (char !== BACKTICK && char !== 0x7e) return null;
+  let end = at;
+  while (end < line.length && line.charCodeAt(end) === char) end++;
+  const run = end - at;
+  if (run < 3 || (char === BACKTICK && line.includes('`', end))) return null;
+  return { char, run };
+}
+
+function fenceClose(line: string, fence: Fence): boolean {
+  const at = indent(line);
+  if (at === null) return false;
+  let end = at;
+  while (end < line.length && line.charCodeAt(end) === fence.char) end++;
+  return end - at >= fence.run && ONLY_WHITESPACE.test(line.slice(end));
+}
+
+/** The references of a text, in document order. Fenced code blocks and inline code are skipped. */
+export function scanReferences(text: string): ScannedReference[] {
+  const out: ScannedReference[] = [];
+  let fence: Fence | null = null;
+  for (let start = 0; start <= text.length; ) {
+    const nl = text.indexOf('\n', start);
+    const end = nl < 0 ? text.length : nl;
+    const line = text.slice(start, end);
+    if (fence) {
+      if (fenceClose(line, fence)) fence = null;
+    } else {
+      fence = fenceOpen(line);
+      if (!fence) for (const r of scanLine(line, start)) out.push(r);
+    }
+    if (nl < 0) break;
+    start = nl + 1;
+  }
+  return out;
+}
+
+/** The text with every reference replaced by its unescaped label (what search reads). */
+export function referenceText(markdown: string): string {
+  let out = '';
+  let last = 0;
+  for (const r of scanReferences(markdown)) {
+    out += markdown.slice(last, r.from) + r.label;
+    last = r.to;
+  }
+  return out + markdown.slice(last);
+}
+
+/** Where a chip leads in the app; `null` for a target that is gone. */
+export function referenceRoute(r: ResolvedLink): string | null {
+  if (r.status === 'deleted') return null;
+  // An action or a decision is shown in its meeting's summary; one a newer summary replaced too.
+  const meetingOf = () => r.meeting_id ?? r.target.split('/')[0];
+  if (r.status === 'not_in_report' || r.kind === 'action' || r.kind === 'decision')
+    return `/meetings/${meetingOf()}?tab=report`;
+  switch (r.kind) {
+    case 'note':
+      return `/notes/${r.target}`;
+    case 'meeting':
+      return `/meetings/${r.target}`;
+    case 'extract':
+      return r.meeting_id ? extractRouteOf(r.meeting_id, r.segment_id) : null;
+    case 'person':
+      return `/people/${encodeURIComponent(r.person_key ?? r.target)}`;
+    case 'project':
+      return `/projects/${r.target}`;
+  }
+}

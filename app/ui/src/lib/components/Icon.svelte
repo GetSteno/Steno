@@ -65,6 +65,8 @@
     phone: 'M7.2 4.5h2.3l1.4 3.6-1.9 1.3a9.5 9.5 0 0 0 5.6 5.6l1.3-1.9 3.6 1.4v2.3a1.9 1.9 0 0 1-2.1 1.9C10.6 18.2 5.8 13.4 5.3 6.6a1.9 1.9 0 0 1 1.9-2.1z',
   };
   export type IconName = keyof typeof P;
+  /** The stroke paths, for icons drawn outside Svelte (the note editor's chips). */
+  export const ICON_PATHS: Readonly<Record<string, string>> = P;
 </script>
 
 <script lang="ts">
