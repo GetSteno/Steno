@@ -72,13 +72,23 @@
     if (tag) f.tag = tag;
     return f;
   }
+  /**
+   * The query the list shown answers: patches and the next page follow it, not what is typed or
+   * chosen meanwhile (the search waits for its debounce, a filter for its answer).
+   */
+  let shown: { filter: MemoFilter; ranked: boolean } = { filter: {}, ranked: false };
   async function load(announceResult = false) {
     const my = ++seq;
+    // A page read for the previous list is dropped (`my !== seq`): the new list asks for its own.
+    more = null;
+    const f = filter();
+    const ranked = !!f.query;
     try {
       // A search comes best match first (the 200 best at most, no next page); otherwise the most
       // recently updated first.
-      const page = await api.listMemoSummaries({ ...filter(), limit: PAGE_SIZE, ranked: !!query.trim() });
+      const page = await api.listMemoSummaries({ ...f, limit: PAGE_SIZE, ranked });
       if (my !== seq) return;
+      shown = { filter: f, ranked };
       list = page.memos;
       next = page.next;
       if (announceResult) {
@@ -102,20 +112,22 @@
     // After the last row shown rather than the core's cursor: a patch may have moved that row up,
     // and a note between the two would then never be shown.
     const last = list[list.length - 1];
-    more = (async () => {
+    const reading: Promise<void> = (async () => {
       try {
-        const page = await api.listMemoSummaries({ ...filter(), limit: PAGE_SIZE, after: { updated_at: last.updated_at, id: last.id } });
+        const page = await api.listMemoSummaries({ ...shown.filter, limit: PAGE_SIZE, after: { updated_at: last.updated_at, id: last.id } });
         if (my !== seq) return;
-        const shown = new Set(list.map((m) => m.id));
-        list = [...list, ...page.memos.filter((m) => !shown.has(m.id))];
+        const ids = new Set(list.map((m) => m.id));
+        list = [...list, ...page.memos.filter((m) => !ids.has(m.id))];
         next = page.next;
       } catch (e) {
         if (my === seq) toastError(e);
       } finally {
-        more = null;
+        // A reload may have started another list's page meanwhile: that one stays.
+        if (more === reading) more = null;
       }
     })();
-    return more;
+    more = reading;
+    return reading;
   }
 
   /** Loads the next page when the end of the list comes into view. */
@@ -128,11 +140,12 @@
     return () => io.disconnect();
   }
 
-  /** Whether a note belongs in the list under the filters chosen (the text query aside). */
+  /** Whether a note belongs in the list shown under its filters (the text query aside). */
   function matchesFilter(m: MemoSummary): boolean {
-    if (project === 'none' && m.project_id !== null) return false;
-    if (project !== 'all' && project !== 'none' && m.project_id !== Number(project)) return false;
-    return !tag || m.tags.some((x) => tagKey(x) === tagKey(tag));
+    const f = shown.filter;
+    if (f.noProject && m.project_id !== null) return false;
+    if (f.projectId !== undefined && m.project_id !== f.projectId) return false;
+    return !f.tag || m.tags.some((x) => tagKey(x) === tagKey(f.tag ?? ''));
   }
 
   $effect(() => {
@@ -154,9 +167,15 @@
   let tagsTimer: ReturnType<typeof setTimeout> | undefined;
   /** One note changed: its row is patched (a search keeps its order and never gains a row). */
   function memosChanged(ev: MemosChanged) {
-    const patched = applyMemoChange(list, ev, { keep: matchesFilter, order: query.trim() ? 'fixed' : 'recent', complete: next === null });
+    const patched = applyMemoChange(list, ev, { keep: matchesFilter, order: shown.ranked ? 'fixed' : 'recent', complete: next === null });
     if (!patched) return scheduleReload();
     list = patched;
+    // Every row loaded left the list while older notes remain: neither the sentinel nor the button
+    // shows on an empty list, so the list is read again (a skeleton meanwhile, not « no note »).
+    if (!list.length && next) {
+      loading = true;
+      return scheduleReload();
+    }
     // A body change leaves the tags alone.
     if (ev.change !== 'body') {
       clearTimeout(tagsTimer);
@@ -185,6 +204,14 @@
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
     const links = rows();
     const i = links.indexOf(document.activeElement as HTMLAnchorElement);
+    // Not on a row: on « Afficher les notes plus anciennes », up goes to the last row; down stays.
+    if (i < 0) {
+      if (e.key === 'ArrowUp' && (e.target as Element | null)?.closest('.more') && links.length) {
+        e.preventDefault();
+        go(links[links.length - 1]);
+      }
+      return;
+    }
     // Down from the last row loaded: the next page first, then the row after it.
     if (e.key === 'ArrowDown' && i >= 0 && i === links.length - 1 && next) {
       e.preventDefault();

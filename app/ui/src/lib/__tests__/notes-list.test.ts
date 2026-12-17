@@ -300,6 +300,101 @@ describe('Notes list', () => {
     expect(more()).toBeUndefined();
   });
 
+  it('a page emptied by patches reads the list again instead of saying no note matches', async () => {
+    // Every note carries the tag; the core answers by tag, without the notes untagged meanwhile.
+    const untagged = new Set<number>();
+    mocks.listMemoSummaries.mockImplementation(async (f: MemoFilter = {}) => {
+      const page = paged({ ...f, ranked: false });
+      if (!f.tag) return page;
+      const all = many.filter((m) => !untagged.has(m.id));
+      const a = f.after;
+      const rest = a ? all.filter((m) => m.updated_at < a.updated_at || (m.updated_at === a.updated_at && m.id < a.id)) : all;
+      const memos = rest.slice(0, f.limit ?? 50);
+      const last = memos.at(-1);
+      return { memos, next: rest.length > memos.length && last ? { updated_at: last.updated_at, id: last.id } : null, total: all.length };
+    });
+    await open();
+    choose(target.querySelector<HTMLSelectElement>('select[aria-label="Étiquette"]')!, 'idée');
+    await settle();
+    expect(titles()).toHaveLength(50);
+    // The tag is removed from the 50 notes loaded, one by one.
+    for (const m of many.slice(0, 50)) {
+      untagged.add(m.id);
+      emitMemos({ id: m.id, change: 'meta', memo: { ...m, tags: [] } });
+    }
+    flushSync();
+    expect(target.querySelector('.mlist .empty')).toBeNull();
+    await settle(450);
+    expect(titles()).toHaveLength(50);
+    expect(titles()[0]).toBe('Note numéro 70');
+    expect([...target.querySelectorAll('button')].some((b) => b.textContent?.includes('Afficher les notes plus anciennes'))).toBe(true);
+  });
+
+  it('within the search debounce, a patch follows the order of the list shown, not the query typed', async () => {
+    await open();
+    mocks.listMemoSummaries.mockImplementation(async (f: MemoFilter = {}): Promise<MemoPage> =>
+      f.query ? { memos: [seedSummary(4), seedSummary(2), seedSummary(1)], next: null, total: 3 } : { memos: [seedSummary(1), seedSummary(2)], next: null, total: 2 });
+    const field = target.querySelector<HTMLInputElement>('input[type="search"]')!;
+    field.value = 'budget';
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+    await settle(300);
+    expect(titles()).toEqual(['Idées pour la reprise sur erreur', 'Atelier du jeudi', 'Pistes pour la réservation de salles']);
+    // The query is cleared: until the debounce reads the list again, the ranked results stay ranked.
+    field.value = '';
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+    emitMemos({ id: 3, change: 'body', memo: seedSummary(3, { updated_at: new Date().toISOString() }) });
+    flushSync();
+    expect(titles()).toEqual(['Idées pour la reprise sur erreur', 'Atelier du jeudi', 'Pistes pour la réservation de salles']);
+  });
+
+  it('the next page follows the list shown, not a query still being typed', async () => {
+    mocks.listMemoSummaries.mockImplementation(async (f?: MemoFilter) => paged(f));
+    await open();
+    const field = target.querySelector<HTMLInputElement>('input[type="search"]')!;
+    field.value = 'atelier';
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+    reachEnd();
+    await settle();
+    expect(afterCalls()).toHaveLength(1);
+    expect(afterCalls()[0][0]).not.toHaveProperty('query');
+  });
+
+  it('a new list asks for its own next page even while the previous list\'s page is being read', async () => {
+    let release: (p: MemoPage) => void = () => {};
+    mocks.listMemoSummaries.mockImplementation(async (f: MemoFilter = {}) => (f.after && !f.projectId ? new Promise<MemoPage>((r) => (release = r)) : paged(f)));
+    await open();
+    reachEnd();
+    await settle();
+    expect(afterCalls()).toHaveLength(1);
+    choose(target.querySelector<HTMLSelectElement>('select[aria-label="Projet"]')!, '1');
+    await settle();
+    reachEnd();
+    await settle();
+    expect(afterCalls()).toHaveLength(2);
+    expect(afterCalls()[1][0]).toEqual(expect.objectContaining({ projectId: 1 }));
+    // The old page, read for the previous list, is dropped.
+    release(paged({ after: afterCalls()[0][0].after }));
+    await settle();
+    expect(titles()).toHaveLength(100);
+    expect(new Set(titles()).size).toBe(100);
+  });
+
+  it('arrow keys on « Afficher les notes plus anciennes »: up opens the last row, down stays', async () => {
+    mocks.listMemoSummaries.mockImplementation(async (f?: MemoFilter) => paged(f));
+    await open();
+    const rows = () => [...target.querySelectorAll<HTMLAnchorElement>('.mlist a.mitem')];
+    const button = [...target.querySelectorAll('button')].find((b) => b.textContent?.includes('Afficher les notes plus anciennes'))!;
+    button.focus();
+    button.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
+    await settle();
+    expect(document.activeElement).toBe(button);
+    expect(afterCalls()).toHaveLength(0);
+    button.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true }));
+    await settle();
+    expect(document.activeElement).toBe(rows()[49]);
+    expect(router.route.path).toBe('/notes/71');
+  });
+
   it('the result count says the total', async () => {
     mocks.listMemoSummaries.mockImplementation(async (f?: MemoFilter) => paged(f));
     await open();
