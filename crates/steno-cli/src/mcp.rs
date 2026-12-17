@@ -780,6 +780,28 @@ mod tests {
         assert_eq!(got["body"], "[Point budget Cygne](steno:meeting/m1) avec Inès, Disparue, [Envoi](steno:meeting/m1).");
     }
 
+    /// The second wall: in a public note, an action a new summary replaced, of a meeting made
+    /// confidential behind the core's back, reads as its label only. No `steno:meeting/<id>` (a
+    /// meeting id holds the words of its title).
+    #[test]
+    fn a_replaced_action_of_a_confidential_meeting_is_its_label_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("steno.db");
+        let db = Db::open(&path).unwrap();
+        let core = steno_core::core::Core::new(db.clone(), Default::default()).unwrap();
+        let id = "2026-03-12-1000-point-budget-cygne";
+        db.insert_meeting(&meeting(id, "Point budget Cygne")).unwrap();
+        db.replace_decisions_actions(id, &[], &[NewAction { owner: None, text: "Envoyer le budget".into(), due: None }]).unwrap();
+        let action = db.actions(id).unwrap()[0].id;
+        let note = memo(&core, "Suivi", &format!("[Envoi](steno:action/{id}/{action}), puis [Point](steno:meeting/{id})."));
+        db.replace_decisions_actions(id, &[], &[]).unwrap();
+        let raw = rusqlite::Connection::open(&path).unwrap();
+        raw.execute("UPDATE meetings SET confidential=1 WHERE id=?1", [id]).unwrap();
+        assert!(!db.memo(note.id).unwrap().unwrap().confidential, "the note's own flag was left as it was");
+        let got = call_tool(&db, "get_note", &json!({"id": note.id})).unwrap();
+        assert_eq!(got["body"], "Envoi, puis Point.");
+    }
+
     #[test]
     fn list_notes_first_line_has_labels_not_addresses() {
         let db = Db::open_in_memory().unwrap();

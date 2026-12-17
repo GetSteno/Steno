@@ -187,5 +187,17 @@
     "body": "`[a](steno:note/1)\\`",
     "refs": [],
     "search_text": "`[a](steno:note/1)\\`"
+  },
+  {
+    "body": "[voir [Budget gelé](steno:meeting/2026-03-12-1000-daily-cygne)](steno:note/2) ensuite",
+    "refs": [
+      {
+        "label": "Budget gelé",
+        "kind": "meeting",
+        "target": "2026-03-12-1000-daily-cygne",
+        "embed": false
+      }
+    ],
+    "search_text": "[voir Budget gelé](steno:note/2) ensuite"
   }
 ]

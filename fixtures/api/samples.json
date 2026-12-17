@@ -2806,7 +2806,7 @@
       "date": "2026-03-02T09:00:00+01:00",
       "kind": "extract",
       "meeting_id": "m1",
-      "person_key": "ines garnier",
+      "person_key": null,
       "segment_id": 12,
       "status": "found",
       "target": "4",
@@ -2814,13 +2814,24 @@
     },
     {
       "confidential": false,
+      "date": "2026-03-02T09:00:00+01:00",
+      "kind": "person",
+      "meeting_id": null,
+      "person_key": "ines garnier",
+      "segment_id": null,
+      "status": "found",
+      "target": "ines",
+      "title": "Inès Garnier"
+    },
+    {
+      "confidential": false,
       "date": null,
-      "kind": "extract",
+      "kind": "meeting",
       "meeting_id": null,
       "person_key": null,
       "segment_id": null,
-      "status": "found",
-      "target": "4",
+      "status": "deleted",
+      "target": "m2",
       "title": null
     }
   ],

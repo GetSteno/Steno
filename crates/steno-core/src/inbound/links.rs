@@ -1,8 +1,8 @@
 //! `steno:` addresses in note bodies: the grammar and the scanner (`docs/contracts.md` §9, Note
-//! references). A link that does not match is ordinary text, never an error. The TypeScript mirror
-//! (`app/ui/src/lib/references.ts`) is checked against the same tables
-//! (`fixtures/references/`).
+//! references). A link that does not match is ordinary text, never an error. The tables in
+//! `fixtures/references/` are shared with the interface's TypeScript mirror (PR B of #1092).
 
+use std::collections::HashMap;
 use std::ops::Range;
 
 use crate::model::{LinkKind, LinkRef};
@@ -171,47 +171,118 @@ fn bracket_matches(line: &str) -> Vec<usize> {
     matches
 }
 
-/// Tries to read a reference whose `[` is at `open` (`start` is the `!` when embedded), in `line`
-/// (which starts at `line_start` in the body); `close` is the matching `]`. Returns it and the end
-/// offset in `line`. The destination is searched within its length limit only.
-fn parse_at(line: &str, line_start: usize, start: usize, open: usize, close: usize, embed: bool) -> Option<(Reference, usize)> {
-    let bytes = line.as_bytes();
-    let label_start = open + 1;
-    if close == NO_MATCH || close - label_start > MAX_LABEL || *bytes.get(close + 1)? != b'(' {
-        return None;
+/// A line being scanned: its text, where it starts in the body, and its bracket and backtick
+/// indexes (built once, so every scan of the line stays linear).
+struct Line<'a> {
+    text: &'a str,
+    start: usize,
+    matches: Vec<usize>,
+    runs: HashMap<usize, Vec<usize>>,
+}
+
+impl<'a> Line<'a> {
+    fn new(text: &'a str, start: usize) -> Self {
+        Line { text, start, matches: bracket_matches(text), runs: backtick_runs(text) }
     }
-    let dest_start = close + 2;
-    let window = bytes.get(dest_start..)?;
-    let window = &window[..window.len().min(MAX_ADDRESS + 1)];
-    let mut dest_len = None;
-    for (n, &b) in window.iter().enumerate() {
-        match b {
-            b')' => {
-                dest_len = Some(n);
-                break;
+
+    /// Tries to read a reference whose `[` is at `open` (`start` is the `!` when embedded). Returns
+    /// it and its end offset in the line. The destination is searched within its length limit
+    /// only. With `check_label`, a candidate whose label itself holds a reference is not one (a
+    /// link cannot contain a link): the caller goes on inside the label and finds the inner one.
+    fn parse_at(&self, start: usize, open: usize, embed: bool, check_label: bool) -> Option<(Reference, usize)> {
+        let line = self.text;
+        let bytes = line.as_bytes();
+        let close = self.matches[open];
+        let label_start = open + 1;
+        if close == NO_MATCH || close - label_start > MAX_LABEL || *bytes.get(close + 1)? != b'(' {
+            return None;
+        }
+        let dest_start = close + 2;
+        let window = bytes.get(dest_start..)?;
+        let window = &window[..window.len().min(MAX_ADDRESS + 1)];
+        let mut dest_len = None;
+        for (n, &b) in window.iter().enumerate() {
+            match b {
+                b')' => {
+                    dest_len = Some(n);
+                    break;
+                }
+                b'(' | b'<' | b'>' | b' ' | b'\t' | b'\r' | 0x0b | 0x0c => return None,
+                _ => {}
             }
-            b'(' | b'<' | b'>' | b' ' | b'\t' | b'\r' | 0x0b | 0x0c => return None,
-            _ => {}
+        }
+        let dest_len = dest_len?;
+        let dest = &line[dest_start..dest_start + dest_len];
+        if dest.chars().any(char::is_whitespace) {
+            return None;
+        }
+        let link = parse_address(dest)?;
+        let raw = &line[label_start..close];
+        // The label is at most `MAX_LABEL` bytes, and labels nest only a few dozen deep within
+        // that limit (each level needs its own `](steno:…)`), so this stays linear.
+        if check_label && raw.contains('[') && self.holds_reference(label_start, close) {
+            return None;
+        }
+        let end = dest_start + dest_len + 1;
+        Some((
+            Reference {
+                link,
+                embed,
+                label: unescape_label(raw),
+                span: self.start + start..self.start + end,
+                label_span: self.start + label_start..self.start + close,
+            },
+            end,
+        ))
+    }
+
+    /// Reads the references lying within `text[from..to]`, in order, and gives each to `found`
+    /// until it returns `false`. With `check_labels`, a candidate whose label holds a reference
+    /// is skipped and the scan goes on inside its label.
+    fn scan(&self, from: usize, to: usize, check_labels: bool, found: &mut dyn FnMut(Reference) -> bool) {
+        let bytes = self.text.as_bytes();
+        let mut i = from;
+        while i < to {
+            let candidate = match bytes[i] {
+                b'\\' if bytes.get(i + 1).is_some_and(u8::is_ascii_punctuation) => {
+                    i += 2;
+                    continue;
+                }
+                b'`' => {
+                    let n = bytes[i..].iter().take_while(|&&b| b == b'`').count();
+                    let after = i + n;
+                    let at = self.runs.get(&n).map_or(0, |starts| starts.partition_point(|&s| s < after));
+                    i = match self.runs.get(&n).and_then(|starts| starts.get(at)) {
+                        Some(&closer) => closer + n,
+                        None => after,
+                    };
+                    continue;
+                }
+                b'!' if bytes.get(i + 1) == Some(&b'[') => self.parse_at(i, i + 1, true, check_labels),
+                b'[' => self.parse_at(i, i, false, check_labels),
+                _ => None,
+            };
+            match candidate {
+                Some((r, end)) if end <= to => {
+                    if !found(r) {
+                        return;
+                    }
+                    i = end;
+                }
+                _ => i += 1,
+            }
         }
     }
-    let dest_len = dest_len?;
-    let dest = &line[dest_start..dest_start + dest_len];
-    if dest.chars().any(char::is_whitespace) {
-        return None;
+
+    /// Whether `text[from..to]` holds a reference.
+    fn holds_reference(&self, from: usize, to: usize) -> bool {
+        let mut any = false;
+        self.scan(from, to, false, &mut |_| {
+            any = true;
+            false
+        });
+        any
     }
-    let link = parse_address(dest)?;
-    let end = dest_start + dest_len + 1;
-    let raw = &line[label_start..close];
-    Some((
-        Reference {
-            link,
-            embed,
-            label: unescape_label(raw),
-            span: line_start + start..line_start + end,
-            label_span: line_start + label_start..line_start + close,
-        },
-        end,
-    ))
 }
 
 /// The fence a line opens: its character and run length.
@@ -242,9 +313,9 @@ fn fence_close(line: &str, fence: (u8, usize)) -> bool {
 
 /// The starts of the maximal backtick runs of the line, by run length (in increasing order), so a
 /// code span's closer is found without scanning the line again.
-fn backtick_runs(line: &str) -> std::collections::HashMap<usize, Vec<usize>> {
+fn backtick_runs(line: &str) -> HashMap<usize, Vec<usize>> {
     let bytes = line.as_bytes();
-    let mut runs: std::collections::HashMap<usize, Vec<usize>> = std::collections::HashMap::new();
+    let mut runs: HashMap<usize, Vec<usize>> = HashMap::new();
     let mut i = 0;
     while i < bytes.len() {
         if bytes[i] == b'`' {
@@ -259,41 +330,10 @@ fn backtick_runs(line: &str) -> std::collections::HashMap<usize, Vec<usize>> {
 }
 
 fn scan_line(line: &str, line_start: usize, out: &mut Vec<Reference>) {
-    let bytes = line.as_bytes();
-    let matches = bracket_matches(line);
-    let runs = backtick_runs(line);
-    let mut i = 0;
-    while i < bytes.len() {
-        match bytes[i] {
-            b'\\' if bytes.get(i + 1).is_some_and(u8::is_ascii_punctuation) => i += 2,
-            b'`' => {
-                let n = bytes[i..].iter().take_while(|&&b| b == b'`').count();
-                let after = i + n;
-                let at = runs.get(&n).map_or(0, |starts| starts.partition_point(|&s| s < after));
-                i = match runs.get(&n).and_then(|starts| starts.get(at)) {
-                    Some(&closer) => closer + n,
-                    None => after,
-                };
-            }
-            b'!' if bytes.get(i + 1) == Some(&b'[') => {
-                if let Some((r, end)) = parse_at(line, line_start, i, i + 1, matches[i + 1], true) {
-                    out.push(r);
-                    i = end;
-                } else {
-                    i += 1;
-                }
-            }
-            b'[' => {
-                if let Some((r, end)) = parse_at(line, line_start, i, i, matches[i], false) {
-                    out.push(r);
-                    i = end;
-                } else {
-                    i += 1;
-                }
-            }
-            _ => i += 1,
-        }
-    }
+    Line::new(line, line_start).scan(0, line.len(), true, &mut |r| {
+        out.push(r);
+        true
+    });
 }
 
 /// The references of a body, in document order. Fenced code blocks and inline code are skipped.
@@ -419,6 +459,26 @@ mod tests {
     }
 
     #[test]
+    fn a_link_inside_a_label_is_the_reference() {
+        let body = "[voir [Budget gelé](steno:meeting/2026-03-12-1000-cygne)](steno:note/2)";
+        let refs = references(body);
+        assert_eq!(refs.len(), 1);
+        assert_eq!(refs[0].link, LinkRef { kind: LinkKind::Meeting, target: "2026-03-12-1000-cygne".into() });
+        assert_eq!(&body[refs[0].span.clone()], "[Budget gelé](steno:meeting/2026-03-12-1000-cygne)");
+        // An embed inside a label, and a link inside an embed's label, too.
+        let refs = references("[a ![b](steno:extract/3)](steno:note/2)");
+        assert_eq!((refs.len(), refs[0].link.kind, refs[0].embed), (1, LinkKind::Extract, true));
+        let refs = references("![a [b](steno:note/3)](steno:extract/2)");
+        assert_eq!((refs.len(), refs[0].link.kind, refs[0].embed), (1, LinkKind::Note, false));
+        // Brackets that are not a reference keep the outer one; so does a reference in a code span.
+        assert_eq!(references("[a [b](https://e.org) c](steno:note/2)")[0].link.target, "2");
+        assert_eq!(references("[a `[b](steno:note/3)` c](steno:note/2)")[0].link.target, "2");
+        // Three levels: the innermost one only.
+        let refs = references("[[[x](steno:note/1)](steno:note/2)](steno:note/3)");
+        assert_eq!(refs.iter().map(|r| r.link.target.as_str()).collect::<Vec<_>>(), ["1"]);
+    }
+
+    #[test]
     fn rewrite_replaces_only_references() {
         let out = rewrite_references("x [a](steno:note/1) [b](https://e.org)", |r| r.label.clone());
         assert_eq!(out, "x a [b](https://e.org)");
@@ -442,6 +502,10 @@ mod tests {
         body.push_str(&"y".repeat((1 << 20) - body.len()));
         assert!(references(&body).is_empty());
         assert_eq!(search_text(&body), body);
+        // Nested labels, each holding the inner reference at its end: every level scans its label.
+        let block = "[".repeat(31) + &"x".repeat(500) + "[a](steno:note/1)" + &"](steno:note/1)".repeat(31);
+        let body = block.repeat((1 << 20) / block.len());
+        assert_eq!(references(&body).len(), (1 << 20) / block.len());
         assert!(started.elapsed() < std::time::Duration::from_secs(2), "{:?}", started.elapsed());
     }
 

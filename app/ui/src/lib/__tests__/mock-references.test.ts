@@ -37,7 +37,8 @@ describe('mock find_link_targets', () => {
     const one = await b.invoke<LinkTarget[]>('find_link_targets', { query: '', projectId: 2, limit: 1 });
     expect(one).toHaveLength(1);
     expect(one[0].project_id === 2 || (one[0].kind === 'project' && one[0].target === '2')).toBe(true);
-    expect(await refuses(b.invoke('find_link_targets', { query: 'x'.repeat(201) }))).toMatch(/trop long|invalide/i);
+    // The core's own message (`checked_line`).
+    expect(await refuses(b.invoke('find_link_targets', { query: 'x'.repeat(201) }))).toBe('query trop long (plus de 200 caractères)');
   });
 });
 
@@ -86,5 +87,23 @@ describe('mock confidentiality of references', () => {
     const own = await b.invoke<Memo>('create_memo', { title: 'Soi', body: 'Texte.' });
     const selfBody = cite('Soi', 'note', String(own.id));
     expect((await b.invoke<Memo>('update_memo', { id: own.id, body: selfBody, confidential: false })).confidential).toBe(false);
+  });
+
+  it('names the labels as the core does: no repeats, cut to 80 characters, at most 5, an empty one by its title', async () => {
+    const b = fresh();
+    await b.invoke('set_confidential', { id: 'daily-cygne', on: true });
+    const long = 'é'.repeat(100);
+    const labels = [long, 'B', 'B', 'C', 'D', 'E', 'F'];
+    const body = labels.map((l) => cite(l, 'meeting', 'daily-cygne')).join(' ');
+    const m = await b.invoke<Memo>('create_memo', { title: 'Suite', body });
+    const cut = `${'é'.repeat(79)}…`;
+    expect(await refuses(b.invoke('update_memo', { id: m.id, confidential: false }))).toBe(
+      `cette note cite du contenu confidentiel : « ${cut} », « B », « C », « D », « E », …`,
+    );
+    // An empty label is named by the target's title, never by its address.
+    await b.invoke('update_memo', { id: m.id, body: cite(' ', 'meeting', 'daily-cygne') });
+    expect(await refuses(b.invoke('update_memo', { id: m.id, confidential: false }))).toBe(
+      'cette note cite du contenu confidentiel : « Daily CYGNE »',
+    );
   });
 });

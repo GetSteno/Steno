@@ -1516,7 +1516,7 @@ export function createMockBackend(): Backend {
   const titleWords = (s: string) => fold(s).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
   const findLinkTargets = (a: Args): LinkTarget[] => {
     const query = String(a.query ?? '');
-    if ([...query].length > 200) throw 'Requête trop longue (plus de 200 caractères).';
+    if ([...query].length > 200) throw 'query trop long (plus de 200 caractères)';
     const kinds = a.kinds === undefined || a.kinds === null ? LINK_KINDS : (a.kinds as LinkKind[]);
     for (const k of kinds) if (!LINK_KINDS.includes(k)) throw 'argument « kinds » invalide';
     const limit = Math.min(50, Math.max(1, a.limit === undefined || a.limit === null ? 20 : Number(a.limit)));
@@ -1589,21 +1589,32 @@ export function createMockBackend(): Backend {
       }
     }
   };
-  /** The labels of the confidential targets a body cites (a note citing itself never counts): a small scan of `[label](steno:…)`. */
-  const confidentialCited = (body: string, selfId?: number): string[] => {
-    const labels: string[] = [];
+  /** What names each confidential target a body cites (a note citing itself never counts), in text order: its label, else
+   * its current title, else null (never its address). A small scan of `[label](steno:…)`. */
+  const confidentialCited = (body: string, selfId?: number): (string | null)[] => {
+    const names: (string | null)[] = [];
     for (const m of body.matchAll(/\[((?:\\.|[^\]\\])*)\]\(steno:([a-z]+)\/([^)\s]+)\)/g)) {
       let target = m[3];
       try { target = decodeURIComponent(target); } catch { /* kept as written */ }
       const ref = { kind: m[2] as LinkKind, target };
       if (ref.kind === 'note' && Number(target) === selfId) continue;
-      if (resolveLink(ref).confidential) labels.push(`« ${m[1].replace(/\\(.)/g, '$1')} »`);
+      const resolved = resolveLink(ref);
+      if (!resolved.confidential) continue;
+      const label = m[1].replace(/\\(.)/g, '$1');
+      names.push(label.trim() ? label : resolved.title?.trim() ? resolved.title : null);
     }
-    return labels;
+    return names;
   };
-  const refuseConfidentialCitations = (labels: string[]) => {
-    const shown = labels.slice(0, 5).join(', ');
-    return `cette note cite du contenu confidentiel : ${shown}${labels.length > 5 ? ', …' : ''}`;
+  /** As the core: without repeats, each cut to 80 characters, at most 5, then `…` (also for a target with no name). */
+  const refuseConfidentialCitations = (names: (string | null)[]) => {
+    const labels = [...new Set(names.filter((n): n is string => n !== null))];
+    const cut = (s: string) => {
+      const t = s.trim();
+      return [...t].length <= 80 ? t : `${[...t].slice(0, 79).join('').trimEnd()}…`;
+    };
+    const shown = labels.slice(0, 5).map((l) => `« ${cut(l)} »`);
+    if (labels.length > 5 || names.includes(null)) shown.push('…');
+    return `cette note cite du contenu confidentiel : ${shown.join(', ')}`;
   };
 
   const handlers: Record<string, (a: Args) => unknown> = {

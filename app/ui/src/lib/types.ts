@@ -87,7 +87,7 @@ export type ResolvedLink = {
   /** As given. */
   target: string;
   status: LinkStatus;
-  /** The current title; null when the target is not found. */
+  /** The current title; null when the target is not found, and for an action or a decision without text. */
   title: string | null;
   date: string | null;
   /** The meeting of a meeting, an extract, an action or a decision (also when `not_in_report`). */

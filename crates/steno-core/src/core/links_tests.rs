@@ -564,3 +564,129 @@ fn more_than_500_links_are_refused_and_bad_targets_are_deleted() {
     let got = core.resolve_links(&[LinkRef { kind: LinkKind::Note, target: "abc".into() }]).unwrap();
     assert_eq!((got[0].status, got[0].title.as_deref(), got[0].confidential), (LinkStatus::Deleted, None, false));
 }
+
+// Confidentiality paths the review asked to pin.
+
+/// Two confidential notes citing each other: each refusal names the other (neither can go public
+/// first; the user drops one reference, then goes public).
+#[test]
+fn two_confidential_notes_citing_each_other_name_each_other() {
+    let core = core();
+    let (a, b) = (note(&core, "A"), note(&core, "B"));
+    body(&core, a.id, &format!("Voir [Plan B](steno:note/{})", b.id));
+    body(&core, b.id, &format!("Voir [Plan A](steno:note/{})", a.id));
+    core.update_memo(a.id, MemoInput { confidential: Some(true), ..Default::default() }).unwrap();
+    assert!(confidential(&core, a.id) && confidential(&core, b.id));
+    assert_eq!(go_public(&core, a.id).unwrap_err().to_string(), "cette note cite du contenu confidentiel : « Plan B »");
+    assert_eq!(go_public(&core, b.id).unwrap_err().to_string(), "cette note cite du contenu confidentiel : « Plan A »");
+}
+
+/// `resolve_links` gives the current flag of each found kind, never a person's, and for an action
+/// a new summary replaced, its meeting's flag or the last one seen.
+#[test]
+fn resolve_links_reports_the_confidential_flag_of_each_kind() {
+    let core = core();
+    meeting(&core, BUDGET, "Point budget");
+    let s = say(&core, BUDGET, "Inès Garnier", "On gèle les embauches.");
+    core.db()
+        .replace_decisions_actions(
+            BUDGET,
+            &["Geler les embauches".into()],
+            &[NewAction { text: "Prévenir Paul Mercier".into(), ..Default::default() }],
+        )
+        .unwrap();
+    let action = format!("{BUDGET}/{}", core.db().actions(BUDGET).unwrap()[0].id);
+    let decision = format!("{BUDGET}/{}", core.db().decisions(BUDGET).unwrap()[0].id);
+    let extract = core.create_extract(BUDGET, &[s.id], None, None).unwrap().id.to_string();
+    // The core deletes a meeting's extracts when it becomes confidential: flipped behind its back,
+    // so that a found extract of a confidential meeting is checked too.
+    core.db().with(|c| c.execute("UPDATE meetings SET confidential=1 WHERE id=?1", [BUDGET])).unwrap();
+    let project = core.create_project("Cygne").unwrap().project.id;
+    core.set_project_settings(project, &confidential_project()).unwrap();
+    let project = project.to_string();
+    let secret = core.create_memo(MemoInput { title: Some("Salaires".into()), confidential: Some(true), ..Default::default() }).unwrap();
+    let secret = secret.id.to_string();
+    core.db()
+        .set_participants(BUDGET, &[crate::planning::Participant { name: "Inès Garnier".into(), email: None, source: "calendar".into() }])
+        .unwrap();
+
+    let found = [
+        (LinkKind::Note, secret.as_str()),
+        (LinkKind::Meeting, BUDGET),
+        (LinkKind::Project, project.as_str()),
+        (LinkKind::Extract, extract.as_str()),
+        (LinkKind::Action, action.as_str()),
+        (LinkKind::Decision, decision.as_str()),
+    ];
+    for r in resolve(&core, &found) {
+        assert_eq!((r.status, r.confidential), (LinkStatus::Found, true), "{:?}", r.kind);
+    }
+    // A person heard only in a confidential meeting is not confidential.
+    let person = &resolve(&core, &[(LinkKind::Person, "inès garnier")])[0];
+    assert_eq!((person.status, person.confidential), (LinkStatus::Found, false));
+
+    // Not in the report: the meeting's flag of now, or the last one seen by a citing note.
+    let open = "2026-03-13-0930-daily-cygne";
+    meeting(&core, open, "Daily CYGNE");
+    core.db().replace_decisions_actions(open, &[], &[NewAction { text: "Réserver la salle".into(), ..Default::default() }]).unwrap();
+    let replaced = format!("{open}/{}", core.db().actions(open).unwrap()[0].id);
+    let gone_secret = core.db().actions(BUDGET).unwrap()[0].id;
+    core.db().with(|c| c.execute("DELETE FROM actions WHERE id=?1", [gone_secret])).unwrap();
+    let got = resolve(&core, &[(LinkKind::Action, action.as_str()), (LinkKind::Action, replaced.as_str())]);
+    assert_eq!((got[0].status, got[0].confidential), (LinkStatus::NotInReport, true), "confidential meeting");
+    core.db().with(|c| c.execute("DELETE FROM actions WHERE meeting_id=?1", [open])).unwrap();
+    let got = resolve(&core, &[(LinkKind::Action, replaced.as_str())]);
+    assert_eq!((got[0].status, got[0].confidential), (LinkStatus::NotInReport, false), "public meeting, never cited");
+    // Cited while its meeting was confidential, then the meeting made public again: last seen.
+    core.db().replace_decisions_actions(open, &[], &[NewAction { text: "Réserver la salle".into(), ..Default::default() }]).unwrap();
+    let cited = format!("{open}/{}", core.db().actions(open).unwrap()[0].id);
+    core.set_confidential(open, true).unwrap();
+    assert!(note(&core, &format!("[Salle](steno:action/{cited})")).confidential);
+    core.db().with(|c| c.execute("DELETE FROM actions WHERE meeting_id=?1", [open])).unwrap();
+    core.set_confidential(open, false).unwrap();
+    let got = resolve(&core, &[(LinkKind::Action, cited.as_str())]);
+    assert_eq!((got[0].status, got[0].confidential), (LinkStatus::NotInReport, true), "public meeting, last seen confidential");
+}
+
+/// Moving a note into a confidential project makes its citers confidential; so does merging its
+/// public project into a confidential one.
+#[test]
+fn moving_or_merging_into_a_confidential_project_marks_the_citers() {
+    let core = core();
+    let secret = core.create_project("Cygne").unwrap().project.id;
+    core.set_project_settings(secret, &confidential_project()).unwrap();
+    let moved = note(&core, "Plan");
+    let citer = note(&core, &format!("[Plan](steno:note/{})", moved.id));
+    assert!(!citer.confidential);
+    core.update_memo(moved.id, MemoInput { project_id: Some(Some(secret)), ..Default::default() }).unwrap();
+    assert!(confidential(&core, moved.id));
+    assert!(confidential(&core, citer.id));
+
+    let open = core.create_project("Hublot").unwrap().project.id;
+    let filed =
+        core.create_memo(MemoInput { title: Some("Plan Hublot".into()), project_id: Some(Some(open)), ..Default::default() }).unwrap();
+    let citer = note(&core, &format!("[Plan Hublot](steno:note/{})", filed.id));
+    assert!(!citer.confidential);
+    core.merge_projects(open, secret).unwrap();
+    assert!(confidential(&core, filed.id));
+    assert!(confidential(&core, citer.id));
+}
+
+/// A reference with an empty label is named by its target's title in the refusal, else left to
+/// the final `…`; never by its address.
+#[test]
+fn the_refusal_names_an_empty_label_by_its_title_never_its_address() {
+    let core = core();
+    meeting(&core, BUDGET, "Point budget");
+    core.set_confidential(BUDGET, true).unwrap();
+    let n = note(&core, &format!("Voir [](steno:meeting/{BUDGET}) et [ ](steno:meeting/{BUDGET})"));
+    assert_eq!(go_public(&core, n.id).unwrap_err().to_string(), REFUSED);
+    // Deleted, the meeting has no title left: only the `…` says something more is cited.
+    core.delete_meeting(BUDGET).unwrap();
+    let err = go_public(&core, n.id).unwrap_err().to_string();
+    assert_eq!(err, "cette note cite du contenu confidentiel : …");
+    assert!(!err.contains("steno:") && !err.contains(BUDGET));
+    let secret = core.create_memo(MemoInput { title: Some("Salaires".into()), confidential: Some(true), ..Default::default() }).unwrap();
+    body(&core, n.id, &format!("[Salaires](steno:note/{}) [](steno:meeting/{BUDGET})", secret.id));
+    assert_eq!(go_public(&core, n.id).unwrap_err().to_string(), "cette note cite du contenu confidentiel : « Salaires », …");
+}

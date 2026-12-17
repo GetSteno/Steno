@@ -291,6 +291,11 @@ CREATE TABLE runtime (key TEXT PRIMARY KEY, value TEXT, updated_at TEXT);
   from `ended` or `processing` to `error` (`done` if it is confidential), and a panicking
   `diarize` still queues the `report`. `control` and `export` jobs run at most 4 at a time,
   outside the AI and `diarize` limits.
+- `runtime` key `memo_links_indexed` (`1`): every note body has been indexed for references
+  (`search_body`, `memo_links`, migration `033`). Written in the same transaction as that
+  reindex at the first start after the migration; while it is missing, each start reindexes
+  every body again. A later change to the reference rules that needs every body read again
+  takes a new key.
 - `runtime` key `settings_rev`: new random value on every settings save. A running core
   checks it every 5 s and reloads the settings (`steno://settings`) when another process
   (`steno settings import`, `steno init`, `steno serve`) saved them. The app then applies them
@@ -1262,7 +1267,7 @@ type LinkTarget = { kind: LinkKind; target: string; title: string; date: string 
 // `deleted`: the target is gone (or the address is not valid); `not_in_report`: an action or a decision a new summary replaced.
 type LinkStatus = "found" | "deleted" | "not_in_report";
 // What a chip shows (`resolve_links`). `target`: as given. `title`: the current one, with the kind's fallback
-// (« Réunion », « Note du … »), null when not found. `meeting_id`: the meeting of a meeting, an extract, an action or a
+// (« Réunion », « Note du … »), null when not found and for an action or a decision without text (the label is shown). `meeting_id`: the meeting of a meeting, an extract, an action or a
 // decision (also when `not_in_report`). `segment_id`: the first sentence of an extract. `person_key`: the key of the person
 // a spelling was merged into. `confidential`: the current flag, the last one seen for a target that is gone; false for a person.
 type ResolvedLink = { kind: LinkKind; target: string; status: LinkStatus; title: string | null; date: string | null;
@@ -1552,7 +1557,7 @@ type RecordingImport = { id: string; file_name: string; title: string;
 | `get_memo` | `id: number` | `Memo`; unknown id: « note introuvable » ("note not found") |
 | `export_memo` | `id: number` | `string`: the note as Markdown, in the interface language: `# <title>` (the title, else the first non-empty line of the body, else « Note du 15/12/2026 10:42 » / "Note of 2026-12-15 10:42"), then a line `Projet : <name> · #tag #tag` / `Project: <name> · #tag` with what the note has (none: no line), a blank line, and the body with its references (`steno:` links, [Note references](#note-references)) read as text: a found target as its current title, a person as the label typed, a target gone as its label followed by « (supprimé) » / "(deleted)", and a confidential target of a public note as its label (never its title); no `steno:` address is left. A confidential note is exported like any other (the user's own action); unknown id: « note introuvable » |
 | `create_memo` | `title?: string, body?: string, projectId?: number, confidential?: boolean` | `Memo` (source `typed`). The title is cleaned to one line and refused over 500 characters; the body is refused over 1,048,576 bytes; both empty once trimmed is refused (« la note est vide »: a new note left without typing leaves nothing behind). An unknown or archived project is refused as for a meeting; a note in a confidential project is confidential, and so is a note whose body cites confidential content (a confidential meeting, project or note, or an extract, action or decision of a confidential meeting; never a person): see `033`. Emits `steno://memos` |
-| `update_memo` | `id: number, title?: string, body?: string, projectId?: number \| null, clearProject?: boolean, confidential?: boolean` | `Memo`. A field left out stays as it is; `projectId: null` takes the note out of its project over HTTP. The Tauri app cannot tell an absent `projectId` from `null`, so `clearProject: true` takes the note out of its project too, on both backends (the interface sends it together with `projectId: null`). All or nothing, same checks as `create_memo` (a note may be emptied); making a note public while its project is confidential is refused (« le projet de cette note est confidentiel »), and moving a confidential note to another project or to none keeps it confidential. The body is written first, then the project, then confidentiality: one call may drop the last confidential reference and make the note public. A body citing confidential content makes the note confidential (rules of `create_memo`), and so are the notes that cite it, in turn; a note never becomes public on its own. Making a note public first rechecks its references against their targets of now (a meeting made public again no longer counts; a deleted one counts as it was last seen; a note citing itself never counts), then is refused while one is confidential: « cette note cite du contenu confidentiel : « Point budget », « … » » (the labels as typed, in text order, without repeats, each cut to 80 characters, at most 5 then `, …`; the project rule is checked first). `updated_at` moves only when the note changed; `steno://memos` is emitted when it changed or when the change made another note confidential. A meeting or project privacy change that makes citing notes confidential emits `steno://memos` too |
+| `update_memo` | `id: number, title?: string, body?: string, projectId?: number \| null, clearProject?: boolean, confidential?: boolean` | `Memo`. A field left out stays as it is; `projectId: null` takes the note out of its project over HTTP. The Tauri app cannot tell an absent `projectId` from `null`, so `clearProject: true` takes the note out of its project too, on both backends (the interface sends it together with `projectId: null`). All or nothing, same checks as `create_memo` (a note may be emptied); making a note public while its project is confidential is refused (« le projet de cette note est confidentiel »), and moving a confidential note to another project or to none keeps it confidential. The body is written first, then the project, then confidentiality: one call may drop the last confidential reference and make the note public. A body citing confidential content makes the note confidential (rules of `create_memo`), and so are the notes that cite it, in turn; a note never becomes public on its own. Making a note public first rechecks its references against their targets of now (a meeting made public again no longer counts; a deleted one counts as it was last seen; a note citing itself never counts), then is refused while one is confidential: « cette note cite du contenu confidentiel : « Point budget », « … » » (the labels as typed, in text order, without repeats, each cut to 80 characters, at most 5 then `, …`; an empty label is replaced by the target's current title, and a reference with neither adds the `, …` (or only `…`), never its address; the project rule is checked first). `updated_at` moves only when the note changed; `steno://memos` is emitted when it changed or when the change made another note confidential. A meeting or project privacy change that makes citing notes confidential emits `steno://memos` too |
 | `delete_memo` | `id: number` | `null`; its tags go with it; unknown id: « note introuvable ». Emits `steno://memos` |
 | `set_memo_tags` | `id: number, tags: string[]` | `string[]`: the note's tags as saved, replacing its previous ones, with the rules of `set_meeting_tags` (a tag already used on a meeting or a note takes the spelling it has there); more than 30 tags: « trop d'étiquettes sur une note ». Moves `updated_at`. Emits `steno://memos` |
 | `find_link_targets` | `query: string, kinds?: LinkKind[], projectId?: number, limit?: number` | `LinkTarget[]`: what a note can cite whose title matches `query` (every word the start of a word of the title, one typo tolerated; accents and case aside; at most 200 characters, more is refused), for the `[[` and `@` autocomplete (#1092). Ranked: the project `projectId` first, then exact matches before typos, then the most recent, then by title. `kinds` keeps some kinds (every kind when absent; an empty list finds nothing; an unknown kind: « argument « kinds » invalide »); `limit` is 20 by default, within 1..=50. Confidential targets are offered, with their flag. A person is found by their name or any spelling merged into them and is never confidential. Reads only |
@@ -2618,9 +2623,9 @@ replaces the title of the meeting of that call unless the user typed one
 A note body is markdown. A link whose destination is a `steno:` address cites a note, meeting,
 extract, person, project, action or decision. Source: the body of a note typed or pasted by the
 user (`create_memo`, `update_memo`). Nothing is refused: a link that does not match the grammar is
-ordinary text and stays an inert link. The checks are in `crates/steno-core/src/inbound/links.rs`
-and mirrored in `app/ui/src/lib/references.ts`; both are tested against the same tables,
-`fixtures/references/addresses.json` and `bodies.json`.
+ordinary text and stays an inert link. The checks are in `crates/steno-core/src/inbound/links.rs`,
+tested against the tables `fixtures/references/addresses.json` and `bodies.json`; the interface's
+TypeScript mirror (PR B of #1092) is tested against the same tables.
 
 Grammar:
 - The kinds are `note`, `meeting`, `extract`, `person`, `project`, `action` and `decision`,
@@ -2639,6 +2644,9 @@ Grammar:
 - A reference is `[label](dest)`, or `![label](dest)` (an embed).
   - The label is on one line, at most 1,000 bytes. It may hold balanced unescaped brackets, and
     `\` escapes any ASCII punctuation.
+  - A link cannot contain a link: when the label itself holds a reference (a link or an embed),
+    only the inner one is a reference, and the outer brackets, parentheses and destination are
+    ordinary text. `[voir [Budget](steno:meeting/…)](steno:note/2)` cites the meeting only.
   - The destination starts with `steno:` and runs to the first `)`. It has no whitespace, `<`, `>`
     or `(`.
   - A link with a title (`[a](steno:note/1 "t")`) is not a reference.

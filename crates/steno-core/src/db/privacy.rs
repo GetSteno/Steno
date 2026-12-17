@@ -338,14 +338,15 @@ pub(super) fn set_memo_confidential(t: &Transaction<'_>, memo_id: i64, on: bool)
         }
         let body: String = t.query_row("SELECT body FROM memos WHERE id=?1", [memo_id], |r| r.get(0))?;
         reindex_memo(t, memo_id, &body)?;
-        let labels = confidential_labels(t, memo_id, &body)?;
-        if !labels.is_empty() {
+        let (labels, unnamed) = confidential_labels(t, memo_id, &body)?;
+        if !labels.is_empty() || unnamed {
             let mut named: Vec<String> = labels
                 .iter()
                 .take(MAX_REFUSAL_LABELS)
                 .map(|l| format!("« {} »", crate::text::truncate(l, MAX_REFUSAL_LABEL_CHARS)))
                 .collect();
-            if labels.len() > MAX_REFUSAL_LABELS {
+            // More than can be named, or a reference with neither label nor title.
+            if labels.len() > MAX_REFUSAL_LABELS || unnamed {
                 named.push("…".into());
             }
             bail!("cette note cite du contenu confidentiel : {}", named.join(", "));

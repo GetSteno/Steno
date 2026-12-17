@@ -82,6 +82,8 @@ impl Db {
             )?;
             let id = t.last_insert_rowid();
             reindex_memo(t, id, m.body)?;
+            // The notes this flags need no event of their own: every caller tells the lists
+            // (`steno://memos`) for the new note, and that refreshes them too.
             spread(t)?;
             Ok(id)
         })?;

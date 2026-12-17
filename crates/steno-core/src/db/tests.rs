@@ -1574,8 +1574,11 @@ fn migration_033_keeps_child_rows_and_search() {
     assert_eq!(broken, 0);
 }
 
-/// Columns, indexes and foreign keys of one table, as SQLite reports them.
-fn table_shape(c: &Connection, table: &str) -> (Vec<String>, Vec<String>, Vec<String>) {
+/// Columns, indexes (with their columns), foreign keys and triggers (with their SQL) of one table,
+/// as SQLite reports them.
+type Shape = (Vec<String>, Vec<String>, Vec<String>, Vec<String>);
+
+fn table_shape(c: &Connection, table: &str) -> Shape {
     let strings = |sql: String| -> Vec<String> {
         let mut st = c.prepare(&sql).unwrap();
         st.query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect()
@@ -1585,26 +1588,40 @@ fn table_shape(c: &Connection, table: &str) -> (Vec<String>, Vec<String>, Vec<St
             "SELECT name || ' ' || type || ' notnull=' || \"notnull\" || ' default=' || coalesce(dflt_value, 'NULL') || ' pk=' || pk \
              FROM pragma_table_info('{table}') ORDER BY cid"
         )),
-        strings(format!("SELECT name || ' unique=' || \"unique\" || ' ' || origin FROM pragma_index_list('{table}') ORDER BY name")),
+        strings(format!(
+            "SELECT l.name || ' unique=' || l.\"unique\" || ' ' || l.origin || ' (' || \
+               (SELECT group_concat(coalesce(i.name, '<expr>'), ',') FROM (SELECT name FROM pragma_index_info(l.name) ORDER BY seqno) i) || ')' \
+             FROM pragma_index_list('{table}') l ORDER BY l.name"
+        )),
         strings(format!(
             "SELECT id || ' ' || seq || ' ' || \"table\" || ' ' || \"from\" || ' ' || coalesce(\"to\", '') || ' ' || on_update || ' ' || on_delete \
              FROM pragma_foreign_key_list('{table}') ORDER BY id, seq"
         )),
+        strings(format!("SELECT name || ': ' || sql FROM sqlite_master WHERE type='trigger' AND tbl_name='{table}' ORDER BY name")),
     )
 }
 
-/// The rebuilt tables keep their columns (in order), indexes and foreign keys; `memos` only gains
-/// `search_body`, last.
+/// The rebuilt tables keep their columns (in order), indexes, foreign keys and triggers; `memos`
+/// only gains `search_body`, last, and keeps its trigger names (033 rewrites them on purpose, for
+/// `search_body`).
 #[test]
 fn rebuilt_tables_keep_their_columns_indexes_and_keys() {
+    let names = |triggers: &mut Vec<String>| {
+        for t in triggers.iter_mut() {
+            t.truncate(t.find(':').unwrap_or(t.len()));
+        }
+    };
     let mut conn = before_memo_links();
     let before: Vec<_> = REBUILT_BY_033.iter().map(|t| table_shape(&conn, t)).collect();
     migrations().to_latest(&mut conn).unwrap();
-    for (table, was) in REBUILT_BY_033.iter().zip(before) {
+    for (table, mut was) in REBUILT_BY_033.iter().zip(before) {
         let mut now = table_shape(&conn, table);
         if *table == "memos" {
             assert_eq!(now.0.pop().as_deref(), Some("search_body TEXT notnull=1 default='' pk=0"));
+            names(&mut now.3);
+            names(&mut was.3);
         }
+        assert!(!now.3.is_empty() || matches!(*table, "actions" | "decisions"), "{table}: triggers expected");
         assert_eq!(now, was, "{table}");
         let sql: String = conn.query_row("SELECT sql FROM sqlite_master WHERE type='table' AND name=?1", [table], |r| r.get(0)).unwrap();
         assert!(sql.contains("AUTOINCREMENT"), "{table}: {sql}");

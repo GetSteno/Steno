@@ -1079,7 +1079,7 @@ pub struct ResolvedLink {
     pub target: String,
     pub status: LinkStatus,
     /// The current title, with the kind's fallback (« Réunion », « Note du … »); `None` when the
-    /// target is not found.
+    /// target is not found, and for an action or a decision without text (the label is shown).
     pub title: Option<String>,
     /// As in [`LinkTarget::date`].
     pub date: Option<String>,

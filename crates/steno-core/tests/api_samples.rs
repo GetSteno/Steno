@@ -83,18 +83,43 @@ fn link_target(full: bool) -> LinkTarget {
     }
 }
 
-fn resolved_link(full: bool) -> ResolvedLink {
-    ResolvedLink {
+/// Shapes `resolve_links` can give: a found extract (no person key), a found person (a merged
+/// spelling: no meeting, no sentence), a deleted target (nothing but its flag).
+fn resolved_links() -> Value {
+    let found_extract = ResolvedLink {
         kind: LinkKind::Extract,
         target: "4".into(),
         status: LinkStatus::Found,
-        title: full.then(|| "Verrou de créneau".into()),
-        date: full.then(|| AT.into()),
-        meeting_id: full.then(|| "m1".into()),
-        segment_id: full.then_some(12),
-        person_key: full.then(|| "ines garnier".into()),
-        confidential: full,
-    }
+        title: Some("Verrou de créneau".into()),
+        date: Some(AT.into()),
+        meeting_id: Some("m1".into()),
+        segment_id: Some(12),
+        person_key: None,
+        confidential: true,
+    };
+    let found_person = ResolvedLink {
+        kind: LinkKind::Person,
+        target: "ines".into(),
+        status: LinkStatus::Found,
+        title: Some("Inès Garnier".into()),
+        date: Some(AT.into()),
+        meeting_id: None,
+        segment_id: None,
+        person_key: Some("ines garnier".into()),
+        confidential: false,
+    };
+    let deleted = ResolvedLink {
+        kind: LinkKind::Meeting,
+        target: "m2".into(),
+        status: LinkStatus::Deleted,
+        title: None,
+        date: None,
+        meeting_id: None,
+        segment_id: None,
+        person_key: None,
+        confidential: false,
+    };
+    json!([found_extract, found_person, deleted])
 }
 
 fn meeting(full: bool) -> Meeting {
@@ -1019,7 +1044,7 @@ fn nested_samples() -> Value {
         "LinkRef": json!([LinkRef { kind: LinkKind::Action, target: "m1/7".into() }]),
         "LinkTarget": pair(link_target(true), link_target(false)),
         "LinkStatus": variants!(LinkStatus: Found, Deleted, NotInReport),
-        "ResolvedLink": pair(resolved_link(true), resolved_link(false)),
+        "ResolvedLink": resolved_links(),
     })
 }
 

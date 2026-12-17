@@ -4,7 +4,7 @@
 use crate::db::Db;
 use crate::model::{Memo, Segment};
 use anyhow::{Context, Result, bail};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 mod vault;
@@ -222,13 +222,11 @@ pub fn render_memo_body(db: &Db, body: &str, lang: &str, to: LinkRendering, note
     if refs.is_empty() {
         return Ok(body.to_string());
     }
-    let mut distinct: Vec<LinkRef> = Vec::new();
-    for r in refs.iter().filter(|r| r.link.kind != LinkKind::Person) {
-        if !distinct.contains(&r.link) {
-            distinct.push(r.link.clone());
-        }
-    }
+    let mut seen: HashSet<&LinkRef> = HashSet::new();
+    let distinct: Vec<LinkRef> =
+        refs.iter().filter(|r| r.link.kind != LinkKind::Person && seen.insert(&r.link)).map(|r| r.link.clone()).collect();
     let looked_up = if distinct.is_empty() { Vec::new() } else { db.lookup_links(&distinct)? };
+    debug_assert_eq!(looked_up.len(), distinct.len(), "lookup_links gives one entry per distinct reference");
     let resolved: HashMap<&LinkRef, &ResolvedLink> = distinct.iter().zip(looked_up.iter()).collect();
     Ok(links::rewrite_references(body, |r| {
         let label = r.label.as_str();
