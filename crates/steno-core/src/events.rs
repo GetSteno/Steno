@@ -1,6 +1,6 @@
 //! Événements émis par le cœur (l'app les relaie à la WebView et aux notifications).
 
-use crate::model::{Request, Segment};
+use crate::model::{MemoSummary, Request, Segment};
 use serde::Serialize;
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -73,6 +73,50 @@ pub struct IslandState {
     pub notch: Option<Notch>,
 }
 
+/// What a write did to a note (`steno://memos`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum MemoChangeKind {
+    /// The note was created or its body changed (its first line and excerpt may have too).
+    Body,
+    /// Its title, project, confidentiality or tags changed; or, with no `id`, several notes did.
+    Meta,
+    /// It was deleted.
+    Deleted,
+}
+
+/// Payload of `steno://memos`: which note changed, how, and its summary as stored now, so a list
+/// can update its row without reading the note again. `id: None` (and no `memo`): several notes
+/// changed at once (a project made confidential, merged or deleted, notes flagged by a reference
+/// to confidential content); the lists read again.
+///
+/// The summary goes only where every note may already be read with `list_memos`, confidential
+/// ones included as in the user's own lists: the desktop app's main window (not the menu bar
+/// panel nor the island) and the event stream of `steno serve`, behind its token.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct MemosChanged {
+    pub id: Option<i64>,
+    pub change: MemoChangeKind,
+    pub memo: Option<MemoSummary>,
+}
+
+impl MemosChanged {
+    /// One note was created or changed: its summary as stored now.
+    pub fn one(memo: MemoSummary, change: MemoChangeKind) -> MemosChanged {
+        MemosChanged { id: Some(memo.id), change, memo: Some(memo) }
+    }
+
+    /// The note `id` was deleted.
+    pub fn deleted(id: i64) -> MemosChanged {
+        MemosChanged { id: Some(id), change: MemoChangeKind::Deleted, memo: None }
+    }
+
+    /// Several notes changed: the lists read again.
+    pub fn many() -> MemosChanged {
+        MemosChanged { id: None, change: MemoChangeKind::Meta, memo: None }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub enum CoreEvent {
     Live(LiveState),
@@ -88,8 +132,9 @@ pub enum CoreEvent {
         version: i64,
     },
     MeetingsChanged,
-    /// A note outside meetings was written, changed, tagged or deleted: the notes lists read again.
-    Memos,
+    /// Notes outside meetings were written, changed, tagged or deleted: which one and how, or
+    /// several at once ([`MemosChanged`]).
+    Memos(MemosChanged),
     /// The user stopped listening and the window offering context and the summary is to be shown:
     /// the app brings the main window forward, which takes the request (`take_stop_prompt`).
     StopPrompt,
@@ -141,7 +186,7 @@ impl CoreEvent {
                 ("steno://report", serde_json::json!({ "meeting_id": meeting_id, "version": version }))
             }
             CoreEvent::MeetingsChanged => ("steno://meetings", serde_json::Value::Null),
-            CoreEvent::Memos => ("steno://memos", serde_json::Value::Null),
+            CoreEvent::Memos(c) => ("steno://memos", serde_json::to_value(c).ok()?),
             CoreEvent::StopPrompt => ("steno://stop-prompt", serde_json::Value::Null),
             CoreEvent::Update(u) => ("steno://update", serde_json::to_value(u).ok()?),
             CoreEvent::SettingsChanged(s) => ("steno://settings", serde_json::to_value(s).ok()?),
@@ -150,5 +195,23 @@ impl CoreEvent {
             CoreEvent::Notes { meeting_id } => ("steno://notes", serde_json::json!({ "meeting_id": meeting_id })),
             CoreEvent::Notify { .. } | CoreEvent::CommandDetected { .. } | CoreEvent::Hotkey { .. } => return None,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn a_deleted_note_goes_on_the_wire_with_its_id_only() {
+        assert_eq!(
+            CoreEvent::Memos(MemosChanged::deleted(7)).to_wire(),
+            Some(("steno://memos", json!({ "id": 7, "change": "deleted", "memo": null })))
+        );
+        assert_eq!(
+            CoreEvent::Memos(MemosChanged::many()).to_wire(),
+            Some(("steno://memos", json!({ "id": null, "change": "meta", "memo": null })))
+        );
     }
 }

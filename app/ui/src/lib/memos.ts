@@ -1,7 +1,7 @@
 // Notes outside meetings (#1081): what the list shows for a note.
 import { t } from './i18n.svelte';
 import { referenceText } from './references';
-import type { Memo, SearchHit } from './types';
+import type { Memo, MemoSummary, SearchHit } from './types';
 
 /**
  * First line of the body that holds text, trimmed, with its references shown as their labels;
@@ -82,15 +82,21 @@ export const MEMO_SAVE_AFTER_MS = 400;
 /** A note with neither a title nor a body (white space aside): the core refuses to create one. */
 export const blankMemo = (x: MemoText) => !x.title.trim() && !x.body.trim();
 
+/**
+ * What a note is besides its text: what the editor keeps from a read (`Memo`) or a save
+ * (`MemoSummary`, which `update_memo` answers with).
+ */
+export type MemoMeta = Omit<MemoSummary, 'first_line' | 'excerpt'>;
+
 /** What the note editor gives [`MemoAutosave`]: its fields, the API, and where results go. */
 export type MemoAutosaveIo = {
   /** The text in the editor now. */
   read: () => MemoText;
   create: (text: MemoText) => Promise<Memo>;
-  update: (id: number, patch: Partial<MemoText>) => Promise<Memo>;
+  update: (id: number, patch: Partial<MemoText>) => Promise<MemoSummary>;
   remove: (id: number) => Promise<unknown>;
-  /** A write went through: the note as stored now; `created` for the write that created it. */
-  stored: (m: Memo, created: boolean) => void;
+  /** A write went through: the note as stored now (without its text); `created` for the write that created it. */
+  stored: (m: MemoMeta, created: boolean) => void;
   failed: (e: unknown) => void;
 };
 

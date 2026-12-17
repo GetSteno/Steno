@@ -5,7 +5,7 @@ import { checkShortcut, SHORTCUT_IDS, SHORTCUT_REFUSAL } from './shortcuts';
 import type { Backend, Unlisten } from './api';
 import type {
   Action, ActionFilter, DoctorItem, EventMap, EventName, LiveState, Meeting, MeetingAudio, MeetingDetail,
-  MeetingFilter, MeetingSummary, Memo, MemoFilter, MemoPage, MemoSummary, Note, Repo, Request, SearchHit, Segment, Settings,
+  MeetingFilter, MeetingSummary, Memo, MemoFilter, MemoPage, MemoSummary, MemosChanged, Note, Repo, Request, SearchHit, Segment, Settings,
   PermissionKind, PermissionValue, VariantCheck, WakeCheck, WakeDetect,
   ContextFile, MeetingContext, ReportTemplate, SkillStatus, UpdateStatus, Participant, UpcomingEvent,
   ProjectDetail, ProjectFile, ProjectReport, ProjectSuggestion, ProjectSummary, LocalDownload, LocalModelStatus,
@@ -100,6 +100,9 @@ const BANNED_VARIANTS: Record<string, string> = {
   transcrire: 'Mot courant en français (liste intégrée).',
   décrit: 'Mot courant en français (liste intégrée).',
 };
+
+/** `steno://memos` when several notes changed at once (a project change): the lists read again. */
+const MANY_MEMOS: MemosChanged = { id: null, change: 'meta', memo: null };
 
 export function createMockBackend(): Backend {
   const listeners = new Map<string, Set<(p: unknown) => void>>();
@@ -385,7 +388,7 @@ export function createMockBackend(): Backend {
       for (const m of memos) if (out.deleted.includes(m.project_id ?? 0)) m.project_id = null;
       projects = projects.filter((p) => !out.deleted.includes(p.id));
       emit('steno://meetings', null);
-      emit('steno://memos', null);
+      emit('steno://memos', MANY_MEMOS);
       emitLive();
     }
     return out;
@@ -1700,7 +1703,7 @@ export function createMockBackend(): Backend {
         created_at: now, updated_at: now,
       };
       memos.push(m);
-      emit('steno://memos', null);
+      emit('steno://memos', { id: m.id, change: 'body', memo: summaryOf(m) });
       return clone(m);
     },
     update_memo: (a) => {
@@ -1721,15 +1724,16 @@ export function createMockBackend(): Backend {
         confidential = true;
       }
       if (title !== m.title || body !== m.body || project_id !== m.project_id || confidential !== m.confidential) {
+        const change = body !== m.body ? 'body' : 'meta';
         Object.assign(m, { title, body, project_id, confidential, updated_at: iso(new Date()) });
-        emit('steno://memos', null);
+        emit('steno://memos', { id: m.id, change, memo: summaryOf(m) });
       }
-      return clone(m);
+      return summaryOf(m);
     },
     delete_memo: (a) => {
       const m = findMemo(a.id);
       memos = memos.filter((x) => x !== m);
-      emit('steno://memos', null);
+      emit('steno://memos', { id: m.id, change: 'deleted', memo: null });
       return null;
     },
     set_memo_tags: (a) => {
@@ -1738,7 +1742,7 @@ export function createMockBackend(): Backend {
       if (tags.length > 30) throw 'Trop d’étiquettes sur une note (plus de 30).';
       m.tags = tags.map(memoSpelled);
       m.updated_at = iso(new Date());
-      emit('steno://memos', null);
+      emit('steno://memos', { id: m.id, change: 'meta', memo: summaryOf(m) });
       return sortTags(m.tags);
     },
     find_link_targets: (a) => clone(findLinkTargets(a)),
@@ -2737,7 +2741,7 @@ export function createMockBackend(): Backend {
         forgetStatus(p.id);
       }
       emit('steno://meetings', null);
-      emit('steno://memos', null);
+      emit('steno://memos', MANY_MEMOS);
       return clone(p);
     },
     export_project: (a) => {
@@ -2779,7 +2783,7 @@ export function createMockBackend(): Backend {
       }
       projects = projects.filter((x) => x.id !== src.id);
       emit('steno://meetings', null);
-      emit('steno://memos', null);
+      emit('steno://memos', MANY_MEMOS);
       return clone(dst);
     },
     export_project_markdown: (a) => {
@@ -2910,7 +2914,7 @@ export function createMockBackend(): Backend {
       for (const m of memos) if (m.project_id === p.id) m.project_id = null;
       projects = projects.filter((x) => x.id !== p.id);
       emit('steno://meetings', null);
-      emit('steno://memos', null);
+      emit('steno://memos', MANY_MEMOS);
       emitLive();
       return null;
     },

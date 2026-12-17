@@ -60,11 +60,11 @@ fn note(core: &Core, body: &str) -> Memo {
     core.create_memo(MemoInput { title: Some("Note".into()), body: Some(body.into()), ..Default::default() }).unwrap()
 }
 
-fn body(core: &Core, id: i64, body: &str) -> Memo {
+fn body(core: &Core, id: i64, body: &str) -> MemoSummary {
     core.update_memo(id, MemoInput { body: Some(body.into()), ..Default::default() }).unwrap()
 }
 
-fn go_public(core: &Core, id: i64) -> anyhow::Result<Memo> {
+fn go_public(core: &Core, id: i64) -> anyhow::Result<MemoSummary> {
     core.update_memo(id, MemoInput { confidential: Some(false), ..Default::default() })
 }
 
@@ -201,7 +201,7 @@ fn removing_the_reference_and_going_public_in_one_update() {
     let m =
         core.update_memo(n.id, MemoInput { body: Some("Voir demain".into()), confidential: Some(false), ..Default::default() }).unwrap();
     assert!(!m.confidential);
-    assert_eq!(m.body, "Voir demain");
+    assert_eq!(core.memo(n.id).unwrap().body, "Voir demain");
 }
 
 #[test]

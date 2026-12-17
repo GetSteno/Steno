@@ -1,5 +1,6 @@
 // What `api.updateMemo` puts on the wire: the Tauri app cannot tell an absent `projectId` from
-// `null`, so `projectId: null` must travel with `clearProject: true`.
+// `null`, so `projectId: null` must travel with `clearProject: true`. What comes back: the note's
+// summary (no body), and a `steno://memos` saying which note changed and how.
 import { describe, expect, it, vi } from 'vitest';
 
 const wire = vi.hoisted(() => ({ calls: [] as { cmd: string; args?: Record<string, unknown> }[] }));
@@ -19,7 +20,7 @@ vi.mock('../mock', async (importOriginal) => {
   };
 });
 
-import { api } from '../api';
+import { api, onEvent } from '../api';
 
 describe('api.updateMemo wire arguments', () => {
   it('sends clearProject with a null projectId, and neither key for another patch', async () => {
@@ -32,5 +33,20 @@ describe('api.updateMemo wire arguments', () => {
     const sent = wire.calls[0]?.args ?? {};
     expect(sent).toEqual({ id: m.id, title: 'x' });
     expect('clearProject' in sent || 'projectId' in sent).toBe(false);
+  });
+});
+
+describe('update_memo answer and steno://memos payload', () => {
+  it('answers with a summary and tells listeners the note, the change and its summary', async () => {
+    const m = await api.createMemo({ title: 'Plan', body: 'Trois écrans' });
+    const seen: unknown[] = [];
+    const off = onEvent('steno://memos', (p) => seen.push(p));
+    // The listener is registered once the backend is ready.
+    await new Promise((r) => setTimeout(r, 0));
+    const up = await api.updateMemo(m.id, { body: 'Deux salles' });
+    off();
+    expect('body' in up).toBe(false);
+    expect(up.first_line).toBe('Deux salles');
+    expect(seen).toEqual([{ id: m.id, change: 'body', memo: up }]);
   });
 });

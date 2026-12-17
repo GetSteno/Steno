@@ -5,7 +5,7 @@
 //! deleting anything, for the confirmation.
 
 use super::Core;
-use crate::events::CoreEvent;
+use crate::events::{CoreEvent, MemosChanged};
 use crate::inbound;
 use anyhow::Result;
 use serde::Serialize;
@@ -207,7 +207,7 @@ impl Core {
         if !out.deleted.is_empty() {
             self.inner.emit(CoreEvent::MeetingsChanged);
             // The notes of the deleted projects stay, without a project.
-            self.inner.emit(CoreEvent::Memos);
+            self.inner.emit(CoreEvent::Memos(MemosChanged::many()));
         }
         Ok(out)
     }

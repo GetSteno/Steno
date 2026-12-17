@@ -1,13 +1,14 @@
 //! Notes outside meetings ("memos", issue #1081): typed by the user, filed in a project or not,
 //! tagged, confidential or not. Every write goes through here and tells the lists with
-//! `steno://memos`. Nothing here calls an agent.
+//! `steno://memos` ([`MemosChanged`]: which note, what changed, its summary). Nothing here calls
+//! an agent.
 
 use super::Core;
 use crate::db::memos::{MemoChange, NewMemo};
-use crate::events::CoreEvent;
+use crate::events::{CoreEvent, MemoChangeKind, MemosChanged};
 use crate::inbound;
 use crate::inbound::text::{Max, checked_block, checked_line};
-use crate::model::{Memo, MemoCursor, MemoFilter, MemoPage};
+use crate::model::{Memo, MemoCursor, MemoFilter, MemoPage, MemoSummary};
 use anyhow::{Result, anyhow, bail};
 
 /// Characters of a memo's title.
@@ -52,34 +53,57 @@ impl Core {
         if title.is_empty() && body.trim().is_empty() {
             bail!("la note est vide");
         }
-        let memo = self.inner.db.insert_memo(&NewMemo {
+        let (memo, flagged_others) = self.inner.db.insert_memo_flagging(&NewMemo {
             title: &title,
             body: &body,
             project_id: input.project_id.flatten(),
             confidential: input.confidential.unwrap_or(false),
             source: "typed",
         })?;
-        self.inner.emit(CoreEvent::Memos);
+        self.emit_memo(memo.id, MemoChangeKind::Body);
+        if flagged_others {
+            self.inner.emit(CoreEvent::Memos(MemosChanged::many()));
+        }
         Ok(memo)
     }
 
-    /// Changes a note, all or nothing; a field left out stays as it is. Tells the lists only when
-    /// something changed.
+    /// Tells the lists that the note `id` changed (`steno://memos`), with its summary as stored
+    /// now; that several notes did if it cannot be read (deleted meanwhile).
+    fn emit_memo(&self, id: i64, change: MemoChangeKind) {
+        let changed = match self.inner.db.memo_summary(id) {
+            Ok(Some(memo)) => MemosChanged::one(memo, change),
+            Ok(None) => MemosChanged::many(),
+            Err(e) => {
+                tracing::warn!("cannot read note {id} for steno://memos: {e:#}");
+                MemosChanged::many()
+            }
+        };
+        self.inner.emit(CoreEvent::Memos(changed));
+    }
+
+    /// Changes a note, all or nothing; a field left out stays as it is. Returns its summary (no
+    /// body: the editor has it). Tells the lists only when something changed: the note, with
+    /// [`MemoChangeKind::Body`] when its body did and [`MemoChangeKind::Meta`] otherwise, then
+    /// [`MemosChanged::many`] when the change made other notes confidential.
     ///
     /// # Errors
     ///
     /// Refused as for [`Core::create_memo`] (a note may be emptied), for an unknown note, and
     /// when a note of a confidential project is made public.
-    pub fn update_memo(&self, id: i64, input: MemoInput) -> Result<Memo> {
+    pub fn update_memo(&self, id: i64, input: MemoInput) -> Result<MemoSummary> {
         let title = input.title.as_deref().map(checked_title).transpose()?;
         let body = input.body.as_deref().map(checked_body).transpose()?;
         let change =
             MemoChange { title: title.as_deref(), body: body.as_deref(), project_id: input.project_id, confidential: input.confidential };
-        let (_, write) = self.inner.db.update_memo(id, &change)?;
-        if write.changed || write.flagged_others {
-            self.inner.emit(CoreEvent::Memos);
+        let (summary, write) = self.inner.db.update_memo(id, &change)?;
+        if write.changed {
+            let kind = if write.body_changed { MemoChangeKind::Body } else { MemoChangeKind::Meta };
+            self.inner.emit(CoreEvent::Memos(MemosChanged::one(summary.clone(), kind)));
         }
-        self.inner.db.memo(id)?.ok_or_else(|| anyhow!("note introuvable"))
+        if write.flagged_others {
+            self.inner.emit(CoreEvent::Memos(MemosChanged::many()));
+        }
+        Ok(summary)
     }
 
     /// Deletes a note and its tags.
@@ -91,7 +115,7 @@ impl Core {
         if !self.inner.db.delete_memo(id)? {
             bail!("note introuvable");
         }
-        self.inner.emit(CoreEvent::Memos);
+        self.inner.emit(CoreEvent::Memos(MemosChanged::deleted(id)));
         Ok(())
     }
 
@@ -104,7 +128,7 @@ impl Core {
     pub fn set_memo_tags(&self, id: i64, tags: &[String]) -> Result<Vec<String>> {
         let tags = inbound::tags::checked_memo(tags)?;
         let saved = self.inner.db.set_memo_tags(id, &tags)?;
-        self.inner.emit(CoreEvent::Memos);
+        self.emit_memo(id, MemoChangeKind::Meta);
         Ok(saved)
     }
 

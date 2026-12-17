@@ -216,8 +216,8 @@ pub(super) fn mark_extracts_of(t: &Transaction<'_>, meeting_id: &str) -> rusqlit
 /// - a meeting created confidential (`Db::insert_meeting`, a shared meeting's import in
 ///   `shares::create`, a recording's import): its id is never one a note cites as a meeting, but an
 ///   action or a decision address may already name it;
-/// - [`Db::insert_memo`], when the new note is confidential (a note may cite its id ahead) or one
-///   of its references is ([`LinkDiff::any_confidential`]);
+/// - [`Db::insert_memo_flagging`], when the new note is confidential (a note may cite its id
+///   ahead) or one of its references is ([`LinkDiff::any_confidential`]);
 /// - [`Db::update_memo`], when the note's references changed ([`LinkDiff::changed`], the body's
 ///   or the recheck of `set_memo_confidential`'s) or the note became confidential (its flag, or
 ///   its project's: a move or the confidential switch);

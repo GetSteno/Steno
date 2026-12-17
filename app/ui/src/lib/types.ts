@@ -88,6 +88,16 @@ export type MemoCursor = { updated_at: string; id: number };
 /** A page of `list_memo_summaries`. `next`: null on the last page and for a ranked search; `total`: all pages together. */
 export type MemoPage = { memos: MemoSummary[]; next: MemoCursor | null; total: number };
 
+/** What a write did to a note: created or body changed (`body`), something else (`meta`), deleted. */
+export type MemoChangeKind = 'body' | 'meta' | 'deleted';
+
+/**
+ * Payload of `steno://memos`: which note changed, how, and its summary as stored now (`null` when
+ * deleted). `id: null`: several notes changed at once (a project change, notes made confidential
+ * by a reference); the lists read again.
+ */
+export type MemosChanged = { id: number | null; change: MemoChangeKind; memo: MemoSummary | null };
+
 /** What a note can cite (#1092): the kind of a `steno:` address. */
 export type LinkKind = 'note' | 'meeting' | 'extract' | 'person' | 'project' | 'action' | 'decision';
 /** A reference: a decimal id (note, extract, project), the meeting id, the person's key, or `<meeting id>/<id>` (action, decision). */
@@ -1211,8 +1221,8 @@ export type EventMap = {
   'steno://request': Request;
   'steno://report': { meeting_id: string; version: number };
   'steno://meetings': null;
-  /** A note was created, changed, tagged or deleted: the notes lists read again. */
-  'steno://memos': null;
+  /** A note was created, changed, tagged or deleted, or several were (`id: null`). */
+  'steno://memos': MemosChanged;
   'steno://update': UpdateStatus;
   'steno://navigate': { route: string };
   'steno://settings': Settings;

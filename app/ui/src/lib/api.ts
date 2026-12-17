@@ -14,7 +14,7 @@ import type {
   AgentCapabilities, LocalModelStatus, ImportOutcome, OpenedMeetingFile, SharePreview, BulkOutcome,
   ProjectFilePreview, ProjectFileExport, ProjectImportOutcome, MergeOutcome,
   ShareSelection, SelectionShare, SelectionArchive, SavedSelectionArchive, ArchivePreview, ArchiveImportOutcome, Extract,
-  RecordingImport, RecordingPreview, TranscriptPreview, TranscriptImported, TranscriptBatchPreview, TranscriptBatchOutcome, Chapter, ExtractSuggestion, TagCount, Person, PersonSummary, Memo, MemoFilter, MemoPage, LinkKind, LinkTarget, LinkRef, ResolvedLink,
+  RecordingImport, RecordingPreview, TranscriptPreview, TranscriptImported, TranscriptBatchPreview, TranscriptBatchOutcome, Chapter, ExtractSuggestion, TagCount, Person, PersonSummary, Memo, MemoFilter, MemoPage, MemoSummary, LinkKind, LinkTarget, LinkRef, ResolvedLink,
 } from './types';
 import { normalizeLiveState, normalizeSettings } from './listening';
 import { ApiError, apiError } from './errors';
@@ -404,10 +404,10 @@ export const api = {
   getMemo: (id: number) => call<Memo>('get_memo', { id }),
   createMemo: (input: { title?: string; body?: string; projectId?: number | null; confidential?: boolean }) =>
     call<Memo>('create_memo', input),
-  /** A field left out stays as it is; `projectId: null` takes the note out of its project. */
+  /** A field left out stays as it is; `projectId: null` takes the note out of its project. Answers with the note's summary (no body). */
   updateMemo: (id: number, patch: { title?: string; body?: string; projectId?: number | null; confidential?: boolean }) =>
     // The app reads an absent and a null `projectId` alike, so `clearProject` says it apart there.
-    call<Memo>('update_memo', patch.projectId === null ? { id, ...patch, clearProject: true } : { id, ...patch }),
+    call<MemoSummary>('update_memo', patch.projectId === null ? { id, ...patch, clearProject: true } : { id, ...patch }),
   deleteMemo: (id: number) => call<null>('delete_memo', { id }),
   /** Gives the note exactly these tags; returns them as saved. */
   setMemoTags: (id: number, tags: string[]) => call<string[]>('set_memo_tags', { id, tags }),

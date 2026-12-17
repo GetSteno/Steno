@@ -972,11 +972,22 @@ mod tests {
         let m = dispatch(&core, "create_memo", json!({ "title": "Idée", "projectId": project })).await.unwrap();
         assert_eq!(m["project_id"], project);
         let m = dispatch(&core, "update_memo", json!({ "id": m["id"], "body": "Trois écrans" })).await.unwrap();
-        assert_eq!((m["project_id"].clone(), m["body"].clone()), (json!(project), json!("Trois écrans")));
+        assert_eq!((m["project_id"].clone(), m["first_line"].clone()), (json!(project), json!("Trois écrans")));
         let m = dispatch(&core, "update_memo", json!({ "id": m["id"], "projectId": null })).await.unwrap();
         assert_eq!(m["project_id"], Value::Null);
         let listed = dispatch(&core, "list_memos", json!({ "filter": { "noProject": true } })).await.unwrap();
         assert_eq!(listed.as_array().map(Vec::len), Some(1));
+    }
+
+    /// `update_memo` answers with the note's summary: its first line, never its body.
+    #[tokio::test]
+    async fn update_memo_returns_a_summary_without_body() {
+        let core = Core::new(crate::Db::open_in_memory().unwrap(), Default::default()).unwrap();
+        let m = dispatch(&core, "create_memo", json!({ "title": "Idée", "body": "Trois écrans" })).await.unwrap();
+        let up = dispatch(&core, "update_memo", json!({ "id": m["id"], "body": "Deux salles\nUn tableau" })).await.unwrap();
+        assert!(up.get("body").is_none(), "{up}");
+        assert_eq!((up["first_line"].clone(), up["excerpt"].clone()), (json!("Deux salles"), json!("Un tableau")));
+        assert_eq!((up["id"].clone(), up["title"].clone()), (m["id"].clone(), json!("Idée")));
     }
 
     /// `list_memo_summaries` pages summaries: no body on the wire.

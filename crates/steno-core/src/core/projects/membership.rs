@@ -2,7 +2,7 @@
 
 use super::Core;
 use crate::core::Inner;
-use crate::events::CoreEvent;
+use crate::events::{CoreEvent, MemosChanged};
 use crate::model::{Meeting, ProjectDetail};
 use anyhow::{Context, Result, bail};
 
@@ -62,7 +62,7 @@ impl Core {
         self.inner.refresh_auto_exports(&ids);
         self.inner.emit(CoreEvent::MeetingsChanged);
         // Its notes moved too.
-        self.inner.emit(CoreEvent::Memos);
+        self.inner.emit(CoreEvent::Memos(MemosChanged::many()));
         self.project_detail(into)
     }
 

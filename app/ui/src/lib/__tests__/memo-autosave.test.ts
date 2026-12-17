@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Memo } from '../types';
+import type { Memo, MemoSummary } from '../types';
 import { MemoAutosave, type MemoText } from '../memos';
 
 // The save logic of the note editor, without the component: when it writes, what a reload may
@@ -9,6 +9,12 @@ const memo = (text: MemoText, id = 4): Memo => ({
   id, ...text, project_id: null, confidential: false, source: 'typed', tags: [],
   created_at: '2026-12-10T11:00:00+01:00', updated_at: '2026-12-10T11:00:00+01:00',
 });
+
+// What `update_memo` answers: the note without its body (#1111).
+const summary = (text: MemoText, id = 4): MemoSummary => {
+  const { body, ...rest } = memo(text, id);
+  return { ...rest, first_line: body.split('\n')[0] ?? '', excerpt: '' };
+};
 
 let text: MemoText;
 let io: {
@@ -31,7 +37,7 @@ beforeEach(() => {
   io = {
     read: () => ({ ...text }),
     create: vi.fn(async (x: MemoText) => memo(x, 9)),
-    update: vi.fn(async (id: number, patch: Partial<MemoText>) => memo({ ...text, ...patch }, id)),
+    update: vi.fn(async (id: number, patch: Partial<MemoText>) => summary({ ...text, ...patch }, id)),
     remove: vi.fn(async () => null),
     stored: vi.fn(),
     failed: vi.fn(),

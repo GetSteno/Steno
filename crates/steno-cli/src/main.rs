@@ -1644,7 +1644,7 @@ fn log_event(ev: &CoreEvent, lang: &str) -> std::io::Result<()> {
         }
         CoreEvent::Live(_)
         | CoreEvent::MeetingsChanged
-        | CoreEvent::Memos
+        | CoreEvent::Memos(_)
         | CoreEvent::SegmentDeleted { .. }
         | CoreEvent::SettingsChanged(_)
         | CoreEvent::LocalModel(_)

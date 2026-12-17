@@ -167,7 +167,7 @@ fn memo_row(r: &Row<'_>) -> rusqlite::Result<Memo> {
     })
 }
 
-/// A memo to insert ([`Db::insert_memo`]).
+/// A memo to insert ([`Db::insert_memo_flagging`]).
 #[derive(Debug, Clone)]
 pub(crate) struct NewMemo<'a> {
     pub title: &'a str,
@@ -257,11 +257,19 @@ pub(super) fn write_summary(t: &Connection, id: i64, title: &str, body: &str, cr
 }
 
 impl Db {
-    /// Inserts a memo. Refused for an unknown or archived project, as for a meeting; a memo filed
-    /// in a confidential project is confidential from the start.
+    /// [`Db::insert_memo_flagging`] without the flag, for the tests.
+    #[cfg(test)]
     pub(crate) fn insert_memo(&self, m: &NewMemo<'_>) -> Result<Memo> {
+        Ok(self.insert_memo_flagging(m)?.0)
+    }
+
+    /// Inserts a memo. Refused for an unknown or archived project, as for a meeting; a memo filed
+    /// in a confidential project is confidential from the start. Returns it, and whether it made
+    /// other notes confidential: notes that already cited its id (typed ahead), when it is
+    /// confidential.
+    pub(crate) fn insert_memo_flagging(&self, m: &NewMemo<'_>) -> Result<(Memo, bool)> {
         let now = now_iso();
-        let id = self.try_tx(|t| {
+        let (id, flagged_others) = self.try_tx(|t| {
             let in_secret_project = match m.project_id {
                 Some(p) => {
                     let (secret, archived) = project_flags(t, p)?.context("projet introuvable")?;
@@ -288,14 +296,11 @@ impl Db {
             let links = reindex_links(t, id, m.body)?;
             // A note that cites confidential content becomes confidential, and a confidential one
             // flags the notes that already cited its id (typed ahead). A public note citing nothing
-            // confidential changes no flag. The notes this flags need no event of their own: every
-            // caller tells the lists (`steno://memos`) for the new note, and that refreshes them too.
-            if links.any_confidential || confidential {
-                spread(t)?;
-            }
-            Ok(id)
+            // confidential changes no flag.
+            let flagged = if links.any_confidential || confidential { spread(t)? } else { Vec::new() };
+            Ok((id, flagged.iter().any(|&f| f != id)))
         })?;
-        self.memo(id)?.ok_or_else(|| anyhow!("note introuvable"))
+        Ok((self.memo(id)?.ok_or_else(|| anyhow!("note introuvable"))?, flagged_others))
     }
 
     pub fn memo(&self, id: i64) -> Result<Option<Memo>> {
