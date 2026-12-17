@@ -1979,8 +1979,8 @@ Project files are not merged meeting by meeting: they keep "new project" or "exi
 (Project files below); a meeting of a project file merged before from a meeting file is that
 meeting, as above.
 
-**Sharing in the app.** A meeting's export menus (summary and transcript tabs) offer « Partager en
-fichier Sténo… », unavailable with the reason for a confidential, planned or live meeting. A window
+**Sharing in the app.** A meeting's export menus (the « Compte rendu » section's and the transcript
+panel's) offer « Partager en fichier Sténo… », unavailable with the reason for a confidential, planned or live meeting. A window
 asks whether the transcript goes in (unticked by default; the summary, decisions, actions and their
 links always do) and offers « Protéger par un mot de passe » (unticked by default): ticked, it shows
 a password field and its confirmation (`type="password"`, `autocomplete="new-password"`), refuses

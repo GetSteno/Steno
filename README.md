@@ -199,7 +199,8 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
   last one ticked, Escape leaves); type an optional title or comment and "Save as an extract". A
   marked moment of the notepad becomes one too (its button in the Notes section: the sentences said
   30 s before and after it, its label as the title). Asides can never be chosen. Extracts are
-  listed above the transcript and in the project's "Extracts" tab, and Search finds them by title.
+  listed in the meeting's "Extracts" section and in the project's "Extracts" tab, and Search finds
+  them by title.
   Each one can be copied or saved as text with its context line ("Weekly committee, 12 March 2026,
   10:42–10:44"), as Markdown, or as a `.steno` file (a short meeting holding only its sentences,
   optionally protected by a password; the recipient opens it like any meeting file), renamed or

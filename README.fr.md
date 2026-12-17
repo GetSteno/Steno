@@ -219,8 +219,8 @@ propose un message à coller dans le chat de l'appel. Détails dans
   commentaire facultatif puis « Enregistrer comme extrait ». Un moment marqué du bloc-notes en
   devient un aussi (son bouton dans la section Notes : les phrases dites 30 s avant et après, son
   libellé pour titre). Les apartés ne peuvent jamais être choisis. Les extraits sont listés
-  au-dessus de la transcription et dans l'onglet « Extraits » du projet, et la Recherche les
-  trouve par leur titre. Chacun se copie ou s'enregistre en texte avec sa ligne de contexte
+  dans la section « Extraits » de la réunion et dans l’onglet « Extraits » du projet, et la
+  Recherche les trouve par leur titre. Chacun se copie ou s'enregistre en texte avec sa ligne de contexte
   (« Comité hebdomadaire, 12 mars 2026, 10:42–10:44 »), en Markdown, ou en fichier `.steno` (une
   courte réunion qui ne contient que ses phrases, protégeable par un mot de passe ; le
   destinataire l'ouvre comme tout fichier de réunion), se renomme ou se supprime. Quand l'audio
