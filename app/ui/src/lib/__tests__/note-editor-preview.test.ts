@@ -1,11 +1,11 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { undo } from '@codemirror/commands';
-import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
+import { ensureSyntaxTree, syntaxTree, syntaxTreeAvailable } from '@codemirror/language';
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { EditorState } from '@codemirror/state';
-import type { EditorView } from '@codemirror/view';
+import { EditorView } from '@codemirror/view';
 import { createNoteEditor } from '../editor/noteEditor';
-import { LONG_BLOCK, SPLIT_MAX_LINES, noteMarkdown, startsBlock } from '../editor/noteMarkdown';
+import { LONG_BLOCK, SPLIT_MAX_LINES, noteMarkdown, parseToEnd, startsBlock } from '../editor/noteMarkdown';
 import { previewDecorations, SAFE_LINK } from '../editor/livePreview';
 
 let view: EditorView | undefined;
@@ -387,10 +387,37 @@ describe('live preview', () => {
         ensureSyntaxTree(st, st.doc.length, 10_000)!.iterate({ enter: (n) => void out.push(`${n.name}@${n.from}-${n.to}`) });
         return out.join(' ');
       };
+      /** The starts of the cut paragraphs in `st`'s (complete) tree. */
+      const cutStarts = (st: EditorState) => {
+        const out: number[] = [];
+        syntaxTree(st).topNode.cursor().iterate((n) => {
+          const prev = n.node.prevSibling;
+          if (n.name === 'Paragraph' && prev?.name === 'Paragraph' && /^[ \t]*\n[ \t]*$/.test(st.doc.sliceString(prev.to, n.from))) out.push(n.from);
+          return n.name === 'Document';
+        });
+        return out;
+      };
+      // Aimed at the line right after a cut line, which decided the cut with it: turned into a
+      // setext underline, a thematic break or a delimiter row, given a pipe, or pushed down by a
+      // line break. The edit then lies one line break after the cut: reusing the tree up to the
+      // cut would keep a cut a fresh parse no longer makes.
+      const aimed = ['===', '---', '| --- |', '|', '\n'];
       for (let i = 0; i < edits; i++) {
-        const from = rand(state.doc.length);
-        const del = rand(4) === 0 ? Math.min(rand(40), state.doc.length - from) : 0;
-        const insert = ['x', '\n', ' | ', '\n- ', '**', '\n===', '', '\n\n'][rand(mixed ? 8 : 7)];
+        let from = rand(state.doc.length);
+        let del = rand(4) === 0 ? Math.min(rand(40), state.doc.length - from) : 0;
+        let insert = ['x', '\n', ' | ', '\n- ', '**', '\n===', '', '\n\n'][rand(mixed ? 8 : 7)];
+        const starts = rand(3) === 0 ? cutStarts(state) : [];
+        if (starts.length) {
+          const next = state.doc.lineAt(starts[rand(starts.length)]).number + 1;
+          if (next <= state.doc.lines) {
+            const line = state.doc.line(next);
+            const kind = rand(aimed.length);
+            insert = aimed[kind];
+            from = line.from;
+            // The first three replace the line; a pipe or a line break is inserted at its start.
+            del = kind < 3 ? line.length : 0;
+          }
+        }
         state = state.update({ changes: { from, to: from + del, insert } }).state;
         const fresh = EditorState.create({ doc: state.doc, extensions: [noteMarkdown] });
         expect(shape(state), `edit ${i} at ${from}`).toBe(shape(fresh));
@@ -434,5 +461,55 @@ describe('live preview', () => {
     }
     runs.sort((a, b) => a - b);
     expect(runs[2]).toBeLessThan(5);
+  });
+});
+
+describe('parseToEnd without requestIdleCallback (WebKit: macOS and Linux)', () => {
+  // A 300 KB note without blank lines: more than CodeMirror parses ahead of the visible part.
+  const doc = Array.from({ length: 4_400 }, (_, i) => `Relevé ${i} du carnet : arrosage, semis et outils du jardin partagé.`).join('\n');
+  let parent: HTMLElement;
+  const open = (withPlugin = true) => {
+    parent = document.createElement('div');
+    document.body.appendChild(parent);
+    return new EditorView({ state: EditorState.create({ doc, extensions: [noteMarkdown, ...(withPlugin ? [parseToEnd] : [])] }), parent });
+  };
+  /** Runs the timers a pause at a time, as the page would between slices, up to `limit` pauses. */
+  const idle = (v: EditorView, limit = 2_000) => {
+    for (let i = 0; i < limit && !syntaxTreeAvailable(v.state, v.state.doc.length); i++) vi.advanceTimersByTime(10);
+  };
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.stubGlobal('requestIdleCallback', undefined);
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  it('finishes the parse of a 300 KB note through setTimeout, then schedules nothing more', () => {
+    expect(doc.length).toBeGreaterThan(300_000);
+    expect(doc).not.toContain('\n\n');
+    // Without the plugin, CodeMirror stops short of the end.
+    const stock = open(false);
+    idle(stock, 200);
+    expect(syntaxTreeAvailable(stock.state, stock.state.doc.length)).toBe(false);
+    stock.destroy();
+    expect(vi.getTimerCount()).toBe(0);
+
+    const v = open();
+    expect(vi.getTimerCount()).toBeGreaterThan(0);
+    idle(v);
+    expect(syntaxTreeAvailable(v.state, v.state.doc.length)).toBe(true);
+    // The step that finds the tree complete schedules no other.
+    vi.advanceTimersByTime(1_000);
+    expect(vi.getTimerCount()).toBe(0);
+    v.destroy();
+  });
+
+  it('stops when the editor is destroyed', () => {
+    const v = open();
+    expect(vi.getTimerCount()).toBeGreaterThan(0);
+    v.destroy();
+    expect(vi.getTimerCount()).toBe(0);
   });
 });
