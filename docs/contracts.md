@@ -1543,7 +1543,7 @@ type RecordingImport = { id: string; file_name: string; title: string;
 | `ask_history` | `query: string, projectId?: number` | `Request`. With `projectId`: only that project's meetings are searched, its base context and status are added, its agent answers (`Request.project_id`); refused for a confidential project |
 | `cancel_request` | `id: string` | `null` |
 | `recent_requests` | `limit: number` | `Request[]` |
-| `list_meetings` | `filter: { query?, from?, to?, correlated?: boolean, openActions?: boolean, planned?: boolean, projectId?: number, noProject?: boolean, tag?: string, limit?, offset? }` (`tag`: meetings with that tag, compared without case, a leading `#` and extra spaces ignored, empty: no filter; `planned: false`: leaves out the planned meetings, whatever their date, so the sidebar's « Récentes » lists the meetings held and the live one; `planned: true`: only them; `noProject`: meetings without a project; ignored with `projectId`; `limit` defaults to 200, at most 5000) | `MeetingSummary[]`, newest first (`started_at`, then `id`, both descending), so pages asked with `offset` never overlap |
+| `list_meetings` | `filter: { query?, from?, to?, correlated?: boolean, openActions?: boolean, planned?: boolean, projectId?: number, noProject?: boolean, tag?: string, limit?, offset? }` (`tag`: meetings with that tag, compared without case, a leading `#` and extra spaces ignored, empty: no filter; `planned: false`: leaves out the planned meetings, whatever their date, so the sidebar's « Récents » lists the meetings held and the live one; `planned: true`: only them; `noProject`: meetings without a project; ignored with `projectId`; `limit` defaults to 200, at most 5000) | `MeetingSummary[]`, newest first (`started_at`, then `id`, both descending), so pages asked with `offset` never overlap |
 | `get_meeting` | `id` | `MeetingDetail` |
 | `get_transcript` | `id, includePrivate: boolean` | `Segment[]` |
 | `get_report_version` | `id, version: number` | `Report` |
@@ -2214,7 +2214,7 @@ unzipped; the archive itself has no manifest.
 | `steno://meetings` | `null` (the list changed) |
 | `steno://stop-prompt` | `null`: the user stopped listening and the window after a stop waits (`take_stop_prompt`); the interface also asks when it starts |
 | `steno://update` | `UpdateStatus` (new version, installation in progress, finished or failed) |
-| `steno://navigate` | `{ route: string }` (e.g. `"/meetings/<id>?tab=requests&request=<rid>"`) |
+| `steno://navigate` | `{ route: string }` (e.g. `"/meetings/<id>?tab=requests&request=<rid>"`; the meeting page is one document: `tab=report`, `tab=notes` and `tab=requests` scroll to that section, `tab=transcript` opens the transcript panel; the values are unchanged, and `tab=transcript&at=<RFC 3339 time>` opens it at the first sentence said at or after that time) |
 | `steno://settings` | `Settings` (settings saved: every window and the native menu follow the language, wake word and shortcuts; an open Settings screen shows them, keeping the fields being edited) |
 | `steno://local-model` | `LocalDownload` (download of a local model: progress, checksum check, end) |
 | `steno://recording-import` | `RecordingImport` (recording import: start, progress about once a second, end) |

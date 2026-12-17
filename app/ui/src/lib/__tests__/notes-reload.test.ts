@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   // What the summary section (on the same page) reads.
   getMeetingContext: async () => ({ meeting_id: 'm-450', text: '', template: null, files: [] }),
   getSettings: async () => ({}),
+  getTranscript: async () => [],
   listReportTemplates: async () => [],
   handlers: {} as Record<string, ((p: unknown) => void)[]>,
 }));
@@ -29,6 +30,7 @@ vi.mock('../api', () => ({
       mocks.handlers[name] = mocks.handlers[name].filter((f) => f !== fn);
     };
   },
+  onResync: () => () => {},
 }));
 
 const ID = 'm-450';

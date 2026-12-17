@@ -51,6 +51,7 @@ vi.mock('../api', () => ({
     bus.handlers.set(name, handler);
     return () => bus.handlers.delete(name);
   },
+  onResync: () => () => {},
 }));
 
 const meeting: Meeting = {

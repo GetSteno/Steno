@@ -56,18 +56,22 @@ propose un message à coller dans le chat de l'appel. Détails dans
 - **Retranscription de fin de réunion** avec un modèle plus précis et la langue imposée
   (celle de l'interface par défaut) : fini le mélange français/anglais du direct.
 - **Intervenants** : identification en fin de réunion (« Intervenant 1, 2… »), renommables.
-- **Temps de parole** (onglet Transcription) : la part de chaque intervenant et le total, calculés sur
+- **Une page de réunion qui est un seul document** : vos notes, le compte rendu, les extraits et les
+  demandes se suivent sur une seule page, et la transcription s’ouvre dans un panneau latéral (à côté
+  de la page, ou par-dessus si elle est étroite) depuis l’heure d’une note ou une source du compte
+  rendu, à la bonne phrase.
+- **Temps de parole** (panneau Transcription) : la part de chaque intervenant et le total, calculés sur
   votre ordinateur à partir des heures des phrases. Tant que les intervenants ne sont pas distingués,
   en fin de réunion : vous face aux autres. Les apartés, les échos et les silences ne comptent pas ;
   quand deux personnes parlent en même temps, ce moment est partagé entre elles. Il suit un
   intervenant renommé, une phrase supprimée et la retranscription ; aucun appel à une IA, rien n'est
   envoyé, affiché aussi pour une réunion confidentielle, et absent du compte rendu, des exports et de
   `steno mcp`.
-- **Correction d'une phrase à la main** une fois la réunion terminée (onglet Transcription, crayon) :
+- **Correction d'une phrase à la main** une fois la réunion terminée (panneau Transcription, crayon) :
   la recherche, les exports, les fichiers `.steno` et un nouveau compte rendu lisent la correction ; le
   texte transcrit peut être rétabli, la retranscription de fin de réunion ne la défait jamais, et le mot
   corrigé s'ajoute au vocabulaire en un clic.
-- **Modifier le compte rendu à la main** (onglet Compte rendu, « Modifier ») : le texte est enregistré
+- **Modifier le compte rendu à la main** (section Compte rendu, « Modifier ») : le texte est enregistré
   comme une nouvelle version, et les versions de l'agent restent dans l'historique ; « Restaurer cette
   version » en refait une version courante, sous forme de copie. Les exports, la copie pour Teams, Slack
   ou un mail, les fichiers `.steno` et `steno mcp` lisent le texte modifié. « Régénérer » demande avant
@@ -213,7 +217,7 @@ propose un message à coller dans le chat de l'appel. Détails dans
   « Choisir un passage » met une case à cocher devant chaque phrase (Espace en coche une,
   Maj+Espace toutes celles depuis la dernière cochée, Échap quitte) ; tapez un titre ou un
   commentaire facultatif puis « Enregistrer comme extrait ». Un moment marqué du bloc-notes en
-  devient un aussi (son bouton dans l'onglet Notes : les phrases dites 30 s avant et après, son
+  devient un aussi (son bouton dans la section Notes : les phrases dites 30 s avant et après, son
   libellé pour titre). Les apartés ne peuvent jamais être choisis. Les extraits sont listés
   au-dessus de la transcription et dans l'onglet « Extraits » du projet, et la Recherche les
   trouve par leur titre. Chacun se copie ou s'enregistre en texte avec sa ligne de contexte
@@ -238,7 +242,7 @@ propose un message à coller dans le chat de l'appel. Détails dans
   apartés ne sont jamais dans un chapitre ni dans une suggestion. Une réunion confidentielle n'a de
   chapitres que de l'IA locale, et jamais d'extrait suggéré.
 - **Comptes rendus sourcés** : chaque décision et action d'un compte rendu renvoie aux phrases
-  d'où elle vient, sans appel IA supplémentaire. Dans l'onglet Compte rendu, ▶ les fait écouter
+  d'où elle vient, sans appel IA supplémentaire. Dans la section Compte rendu, ▶ les fait écouter
   quand l'audio est gardé et « Voir dans la transcription » ouvre la transcription sur elles,
   surlignées ; les pages Décisions & actions et projet y renvoient aussi. Une décision n'en a que
   si sa ligne garde le texte du compte rendu ; modifier le compte rendu à la main les garde, le
