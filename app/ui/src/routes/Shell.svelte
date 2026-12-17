@@ -5,6 +5,8 @@
   import { callOffer, isListening } from '../lib/listening';
   import { prefs } from '../lib/prefs.svelte';
   import { recent, initRecent } from '../lib/meetings.svelte';
+  import { recents, initRecentMemos, mergeRecents } from '../lib/recents.svelte';
+  import { memoListLabel } from '../lib/memos';
   import { initProjects } from '../lib/projects.svelte';
   import { markOpened, initOpened } from '../lib/opened.svelte';
   import { updates, initUpdates, updateBadge } from '../lib/updates.svelte';
@@ -30,6 +32,7 @@
   import TranscriptImportDialog from '../lib/components/TranscriptImportDialog.svelte';
   import TranscriptBatchDialog from '../lib/components/TranscriptBatchDialog.svelte';
   import { isGranolaExportPath, isTranscriptPath, openBatchPath, openTranscriptPath } from '../lib/transcriptImport.svelte';
+  import Today from './Today.svelte';
   import Meetings from './Meetings.svelte';
   import Live from './Live.svelte';
   import Search from './Search.svelte';
@@ -38,7 +41,7 @@
   import Projects from './Projects.svelte';
   import Notes from './Notes.svelte';
   import Settings from './Settings.svelte';
-  import { t, tn } from '../lib/i18n.svelte';
+  import { i18n, t, tn } from '../lib/i18n.svelte';
   import { modKey } from '../lib/platform';
 
   // ---- Barre latérale : déployée / réduite (mémorisé), aperçu flottant au survol du bord ----
@@ -126,8 +129,10 @@
   }
 
 
-  const section = $derived(router.route.parts[0] ?? 'meetings');
+  const section = $derived(router.route.parts[0] ?? 'today');
   const currentMeeting = $derived(section === 'meetings' ? router.route.parts[1] : undefined);
+  const currentNote = $derived(section === 'notes' ? router.route.parts[1] : undefined);
+  const recentItems = $derived(mergeRecents(recent.list, recents.memos));
   const settingsSection = $derived(router.route.query.section ?? 'agent');
   const s = $derived(live.s);
   const isLive = $derived(isListening(s));
@@ -136,6 +141,7 @@
 
   onMount(() => {
     initRecent();
+    initRecentMemos();
     initProjects();
     initOpened();
     // `.steno` files opened from the OS (double-click, "Open with"), also those received at
@@ -309,6 +315,12 @@
     {/if}
 
     <div class="nav scroll">
+      <a class="item new-note" href={href('/notes/new')} title={`${modKey}N`}>
+        <Icon name="plus" size={17} />
+        <span class="grow ellipsis">{t('Nouvelle note')}</span>
+        <span class="kbd-hint" aria-hidden="true">{modKey}N</span>
+      </a>
+
       {#each MAIN_SECTIONS as item, i (item.id)}
         <a
           class="item"
@@ -337,15 +349,27 @@
         {/if}
       {/each}
 
-      {#if recent.list.length}
-        <p class="side-label" aria-hidden="true">{t('Récentes')}</p>
-        <ul class="recents" aria-label={t('Réunions récentes')}>
-          {#each recent.list.slice(0, 5) as m (m.id)}
+      {#if recentItems.length}
+        <p class="side-label" aria-hidden="true">{t('Récents')}</p>
+        <ul class="recents" aria-label={t('Récents')}>
+          {#each recentItems as it (it.kind === 'meeting' ? `m${it.meeting.id}` : `n${it.memo.id}`)}
             <li>
-              <a class="subitem" class:active={currentMeeting === m.id} href={href(`/meetings/${m.id}`)} aria-current={currentMeeting === m.id ? 'page' : undefined}>
-                <span class="grow ellipsis">{m.title ?? t('Sans titre')}</span>
-                {#if m.status === 'live'}<span class="dot live small-dot" aria-hidden="true"></span><span class="sr-only">{t('Réunion en cours')}</span>{:else}<span class="when tnum">{relDay(m.started_at)}</span>{/if}
-              </a>
+              {#if it.kind === 'meeting'}
+                {@const m = it.meeting}
+                <a class="subitem" class:active={currentMeeting === m.id} href={href(`/meetings/${m.id}`)} aria-current={currentMeeting === m.id ? 'page' : undefined}>
+                  <span class="kind" role="img" aria-label={t('Réunion')}><Icon name="meetings" size={12} /></span>
+                  <span class="grow ellipsis">{m.title ?? t('Sans titre')}</span>
+                  {#if m.status === 'live'}<span class="dot live small-dot" aria-hidden="true"></span><span class="sr-only">{t('Réunion en cours')}</span>{:else}<span class="when tnum">{relDay(m.started_at)}</span>{/if}
+                </a>
+              {:else}
+                {@const n = it.memo}
+                <a class="subitem" class:active={currentNote === String(n.id)} href={href(`/notes/${n.id}`)} aria-current={currentNote === String(n.id) ? 'page' : undefined}>
+                  <span class="kind" role="img" aria-label={t('Note')}><Icon name="notes" size={12} /></span>
+                  <span class="grow ellipsis">{memoListLabel(n, i18n.lang)}</span>
+                  {#if n.confidential}<span class="kind" role="img" aria-label={t('Confidentielle')}><Icon name="lock" size={11} /></span>{/if}
+                  <span class="when tnum">{relDay(n.updated_at)}</span>
+                </a>
+              {/if}
             </li>
           {/each}
         </ul>
@@ -387,8 +411,10 @@
           <Projects />
         {:else if section === 'settings'}
           <Settings />
-        {:else}
+        {:else if section === 'meetings'}
           <Meetings />
+        {:else}
+          <Today />
         {/if}
       </div>
     {/key}
@@ -611,6 +637,8 @@
     box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 1px 2px rgba(0, 0, 0, 0.2);
   }
   .item.active :global(.icon) { opacity: 1; color: var(--side-accent); }
+  .item.new-note, .item.new-note :global(.icon) { color: var(--side-accent); opacity: 1; font-weight: 600; }
+  .item.new-note .kbd-hint { color: var(--side-text); }
   .kbd-hint { font-size: 11px; color: var(--side-text); opacity: 0; transition: opacity var(--t-fast) var(--ease); font-variant-numeric: tabular-nums; }
   .item:hover .kbd-hint { opacity: 1; }
   .item:focus-visible, .subitem:focus-visible, .collapse:focus-visible, .live-card:focus-visible, .start:focus-visible, .cmdk:focus-visible, .tb-btn:focus-visible, .tb-live:focus-visible {
@@ -657,6 +685,7 @@
   }
   .subitem:hover { background: var(--side-hover); color: var(--side-text); }
   .subitem.active { color: #fff; background: rgba(255, 255, 255, 0.08); }
+  .kind { display: inline-flex; flex: none; color: var(--side-text-2); }
   .when { font-size: 11px; color: var(--side-text-2); flex: none; }
 
   .foot { flex: none; padding-top: 12px; display: flex; flex-direction: column; gap: 8px; }

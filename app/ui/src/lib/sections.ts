@@ -20,12 +20,18 @@ export const SETTINGS_SECTIONS = [
 ] as const;
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number]['id'];
 
+// The sidebar entries, also bound to ⌘1–⌘7 in this order. « Nouvelle note » (⌘N) sits above them.
 export const MAIN_SECTIONS = [
-  { id: 'meetings', label: tk('Réunions'), icon: 'meetings', path: '/meetings' },
+  { id: 'today', label: tk('Aujourd’hui'), icon: 'sun', path: '/today' },
   { id: 'notes', label: tk('Notes'), icon: 'notes', path: '/notes' },
+  { id: 'meetings', label: tk('Réunions'), icon: 'meetings', path: '/meetings' },
   { id: 'projects', label: tk('Projets'), icon: 'project', path: '/projects' },
-  { id: 'live', label: tk('En direct'), icon: 'live', path: '/live' },
-  { id: 'search', label: tk('Recherche'), icon: 'search', path: '/search' },
   { id: 'actions', label: tk('Décisions & actions'), icon: 'actions', path: '/actions' },
+  { id: 'live', label: tk('En direct'), icon: 'live', path: '/live' },
   { id: 'settings', label: tk('Réglages'), icon: 'settings', path: '/settings' },
 ] as const;
+
+// Reached by ⌘K and the search field, not from the sidebar.
+export const SEARCH_SECTION = { id: 'search', label: tk('Recherche'), icon: 'search', path: '/search' } as const;
+
+export const ALL_SECTIONS = [...MAIN_SECTIONS, SEARCH_SECTION] as const;

@@ -5,9 +5,9 @@ import { href, navigate, parseHash, router, setQuery } from '../router.svelte';
 const tricky = ['a%20b', 'x%41y', '100%de', '50%25 budget', '50%', '100%', 'C++', 'a+b', 'a&b', '&', 'été', '#tag', 'q=1', 'why?', ' lead space'];
 
 describe('parseHash', () => {
-  it('va sur les réunions par défaut', () => {
-    expect(parseHash('')).toEqual({ path: '/meetings', parts: ['meetings'], query: {} });
-    expect(parseHash('#')).toEqual({ path: '/meetings', parts: ['meetings'], query: {} });
+  it('opens on the home, « Aujourd’hui », by default', () => {
+    expect(parseHash('')).toEqual({ path: '/today', parts: ['today'], query: {} });
+    expect(parseHash('#')).toEqual({ path: '/today', parts: ['today'], query: {} });
   });
 
   it('découpe chemin et paramètres', () => {

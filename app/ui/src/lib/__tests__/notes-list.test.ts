@@ -83,13 +83,14 @@ afterEach(async () => {
 describe('Notes list', () => {
   it('lists the notes, most recently updated first, with the lock and the project chip', async () => {
     await open();
-    expect(titles()).toEqual(['Préparer mon point individuel', 'Pistes pour la réservation de salles', 'Atelier du jeudi']);
+    expect(titles()).toEqual(['Idées pour la reprise sur erreur', 'Préparer mon point individuel', 'Pistes pour la réservation de salles', 'Atelier du jeudi']);
     const rows = [...target.querySelectorAll('.mlist a.mitem')];
-    expect(rows[0].querySelector('[title="Confidentielle"]')).not.toBeNull();
-    expect(rows[1].querySelector('[title="Confidentielle"]')).toBeNull();
-    expect(rows[1].querySelector('.pill.proj')?.textContent).toContain('CYGNE');
-    expect(rows[2].querySelector('.pill.tag')?.textContent).toContain('idée');
-    expect(rows[2].getAttribute('href')).toBe('#/notes/2');
+    expect(rows[0].querySelector('[title="Confidentielle"]')).toBeNull();
+    expect(rows[1].querySelector('[title="Confidentielle"]')).not.toBeNull();
+    expect(rows[2].querySelector('[title="Confidentielle"]')).toBeNull();
+    expect(rows[2].querySelector('.pill.proj')?.textContent).toContain('CYGNE');
+    expect(rows[3].querySelector('.pill.tag')?.textContent).toContain('idée');
+    expect(rows[3].getAttribute('href')).toBe('#/notes/2');
   });
 
   it('offers only the tags used on notes, and filters by tag and by project', async () => {

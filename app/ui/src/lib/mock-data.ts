@@ -490,6 +490,11 @@ export function seedMemos(): Memo[] {
       body: 'Sujets à aborder : charge de travail, formation, prochain trimestre.\n',
       created_at: at(1, 18, 30), updated_at: at(1, 18, 30),
     },
+    {
+      id: 4, title: 'Idées pour la reprise sur erreur', source: 'typed', project_id: null, confidential: false, tags: [],
+      body: 'Voir [Daily CYGNE](steno:meeting/daily-cygne) pour le contexte.\nReprendre au dernier créneau confirmé plutôt qu’au début.\n',
+      created_at: at(0, 10, 12), updated_at: at(0, 10, 12),
+    },
   ];
 }
 

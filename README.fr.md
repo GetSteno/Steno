@@ -324,7 +324,14 @@ propose un message à coller dans le chat de l'appel. Détails dans
   et serveur MCP `steno mcp` (lecture seule) pour vos agents, qui expose aussi les projets (état,
   actions en attente avec leur vérification, décisions valables), vos extraits et vos notes hors réunion
   (`list_notes`, `get_note`), et filtre chaque outil par projet.
-- **Notes hors réunion** : la section « Notes » (deuxième dans la barre latérale) garde ce qui
+- **Aujourd’hui** : Sténo s'ouvre sur « Aujourd’hui » (premier dans la barre latérale, puis Notes,
+  Réunions, Projets, Décisions & actions, En direct et Réglages, ⌘1 à ⌘7). Il liste dans l'ordre
+  du temps les réunions, les notes et les événements du calendrier du jour, avec une ligne
+  « maintenant », un champ pour écrire une note tout de suite, les actions ouvertes et les notes
+  récentes. « Nouvelle note » (⌘N) est en haut de la barre latérale, et « Récents » y mélange les
+  dernières notes et réunions. Rien ne démarre seul : l'écran n'écoute pas, n'appelle pas l'IA et
+  ne demande pas l'accès au calendrier.
+- **Notes hors réunion** : la section « Notes » (deuxième dans la barre latérale, après « Aujourd’hui ») garde ce qui
   n'est pas une réunion : un titre, un texte Markdown enregistré au fil de la frappe et mis en forme sur place
   (aperçu en direct), avec une barre de mise en forme, ⌘B / ⌘I / ⌘K / ⌘E (Ctrl sous Linux et Windows), des
   listes qui continuent avec Entrée et un menu `/`, vos
@@ -638,7 +645,7 @@ autres variables d'environnement lues par Sténo :
 | Où | Quoi |
 |---|---|
 | Barre de menu (barre d'état sous Linux) | Démarrer / arrêter l'écoute, réunion en présentiel, pause, micro coupé, dernières réponses, ouvrir Sténo |
-| Fenêtre | Réunions (compte rendu, transcription, demandes, notes, contexte), Notes, Projets, En direct, Recherche, Décisions & actions, Réglages · zoom ⌘+ / ⌘− / ⌘0 (Linux : Ctrl) |
+| Fenêtre | Aujourd’hui, Notes, Réunions (compte rendu, transcription, demandes, notes, contexte), Projets, Décisions & actions, En direct, Réglages (Recherche : ⌘K) · zoom ⌘+ / ⌘− / ⌘0 (Linux : Ctrl) |
 | Voix | « *OK Sténo, cherche / vérifie / note / résume / annule…* », « *OK Sténo, arrête l'écoute* » (français ou anglais ; mot d'appel et verbes réglables) |
 | Raccourcis | ⌃⌥S démarrer/arrêter · ⌃⌥Espace aparté (maintenir) · ⌃⌥N note rapide · ⌃⌥M marquer ce moment dans les notes (Linux : Ctrl+Alt+…, ou `steno-app --toggle / --start / --stop / --aside / --note / --mark` liés dans les réglages du bureau). Chacun se règle dans Réglages › Audio & transcription avec un enregistreur de touches (Modifier, puis appuyez sur les touches) : une ou deux touches spéciales (⌃ ⌥ ⇧ ⌘) et une autre touche, ou deux appuis sur la même touche spéciale (`Alt+Alt`, `Shift+Shift`, `Fn+Fn` sur macOS), rien d’autre ; deux raccourcis ne peuvent pas avoir la même valeur. Un double appui est surveillé par l’assistant audio, qui voit seulement qu’une touche est enfoncée (jamais les lettres tapées), et seulement si un double appui est réglé : sous macOS il demande l’autorisation Accessibilité, sous Linux il ne fonctionne que dans une session X11 (pas Wayland, même avec XWayland), et sous Windows il n’exige aucune autorisation mais un simple appui sur Alt ouvre encore le menu de l’app active et un simple appui sur Windows ouvre le menu Démarrer. Un raccourci impossible à enregistrer (pris par une autre app, devenu invalide) est signalé une fois par une notification et n’est plus affiché dans le menu |
 | CLI | `steno ask "qu'a-t-on décidé sur l'export ?"` · `steno export <id> [--format txt|srt|vtt]` · `steno export <id> --format steno [--transcript] [--password-file <fichier>] [--out <dossier>]` · `steno export-project <id> [--transcript] [--password-file <fichier>] [--out <dossier>]` · `steno import <fichier>.steno [--project <id>] [--confidential] [--update] [--password-file <fichier>]` · `steno import <fichier>.steno --merge-into <id de réunion>` · `steno export-selection --meetings <id>… | --projects <id>… --out <dossier> [--transcript] [--password-file <fichier>]` · `steno import <fichier>.zip [--project <id>] [--confidential] [--update] [--password-file <fichier>]` · `steno import <enregistrement ou transcription> [--title <titre>] [--date <date>] [--project <id ou nom>] [--confidential] [--context <texte>]` · `steno import <dossier ou export Granola.csv> [--project <id ou nom>] [--confidential]` · `steno meetings delete <id>… [--yes]` · `steno doctor` · `steno mcp` · `steno mcp call <outil>` · `steno listen status | start [--title <titre>] [--project <id ou nom>] | stop` · `steno skill install` · toutes les commandes : [`docs/cli.md`](docs/cli.md) (en anglais) |

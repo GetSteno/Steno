@@ -88,7 +88,7 @@ describe('first-launch assistant when reading the settings fails', () => {
     await settle();
 
     expect(mocks.completeOnboarding).toHaveBeenCalledTimes(1);
-    expect(location.hash).toBe('#/meetings');
+    expect(location.hash).toBe('#/today');
   });
 });
 

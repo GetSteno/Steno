@@ -69,6 +69,10 @@
       e.preventDefault();
       navigate(MAIN_SECTIONS[Number(e.key) - 1].path);
     }
+    if (mod && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'n' && !isTray && !editable(document.activeElement)) {
+      e.preventDefault();
+      navigate('/notes/new');
+    }
     if (mod && e.key === ',' && !isTray) {
       e.preventDefault();
       navigate('/settings');

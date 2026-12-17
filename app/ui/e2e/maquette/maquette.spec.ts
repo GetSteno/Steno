@@ -13,14 +13,50 @@ async function open(page: Page, route = '/meetings') {
 }
 
 test.describe('navigation', () => {
+  test('opens on Aujourd’hui', async ({ page }) => {
+    await page.goto('/');
+    await expect(main(page).getByRole('heading', { level: 1, name: 'Aujourd’hui', exact: true })).toBeVisible();
+    await expect(nav(page).getByRole('link', { name: 'Aujourd’hui', exact: true })).toHaveAttribute('aria-current', 'page');
+  });
+
+  test('« Nouvelle note » and ⌘N open a new note', async ({ page }) => {
+    await open(page);
+    await nav(page).getByRole('link', { name: /^Nouvelle note/ }).click();
+    await expect(page).toHaveURL(/#\/notes\/new/);
+    await expect(main(page).getByRole('textbox', { name: 'Texte de la note' })).toBeFocused();
+    await open(page, '/meetings');
+    await page.locator('body').click({ position: { x: 900, y: 450 } });
+    await page.locator('body').press('ControlOrMeta+n');
+    await expect(page).toHaveURL(/#\/notes\/new/);
+  });
+
+  test('⌘N does nothing while typing', async ({ page }) => {
+    await open(page, '/today');
+    const field = main(page).getByLabel('Écrire une note…');
+    await field.click();
+    await field.press('ControlOrMeta+n');
+    await expect(page).toHaveURL(/#\/today$/);
+  });
+
+  test('search stays reachable', async ({ page }) => {
+    await open(page);
+    await expect(nav(page).getByRole('link', { name: 'Recherche', exact: true })).toHaveCount(0);
+    await page.locator('body').press('ControlOrMeta+k');
+    const dlg = page.getByRole('dialog');
+    await dlg.getByRole('combobox').fill('Recherche');
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(/#\/search/);
+  });
+
   test('barre latérale', async ({ page }) => {
     await open(page);
     const sections: [string, RegExp, string][] = [
       ['En direct', /#\/live$/, 'Appel Teams détecté :'],
-      ['Recherche', /#\/search/, 'Recherche'],
       ['Décisions & actions', /#\/actions$/, 'Décisions & actions'],
       ['Réglages', /#\/settings$/, 'Agent IA'],
       ['Réunions', /#\/meetings$/, 'Réunions'],
+      ['Notes', /#\/notes$/, 'Notes'],
+      ['Aujourd’hui', /#\/today$/, 'Aujourd’hui'],
     ];
     for (const [label, url, heading] of sections) {
       await nav(page).getByRole('link', { name: label, exact: true }).click();
@@ -33,11 +69,11 @@ test.describe('navigation', () => {
   test('raccourcis ⌘1 à ⌘7', async ({ page }) => {
     await open(page);
     await page.locator('body').click({ position: { x: 900, y: 450 } });
-    const expected = ['/meetings', '/notes', '/projects', '/live', '/search', '/actions', '/settings'];
+    const expected = ['/today', '/notes', '/meetings', '/projects', '/actions', '/live', '/settings'];
     for (const [i, path] of [1, 2, 3, 4, 5, 6, 7].map((n, i) => [n, expected[i]] as const)) {
       await page.locator('body').press(`ControlOrMeta+${i}`);
       await expect(page).toHaveURL(new RegExp(`#${path}`));
-      // La recherche donne le focus à son champ : on le quitte pour que le raccourci suivant s'applique.
+      // Un champ qui a pris le focus : on le quitte pour que le raccourci suivant s'applique.
       await page.keyboard.press('Escape');
     }
     await page.keyboard.press('ControlOrMeta+,');
@@ -47,7 +83,7 @@ test.describe('navigation', () => {
   test('a change of screen titles the window and focuses the new heading', async ({ page }) => {
     await open(page);
     await expect(page).toHaveTitle('Réunions — Sténo');
-    await page.locator('body').press('ControlOrMeta+3');
+    await page.locator('body').press('ControlOrMeta+4');
     await expect(page).toHaveTitle('Projets — Sténo');
     await expect(main(page).getByRole('heading', { level: 1, name: 'Projets', exact: true })).toBeFocused();
 
@@ -57,7 +93,7 @@ test.describe('navigation', () => {
     await expect(main(page).getByRole('heading', { level: 1, name: 'Agent IA', exact: true })).toBeFocused();
 
     // Search keeps the focus in its field.
-    await page.locator('body').press('ControlOrMeta+5');
+    await page.goto('/#/search');
     await expect(page).toHaveTitle('Recherche — Sténo');
     await expect(main(page).locator('[data-search]')).toBeFocused();
   });
@@ -100,8 +136,8 @@ test.describe('barre latérale façon Arc', () => {
     // …et cliquer un élément de l'aperçu navigue puis le referme.
     await page.mouse.move(3, 450);
     await expect(nav(page)).toBeVisible();
-    await nav(page).getByRole('link', { name: 'Recherche', exact: true }).click();
-    await expect(page).toHaveURL(/#\/search/);
+    await nav(page).getByRole('link', { name: 'Notes', exact: true }).click();
+    await expect(page).toHaveURL(/#\/notes/);
     await expect(nav(page)).toBeHidden();
 
     // Mémorisé au rechargement.
@@ -507,7 +543,7 @@ test.describe('écoute', () => {
     const liveLink = nav(page).getByRole('link', { name: /^En direct.*Écoute en cours/ });
     await expect(liveLink).toContainText('Écoute en cours');
     await expect(
-      nav(page).getByRole('list', { name: 'Réunions récentes' }).getByRole('link', { name: /Réunion en cours/ }),
+      nav(page).getByRole('list', { name: 'Récents' }).getByRole('link', { name: /Réunion en cours/ }),
     ).toHaveCount(1);
     await live.getByLabel('Demander à Sténo').fill('Qu’a-t-on décidé pour la démo ?');
     await live.getByRole('button', { name: 'Envoyer' }).click();
@@ -1013,7 +1049,7 @@ test('assistant de premier lancement', async ({ page }) => {
   await page.getByRole('button', { name: 'Suivant' }).click();
   await page.getByRole('button', { name: 'Terminer' }).click();
   await expect(page.getByText('Sténo est prêt.')).toBeVisible();
-  await expect(page).toHaveURL(/#\/meetings/);
+  await expect(page).toHaveURL(/#\/today/);
 });
 
 test.describe('panneau de barre de menu', () => {
@@ -1276,7 +1312,7 @@ test('leaving Settings with unsaved changes asks first (#470)', async ({ page })
   await expect(ask).toHaveCount(0);
   await expect(role).toHaveValue('Architecte des nuages');
 
-  await page.locator('body').press('ControlOrMeta+1');
+  await page.locator('body').press('ControlOrMeta+3');
   await ask.getByRole('button', { name: 'Ne pas enregistrer', exact: true }).click();
   await expect(page).toHaveURL(/#\/meetings$/);
   await nav(page).getByRole('link', { name: 'Réglages', exact: true }).click();
@@ -1332,6 +1368,8 @@ test('phase 3 : prévoir une réunion à la main', async ({ page }) => {
 });
 
 test('upcoming meetings stay compact: three rows, the rest on demand, folded to the header', async ({ page }) => {
+  // After 16:30 the demo's « Point d’équipe » of the day is over and no longer upcoming: four items whatever the hour.
+  await page.clock.install({ time: new Date('2026-11-26T17:30:00+01:00') });
   await open(page, '/meetings');
   const list = page.getByRole('region', { name: 'Liste des réunions' });
   // Two planned meetings on top of the two calendar events: four upcoming items.
@@ -1694,7 +1732,7 @@ test.describe('réglages d’un projet', () => {
     const field = detail.getByLabel('Contexte de base', { exact: true });
     await field.fill('Bascule Atlas le 12 mars, pas un vendredi.');
     // Still in the field: the shortcut leaves the page without a blur first.
-    await field.press('ControlOrMeta+1');
+    await field.press('ControlOrMeta+3');
     await expect(page).toHaveURL(/#\/meetings$/);
     await open(page, '/projects/1?tab=context');
     await expect(detail.getByLabel('Contexte de base', { exact: true })).toHaveValue('Bascule Atlas le 12 mars, pas un vendredi.');

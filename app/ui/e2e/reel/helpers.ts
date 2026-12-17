@@ -17,7 +17,7 @@ export async function passOnboarding(page: Page): Promise<void> {
     await expect(page.getByRole('heading', { name: next })).toBeVisible({ timeout: 20_000 });
   }
   await page.getByRole('button', { name: 'Terminer' }).click();
-  await expect(page).toHaveURL(/#\/meetings/);
+  await expect(page).toHaveURL(/#\/today/);
 }
 
 /** Va sur une réunion par son titre depuis la liste. */

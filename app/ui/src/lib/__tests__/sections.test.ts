@@ -1,13 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { MAIN_SECTIONS } from '../sections';
+import { ALL_SECTIONS, MAIN_SECTIONS } from '../sections';
 import { memoTags } from '../tags';
 import { memoLabel } from '../memos';
 import type { Memo } from '../types';
 
 describe('main sections', () => {
-  it('puts Notes right after Meetings, at /notes', () => {
-    expect(MAIN_SECTIONS.slice(0, 3).map((s) => s.id)).toEqual(['meetings', 'notes', 'projects']);
+  it('puts the home and the notes first, in the ⌘1–⌘7 order', () => {
+    expect(MAIN_SECTIONS.map((s) => s.id)).toEqual(['today', 'notes', 'meetings', 'projects', 'actions', 'live', 'settings']);
+    expect(MAIN_SECTIONS[0]).toMatchObject({ id: 'today', path: '/today' });
     expect(MAIN_SECTIONS[1]).toMatchObject({ id: 'notes', path: '/notes', icon: 'notes' });
+    expect(ALL_SECTIONS.map((s) => s.id)).toContain('search');
   });
 });
 

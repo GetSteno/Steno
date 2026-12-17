@@ -163,7 +163,7 @@
       else {
         await api.completeOnboarding();
         toast(t('Sténo est prêt.'));
-        navigate('/meetings');
+        navigate('/today');
       }
     } catch (e) {
       toastError(e);
@@ -180,7 +180,7 @@
     } catch (e) {
       toastError(e);
     }
-    navigate('/meetings');
+    navigate('/today');
   }
 
   async function openWakeTest() {

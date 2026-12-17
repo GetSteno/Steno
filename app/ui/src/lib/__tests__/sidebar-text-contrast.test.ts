@@ -97,7 +97,7 @@ const hoverBackgrounds = (vars: Record<string, string>) =>
   ) as Record<string, Rgb>;
 
 const texts: { what: string; source: string; selector: string; backgrounds: (vars: Record<string, string>) => Record<string, Rgb> }[] = [
-  { what: 'sidebar "Récentes" label', source: shell, selector: '.side-label', backgrounds: restBackgrounds },
+  { what: 'sidebar "Récents" label', source: shell, selector: '.side-label', backgrounds: restBackgrounds },
   { what: 'recent meeting date', source: shell, selector: '.when', backgrounds: restBackgrounds },
   { what: 'shortcut hint', source: shell, selector: '.kbd-hint', backgrounds: hoverBackgrounds },
   { what: 'first-launch note', source: onboarding, selector: '.note', backgrounds: restBackgrounds },

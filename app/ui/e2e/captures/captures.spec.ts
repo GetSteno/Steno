@@ -111,7 +111,8 @@ test('captures', async ({ page, browser }) => {
   await expect(detail.locator('article.req').first()).toBeVisible();
   await shot(page, 'detail-demandes');
 
-  await nav(page).getByRole('link', { name: 'Recherche', exact: true }).click();
+  // Search has no sidebar link any more (⌘K and the search field lead to it).
+  await page.evaluate(() => { location.hash = '#/search'; });
   await page.getByLabel('Rechercher dans toutes les réunions').fill('Brindille');
   await expect(main(page).locator('mark').first()).toBeVisible();
   await page.getByLabel('Rechercher dans toutes les réunions').blur();
