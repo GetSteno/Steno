@@ -130,3 +130,23 @@ test('a failing source never shows an empty day, and the rest of the screen stil
   await expect(main(page).getByRole('region', { name: 'Notes récentes' })).toContainText('Préparer mon point individuel');
   await expect(main(page).getByRole('region', { name: 'Actions ouvertes' })).toContainText('Ajouter la reprise sur erreur dans ms-booking');
 });
+
+test('Récents mixes notes and meetings', async ({ page }) => {
+  await openToday(page);
+  const recents = page.getByRole('navigation').getByRole('list', { name: 'Récents', exact: true });
+  const rows = recents.locator('> li');
+  const note = rows.filter({ hasText: 'Idées pour la reprise sur erreur' });
+  const meeting = rows.filter({ hasText: 'Daily CYGNE' });
+  await expect(note).toHaveCount(1);
+  await expect(meeting).toHaveCount(1);
+  await expect(note.getByRole('img', { name: 'Note', exact: true })).toBeVisible();
+  await expect(meeting.getByRole('img', { name: 'Réunion', exact: true })).toBeVisible();
+  const order = await rows.allInnerTexts();
+  expect(order.findIndex((x) => x.includes('Idées pour la reprise'))).toBeLessThan(order.findIndex((x) => x.includes('Daily CYGNE')));
+  const locked = rows.filter({ hasText: 'Préparer mon point individuel' });
+  await expect(locked.getByRole('img', { name: 'Confidentielle' })).toBeVisible();
+  await expect(locked).not.toContainText('charge de travail');
+
+  await page.goto('/#/notes/4');
+  await expect(note.getByRole('link')).toHaveAttribute('aria-current', 'page');
+});

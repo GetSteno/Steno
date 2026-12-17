@@ -543,7 +543,7 @@ test.describe('écoute', () => {
     const liveLink = nav(page).getByRole('link', { name: /^En direct.*Écoute en cours/ });
     await expect(liveLink).toContainText('Écoute en cours');
     await expect(
-      nav(page).getByRole('list', { name: 'Réunions récentes' }).getByRole('link', { name: /Réunion en cours/ }),
+      nav(page).getByRole('list', { name: 'Récents' }).getByRole('link', { name: /Réunion en cours/ }),
     ).toHaveCount(1);
     await live.getByLabel('Demander à Sténo').fill('Qu’a-t-on décidé pour la démo ?');
     await live.getByRole('button', { name: 'Envoyer' }).click();

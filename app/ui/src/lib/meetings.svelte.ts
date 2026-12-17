@@ -1,4 +1,4 @@
-// Réunions récentes (barre latérale), rafraîchies sur `steno://meetings`.
+// Recent meetings (sidebar, merged with notes in recents.svelte.ts), refreshed on `steno://meetings`.
 import { api, onEvent } from './api';
 import type { MeetingSummary } from './types';
 

@@ -293,7 +293,13 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
   read-only MCP server (`steno mcp`) for your agents, which also exposes projects (status, open
   actions with their checks, standing decisions), your extracts and your notes outside meetings
   (`list_notes`, `get_note`), and filters every tool by project.
-- **Notes outside meetings**: the "Notes" section (second in the sidebar) keeps what is not a
+- **Today**: Sténo opens on "Today" (first in the sidebar, then Notes, Meetings, Projects,
+  Decisions & actions, Live and Settings, ⌘1 to ⌘7). It lists the day's meetings, notes and calendar
+  events in time order, with a "now" line, a field to write a note straight away, the open actions
+  and the recent notes. "New note" (⌘N) sits at the top of the sidebar, and "Recent" there mixes the
+  latest notes and meetings. Nothing starts by itself: the screen never listens, calls the AI or
+  asks for the calendar permission.
+- **Notes outside meetings**: the "Notes" section (second in the sidebar, after "Today") keeps what is not a
   meeting: a title, a Markdown text saved as you type and shown formatted in place (live preview), with a
   formatting bar, ⌘B / ⌘I / ⌘K / ⌘E (Ctrl on Linux and Windows), lists that continue on Enter and a `/` menu,
   your own tags (the same list as meetings),
@@ -591,7 +597,7 @@ in the log (`RUST_LOG=debug`) and every other environment variable Sténo reads:
 | Where | What |
 |---|---|
 | Menu bar (status bar on Linux) | Start / stop listening, in-person meeting, pause, mute mic, latest answers, open Sténo |
-| Window | Meetings (summary, transcript, requests, notes, context), Notes, Projects, Live, Search, Decisions & actions, Settings · zoom ⌘+ / ⌘− / ⌘0 (Linux: Ctrl) |
+| Window | Today, Notes, Meetings (summary, transcript, requests, notes, context), Projects, Decisions & actions, Live, Settings (Search: ⌘K) · zoom ⌘+ / ⌘− / ⌘0 (Linux: Ctrl) |
 | Voice | "*Hey Sténo, search / check / take a note / summarize / cancel…*", "*Hey Sténo, stop listening*" (French or English; wake word and verbs are configurable) |
 | Shortcuts | ⌃⌥S start/stop · ⌃⌥Space aside (hold) · ⌃⌥N quick note · ⌃⌥M mark this moment in the notes (Linux: Ctrl+Alt+…, or `steno-app --toggle / --start / --stop / --aside / --note / --mark` bound in the desktop settings). Each one is set in Settings › Audio & transcription with a key recorder (Edit, then press the keys): one or two modifiers (⌃ ⌥ ⇧ ⌘) and one other key, or the same modifier pressed twice (`Alt+Alt`, `Shift+Shift`, `Fn+Fn` on macOS), nothing else; two shortcuts cannot share a value. A double press is watched by the audio helper, which only sees that a key is down (never which letters you type), and only while a double press is set: on macOS it needs the Accessibility permission, on Linux it works on X11 sessions only (not Wayland, even with XWayland), and on Windows it needs no permission but a lone Alt tap still opens the focused app's menu bar and a lone Windows tap opens Start. A shortcut that cannot be registered (taken by another app, no longer valid) is reported once by a notification and no longer shown in the menu |
 | CLI | `steno ask "what did we decide about the export?"` · `steno export <id> [--format txt|srt|vtt]` · `steno export <id> --format steno [--transcript] [--password-file <file>] [--out <dir>]` · `steno export-project <id> [--transcript] [--password-file <file>] [--out <dir>]` · `steno import <file>.steno [--project <id>] [--confidential] [--update] [--password-file <file>]` · `steno import <file>.steno --merge-into <meeting id>` · `steno export-selection --meetings <id>… | --projects <id>… --out <dir> [--transcript] [--password-file <file>]` · `steno import <file>.zip [--project <id>] [--confidential] [--update] [--password-file <file>]` · `steno import <recording or transcript> [--title <title>] [--date <date>] [--project <id or name>] [--confidential] [--context <text>]` · `steno import <folder or Granola export.csv> [--project <id or name>] [--confidential]` · `steno meetings delete <id>… [--yes]` · `steno doctor` · `steno mcp` · `steno mcp call <tool>` · `steno listen status | start [--title <title>] [--project <id or name>] | stop` · `steno skill install` · every command: [`docs/cli.md`](docs/cli.md) |

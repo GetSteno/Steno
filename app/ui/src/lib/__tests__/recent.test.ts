@@ -11,7 +11,7 @@ vi.hoisted(() => {
   vi.setSystemTime(new Date(2026, 5, 15, 12, 0, 0));
 });
 
-// The sidebar's "Récentes" list, against the fake backend (`mock.ts`, which answers after a short delay).
+// The sidebar's "Récents" list, against the fake backend (`mock.ts`, which answers after a short delay).
 describe('initRecent', () => {
   it('lists the meetings held and the live one, never the planned ones, however many are planned', async () => {
     const day = 86_400_000;
