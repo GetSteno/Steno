@@ -22,6 +22,7 @@ test.describe('sourced summaries', () => {
     const sources = detail(page).locator('li.seg.source');
     await expect(sources).toHaveCount(3);
     await expect(sources.first()).toContainText('Sur APP-1251, je propose');
+    await expect(sources.first()).toBeFocused();
   });
 
   test('▶ plays the passage while the audio is kept, and goes away with it', async ({ page }) => {
@@ -30,7 +31,10 @@ test.describe('sourced summaries', () => {
     await expect(play).toBeVisible();
     await play.click();
     await expect(detail(page).getByRole('tab', { name: /Compte rendu/ })).toHaveAttribute('aria-selected', 'true');
-    await expect(detail(page).getByRole('group', { name: 'Audio de la réunion' })).toBeVisible();
+    const group = detail(page).getByRole('group', { name: 'Audio de la réunion' });
+    await expect(group).toBeVisible();
+    // Playback started: the group's play button became « Pause ».
+    await expect(group.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
 
     await page.goto('/#/meetings/daily-cygne?tab=transcript');
     const player = detail(page).getByRole('group', { name: 'Audio de la réunion' });
@@ -53,7 +57,7 @@ test.describe('sourced summaries', () => {
 
   test('Décisions & actions links to the sources', async ({ page }) => {
     await page.goto('/#/actions');
-    await page.getByRole('tab', { name: 'Décisions' }).click();
+    await page.getByRole('tab', { name: 'Décisions', exact: true }).click();
     await page.getByRole('link', { name: `Voir dans la transcription : ${DECISION}`, exact: true }).click();
     await expect(page).toHaveURL(/#\/meetings\/daily-cygne\?tab=transcript&segment=\d+&sources=\d+,\d+,\d+/);
     await expect(detail(page).locator('li.seg.source')).toHaveCount(3);

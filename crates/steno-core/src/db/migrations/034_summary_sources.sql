@@ -1,3 +1,9 @@
+-- WARNING for later migrations: `decision_sources` and `action_sources` reference `decisions` and
+-- `actions` with ON DELETE CASCADE, and foreign keys are ON while migrations run. A migration that
+-- rebuilds `decisions` or `actions` (DROP TABLE + rename) would silently delete every source row:
+-- it must save these rows first (a temp table) and restore them afterwards, with a test that the
+-- sources survive the rebuild.
+--
 -- The transcript sentences a decision or an action of a summary comes from (issue #1099).
 -- Written by the summary job only (`save_summary`), in the summary's transaction: a summary written
 -- again replaces them, and an action kept through that gets the new summary's sentences.

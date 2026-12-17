@@ -22,6 +22,10 @@ describe('summary sources', () => {
     expect(decisionItems('- Un\nsuite du paragraphe')).toBeNull();
     expect(decisionItems('| a | b |\n|---|---|')).toBeNull();
     expect(decisionItems('')).toBeNull();
+    expect(decisionItems('- # Titre\n- Deux')).toBeNull();
+    expect(decisionItems('- > Citation')).toBeNull();
+    expect(decisionItems('- - Imbriqué')).toBeNull();
+    expect(decisionItems('- 1. Imbriqué')).toBeNull();
   });
 
   it('matches each item to the first row left with the same text, never a reworded one', () => {

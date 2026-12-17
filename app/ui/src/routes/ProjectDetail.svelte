@@ -16,8 +16,8 @@
   import { confirmDialog, downloadText, promptDialog, refocusList, slug, toast, toastError } from '../lib/ui.svelte';
   import { initial, ownerName, speakerColor } from '../lib/components/speakers';
   import Icon from '../lib/components/Icon.svelte';
-import SourceLinks from '../lib/components/SourceLinks.svelte';
-import { hasSource } from '../lib/sources';
+  import SourceLinks from '../lib/components/SourceLinks.svelte';
+  import { hasSource } from '../lib/sources';
   import Markdown from '../lib/components/Markdown.svelte';
   import Menu, { type MenuItem } from '../lib/components/Menu.svelte';
   import ProjectBrief from '../lib/components/ProjectBrief.svelte';

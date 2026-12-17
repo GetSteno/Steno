@@ -2758,7 +2758,8 @@ for the local AI), and, for the decisions or the actions, when the local AI's se
 one of them (`local_summary::verify`). Each named item gets the sentences of its moments, anchored
 as suggestions are (a moment whose times point nowhere, run backwards or span more than 200
 sentences adds nothing), in the transcript's order, each once. Unlike suggestions, sources are saved
-for a confidential meeting too: they point inside the meeting and never leave it.
+for a confidential meeting too: they point inside the meeting and never leave it. The limit of 20
+moments per summary (table above) also caps the sources: at most 20 items of a summary get one.
 
 ### Correlation references
 
@@ -2823,8 +2824,9 @@ before done ones): `{"actions": […], "next_offset"}` / `{"decisions": […], "
 refused) are non-negative integers (a string of digits is accepted); `next_offset` is the `offset`
 of the next page, `null` on the last one. Confidential meetings are left out before the page is
 cut. `list_actions` also takes `from` / `to`, ISO dates of the meeting (included). Each action and
-decision (and each one of `get_meeting`) carries a `source` (`ItemSource`) when its summary named the
-transcript sentences it comes from, and none otherwise.
+decision (and each one of `get_meeting`, and the `open_actions` and `decisions` of `get_project`)
+carries a `source` (`ItemSource`) when its summary named the transcript sentences it comes from, and
+none otherwise.
 
 `search_meetings` takes an optional `tag` (#1034): only the meetings with that tag, compared without
 case (a leading `#` and extra spaces ignored), for the meetings and the hits alike; a `tag` alone,

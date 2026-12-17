@@ -449,7 +449,9 @@ async fn confidential_daily_gets_local_chapters_and_no_suggestion() {
     assert!(job["json_schema"]["properties"]["topics"].is_object(), "the local AI is asked for topics");
     assert_said_chapters(&c, &id, &["Ouverture", "Verrou de créneau"]);
     assert!(c.list_extract_suggestions(&id).unwrap().is_empty());
-    // #1099: sources are kept for a confidential meeting (they point inside it).
+    // #1099: sources are kept for a confidential meeting (they point inside it). This only tests the
+    // wiring with the fake `steno-llm`, which emits a moment with an `item`: the real local AI decodes
+    // under a schema without `moments`, so its summaries get no sources (ruling R4).
     let decisions = c.db().decisions(&id).unwrap();
     assert!(decisions[0].source.as_ref().is_some_and(|s| !s.segment_ids.is_empty()), "{decisions:?}");
     c.shutdown();

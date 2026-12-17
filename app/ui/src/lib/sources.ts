@@ -28,6 +28,8 @@ export function decisionKey(text: string): string {
 }
 
 const ITEM = /^(?:[-*+]|\d+[.)]) (?=\S)/;
+/** An item that starts a block of its own (heading, quote, nested list): not plain text. */
+const BLOCK_SYNTAX = /^(?:#{1,6} |> |\d+[.)] |[-*+] )/;
 
 /**
  * The items of a summary's decisions, without their list marker, when every non-blank line is a
@@ -36,7 +38,8 @@ const ITEM = /^(?:[-*+]|\d+[.)]) (?=\S)/;
 export function decisionItems(body: string): string[] | null {
   const lines = body.split(/\r?\n/).filter((l) => l.trim());
   if (!lines.length || !lines.every((l) => ITEM.test(l))) return null;
-  return lines.map((l) => l.replace(ITEM, '').trimEnd());
+  const items = lines.map((l) => l.replace(ITEM, '').trimEnd());
+  return items.some((i) => BLOCK_SYNTAX.test(i)) ? null : items;
 }
 
 /** For each item, the first decision row not yet taken with the same text (`decisionKey`), or `null`. */
