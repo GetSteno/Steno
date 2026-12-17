@@ -9,9 +9,10 @@
 --
 -- Migrations run with foreign keys on, and `DROP TABLE` then deletes the rows of every table
 -- referencing the dropped one (`ON DELETE CASCADE`). The rows of each such child (`memo_tags`,
--- `extract_segments`) are saved first, removed, and put back once the rebuilt parent has its old
--- name. A new child of one of the four tables, added by a migration before this one, must be kept
--- the same way (test `every_child_of_a_rebuilt_table_is_kept_by_033`).
+-- `extract_segments`, `action_sources`, `decision_sources`) are saved first, removed, and put back
+-- once the rebuilt parent has its old name (the child's key names the parent, which does not exist
+-- in between). A new child of one of the four tables, added by a migration before this one, must be
+-- kept the same way (test `every_child_of_a_rebuilt_table_is_kept_by_memo_links`).
 --
 -- `memos.search_body`: the body as search reads it, the addresses of its links left out (the core
 -- writes it with the body). `memos_fts` now indexes it instead of `body`. It starts as the body:
@@ -93,7 +94,9 @@ INSERT INTO extracts_fts(extracts_fts) VALUES ('rebuild');
 INSERT INTO extract_segments SELECT * FROM keep_extract_segments;
 DROP TABLE keep_extract_segments;
 
--- actions (no child) -----------------------------------------------------------------------------
+-- actions --------------------------------------------------------------------------------------
+CREATE TEMP TABLE keep_action_sources AS SELECT * FROM action_sources;
+DELETE FROM action_sources;
 CREATE TABLE actions_new (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   meeting_id TEXT NOT NULL REFERENCES meetings(id) ON DELETE CASCADE,
@@ -109,8 +112,12 @@ DROP TABLE actions;
 ALTER TABLE actions_new RENAME TO actions;
 CREATE INDEX actions_status ON actions(status);
 CREATE INDEX actions_meeting ON actions(meeting_id);
+INSERT INTO action_sources SELECT * FROM keep_action_sources;
+DROP TABLE keep_action_sources;
 
--- decisions (no child) ---------------------------------------------------------------------------
+-- decisions ------------------------------------------------------------------------------------
+CREATE TEMP TABLE keep_decision_sources AS SELECT * FROM decision_sources;
+DELETE FROM decision_sources;
 CREATE TABLE decisions_new (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   meeting_id TEXT NOT NULL REFERENCES meetings(id) ON DELETE CASCADE,
@@ -123,6 +130,8 @@ DROP TABLE decisions;
 ALTER TABLE decisions_new RENAME TO decisions;
 CREATE INDEX decisions_meeting ON decisions(meeting_id);
 CREATE INDEX decisions_replaced_in ON decisions(replaced_in);
+INSERT INTO decision_sources SELECT * FROM keep_decision_sources;
+DROP TABLE keep_decision_sources;
 
 -- memo_links -------------------------------------------------------------------------------------
 -- The references a note's body holds, kept by the core with every body write (derived from the

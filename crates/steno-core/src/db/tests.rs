@@ -1472,8 +1472,9 @@ fn item_sources_migration() {
     use rusqlite_migration::{M, Migrations};
     let mut conn = Connection::open_in_memory().unwrap();
     conn.pragma_update(None, "foreign_keys", "ON").unwrap();
-    // Every migration before `033_summary_sources.sql`, the last one.
-    Migrations::new(MIGRATIONS[..MIGRATIONS.len() - 1].iter().map(|sql| M::up(sql)).collect()).to_latest(&mut conn).unwrap();
+    // Every migration before `033_summary_sources.sql`, found by content (later ones follow it).
+    let at = MIGRATIONS.iter().position(|m| *m == include_str!("migrations/033_summary_sources.sql")).unwrap();
+    Migrations::new(MIGRATIONS[..at].iter().map(|sql| M::up(sql)).collect()).to_latest(&mut conn).unwrap();
     conn.execute_batch(
         "INSERT INTO meetings (id, title, started_at, status, confidential) VALUES ('m', 'Daily', '2026-11-02T09:30:00+01:00', 'done', 0);
          INSERT INTO segments (id, meeting_id, seq, ts, channel, speaker, text) VALUES (1, 'm', 1, '2026-11-02T09:31:00+01:00', 'them', 'Eux-1', 'On livre vendredi.');
@@ -1501,13 +1502,14 @@ fn item_sources_migration() {
     assert_eq!((count("decision_sources"), count("action_sources")), (0, 0), "the item takes its rows with it");
 }
 
-/// Migration 033 in `MIGRATIONS`, found by content: renumbering it (after a migration merged
-/// first) keeps these tests pointed at it.
+/// The memo links migration (`034_memo_links.sql`) in `MIGRATIONS`, found by content: renumbering
+/// it (after a migration merged first) keeps these tests pointed at it.
 fn memo_links_migration() -> usize {
-    MIGRATIONS.iter().position(|m| *m == include_str!("migrations/033_memo_links.sql")).unwrap()
+    MIGRATIONS.iter().position(|m| *m == include_str!("migrations/034_memo_links.sql")).unwrap()
 }
 
-/// A connection holding every migration before 033, foreign keys on (as `Db::open` runs them).
+/// A connection holding every migration before the memo links one, foreign keys on (as `Db::open`
+/// runs them).
 fn before_memo_links() -> Connection {
     use rusqlite_migration::{M, Migrations};
     let mut conn = Connection::open_in_memory().unwrap();
@@ -1516,18 +1518,20 @@ fn before_memo_links() -> Connection {
     conn
 }
 
-/// The tables migration 033 rebuilds with `AUTOINCREMENT`.
-const REBUILT_BY_033: [&str; 4] = ["memos", "extracts", "actions", "decisions"];
+/// The tables the memo links migration rebuilds with `AUTOINCREMENT`.
+const REBUILT_BY_MEMO_LINKS: [&str; 4] = ["memos", "extracts", "actions", "decisions"];
 
-/// Every table with a foreign key to one of [`REBUILT_BY_033`] when 033 runs: their rows are saved
-/// and put back around the rebuild (`DROP TABLE` with foreign keys on deletes them). A new child
-/// table goes here and in the migration, or `every_child_of_a_rebuilt_table_is_kept_by_033` fails.
-const KEPT_BY_033: [&str; 2] = ["memo_tags", "extract_segments"];
+/// Every table with a foreign key to one of [`REBUILT_BY_MEMO_LINKS`] when the memo links
+/// migration runs: their rows are saved and put back around the rebuild (`DROP TABLE` with foreign
+/// keys on deletes them). A new child table goes here and in the migration, or
+/// `every_child_of_a_rebuilt_table_is_kept_by_memo_links` fails.
+const KEPT_BY_MEMO_LINKS: [&str; 4] = ["memo_tags", "extract_segments", "action_sources", "decision_sources"];
 
-/// Upgrading to 033 rebuilds `memos`, `extracts`, `actions` and `decisions`: their rows, their
-/// ids and the rows of their children survive, and memos and extracts are still found by search.
+/// Upgrading to 034 rebuilds `memos`, `extracts`, `actions` and `decisions`: their rows, their
+/// ids and the rows of their children survive (the sources of decisions and actions included, and
+/// their cascade still works), and memos and extracts are still found by search.
 #[test]
-fn migration_033_keeps_child_rows_and_search() {
+fn memo_links_migration_keeps_child_rows_and_search() {
     let mut conn = before_memo_links();
     conn.execute_batch(
         "INSERT INTO meetings (id, title, started_at, status, confidential) VALUES
@@ -1546,7 +1550,9 @@ fn migration_033_keeps_child_rows_and_search() {
            (1, '2026-03-12-1000-point-budget-cygne', 'Paul Mercier', 'Envoyer le planning', 'open'),
            (2, '2026-03-12-1000-point-budget-cygne', 'Inès Garnier', 'Relancer le client', 'open');
          INSERT INTO decisions (id, meeting_id, text, created_at) VALUES
-           (1, '2026-03-12-1000-point-budget-cygne', 'Décaler la recette', '2026-03-12T10:30:00+01:00');",
+           (1, '2026-03-12-1000-point-budget-cygne', 'Décaler la recette', '2026-03-12T10:30:00+01:00');
+         INSERT INTO action_sources (action_id, segment_id) VALUES (1, 1), (1, 2), (2, 3);
+         INSERT INTO decision_sources (decision_id, segment_id) VALUES (1, 2), (1, 3);",
     )
     .unwrap();
     migrations().to_latest(&mut conn).unwrap();
@@ -1572,6 +1578,31 @@ fn migration_033_keeps_child_rows_and_search() {
     assert!(hits.iter().any(|h| h.kind == "extract" && h.extract_id == Some(1)), "{hits:?}");
     let broken: i64 = db.with(|c| c.query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |r| r.get(0))).unwrap();
     assert_eq!(broken, 0);
+
+    // The sources of decisions and actions: the same pairs, keys still naming the renamed tables,
+    // and the cascade still deletes them with their decision or action.
+    let pairs = |table: &str, item: &str| -> Vec<(i64, i64)> {
+        db.with(|c| {
+            let mut st = c.prepare(&format!("SELECT {item}, segment_id FROM {table} ORDER BY 1, 2"))?;
+            let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+            rows.collect()
+        })
+        .unwrap()
+    };
+    assert_eq!(pairs("action_sources", "action_id"), [(1, 1), (1, 2), (2, 3)]);
+    assert_eq!(pairs("decision_sources", "decision_id"), [(1, 2), (1, 3)]);
+    for (child, parent) in [("action_sources", "actions"), ("decision_sources", "decisions")] {
+        let sql: String =
+            db.with(|c| c.query_row("SELECT sql FROM sqlite_master WHERE type='table' AND name=?1", [child], |r| r.get(0))).unwrap();
+        assert!(sql.contains(&format!("REFERENCES {parent}(id)")), "{child}: {sql}");
+    }
+    db.with(|c| {
+        c.execute("DELETE FROM actions WHERE id=1", [])?;
+        c.execute("DELETE FROM decisions WHERE id=1", [])
+    })
+    .unwrap();
+    assert_eq!(pairs("action_sources", "action_id"), [(2, 3)], "the cascade still works after the rename");
+    assert!(pairs("decision_sources", "decision_id").is_empty());
 }
 
 /// Columns, indexes (with their columns), foreign keys and triggers (with their SQL) of one table,
@@ -1602,7 +1633,7 @@ fn table_shape(c: &Connection, table: &str) -> Shape {
 }
 
 /// The rebuilt tables keep their columns (in order), indexes, foreign keys and triggers; `memos`
-/// only gains `search_body`, last, and keeps its trigger names (033 rewrites them on purpose, for
+/// only gains `search_body`, last, and keeps its trigger names (034 rewrites them on purpose, for
 /// `search_body`).
 #[test]
 fn rebuilt_tables_keep_their_columns_indexes_and_keys() {
@@ -1612,9 +1643,9 @@ fn rebuilt_tables_keep_their_columns_indexes_and_keys() {
         }
     };
     let mut conn = before_memo_links();
-    let before: Vec<_> = REBUILT_BY_033.iter().map(|t| table_shape(&conn, t)).collect();
+    let before: Vec<_> = REBUILT_BY_MEMO_LINKS.iter().map(|t| table_shape(&conn, t)).collect();
     migrations().to_latest(&mut conn).unwrap();
-    for (table, mut was) in REBUILT_BY_033.iter().zip(before) {
+    for (table, mut was) in REBUILT_BY_MEMO_LINKS.iter().zip(before) {
         let mut now = table_shape(&conn, table);
         if *table == "memos" {
             assert_eq!(now.0.pop().as_deref(), Some("search_body TEXT notnull=1 default='' pk=0"));
@@ -1677,14 +1708,14 @@ fn delete_everything_empties_memo_links() {
     assert_eq!(db.with(|c| c.query_row("SELECT COUNT(*) FROM memo_links", [], |r| r.get::<_, i64>(0))).unwrap(), 0);
 }
 
-/// Every table that references a rebuilt table when 033 runs has its rows saved and put back by
-/// 033 (ruling R2: a child added by a migration merged before 033 must be kept too), and nothing
+/// Every table that references a rebuilt table when 034 runs has its rows saved and put back by
+/// 034 (ruling R2: a child added by a migration merged before 034 must be kept too), and nothing
 /// else in the schema refers to the rebuilt tables (a trigger or view on another table, another
 /// FTS table reading them) that the rebuild would break.
 #[test]
-fn every_child_of_a_rebuilt_table_is_kept_by_033() {
+fn every_child_of_a_rebuilt_table_is_kept_by_memo_links() {
     let conn = before_memo_links();
-    let sql = include_str!("migrations/033_memo_links.sql");
+    let sql = include_str!("migrations/034_memo_links.sql");
     let mut children: Vec<String> = conn
         .prepare(
             "SELECT DISTINCT m.name FROM sqlite_master m, pragma_foreign_key_list(m.name) f \
@@ -1695,22 +1726,36 @@ fn every_child_of_a_rebuilt_table_is_kept_by_033() {
         .unwrap()
         .map(Result::unwrap)
         .collect();
-    let mut kept: Vec<String> = KEPT_BY_033.iter().map(|t| t.to_string()).collect();
+    let mut kept: Vec<String> = KEPT_BY_MEMO_LINKS.iter().map(|t| t.to_string()).collect();
     children.sort();
     kept.sort();
-    assert_eq!(children, kept, "a table references a rebuilt table: save and restore it in 033, and list it in KEPT_BY_033");
-    for child in KEPT_BY_033 {
+    assert_eq!(children, kept, "a table references a rebuilt table: save and restore it in 034, and list it in KEPT_BY_MEMO_LINKS");
+    for child in KEPT_BY_MEMO_LINKS {
         for step in [
             format!("CREATE TEMP TABLE keep_{child} AS SELECT * FROM {child};"),
             format!("DELETE FROM {child};"),
             format!("INSERT INTO {child} SELECT * FROM keep_{child};"),
             format!("DROP TABLE keep_{child};"),
         ] {
-            assert!(sql.contains(&step), "033 lacks `{step}`");
+            assert!(sql.contains(&step), "034 lacks `{step}`");
+        }
+        // Put back only once each rebuilt parent has its name again: the child's key names it.
+        let restore = sql.find(&format!("INSERT INTO {child} SELECT * FROM keep_{child};")).unwrap();
+        let parents: Vec<String> = conn
+            .prepare(&format!("SELECT DISTINCT \"table\" FROM pragma_foreign_key_list('{child}')"))
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .map(Result::unwrap)
+            .filter(|t: &String| REBUILT_BY_MEMO_LINKS.contains(&t.as_str()))
+            .collect();
+        for parent in parents {
+            let rename = sql.find(&format!("ALTER TABLE {parent}_new RENAME TO {parent};")).unwrap();
+            assert!(rename < restore, "034 puts back {child} before {parent} has its name again");
         }
     }
     // Any other object whose SQL names a rebuilt table, outside the rebuilt tables' own indexes and
-    // triggers and the two FTS tables 033 recreates or rebuilds.
+    // triggers and the two FTS tables 034 recreates or rebuilds.
     let objects: Vec<(String, String, String)> = conn
         .prepare("SELECT name, tbl_name, coalesce(sql, '') FROM sqlite_master")
         .unwrap()
@@ -1719,10 +1764,10 @@ fn every_child_of_a_rebuilt_table_is_kept_by_033() {
         .map(Result::unwrap)
         .collect();
     for (name, table, text) in objects {
-        let names_rebuilt = text.split(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '_')).any(|w| REBUILT_BY_033.contains(&w));
-        let handled = REBUILT_BY_033.contains(&table.as_str())
-            || KEPT_BY_033.contains(&name.as_str())
+        let names_rebuilt = text.split(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '_')).any(|w| REBUILT_BY_MEMO_LINKS.contains(&w));
+        let handled = REBUILT_BY_MEMO_LINKS.contains(&table.as_str())
+            || KEPT_BY_MEMO_LINKS.contains(&name.as_str())
             || ["memos_fts", "extracts_fts"].contains(&name.as_str());
-        assert!(!names_rebuilt || handled, "{name} refers to a table 033 rebuilds: {text}");
+        assert!(!names_rebuilt || handled, "{name} refers to a table 034 rebuilds: {text}");
     }
 }

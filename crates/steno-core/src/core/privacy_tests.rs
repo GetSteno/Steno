@@ -875,10 +875,25 @@ async fn unreadable_action_check_fails() {
 }
 
 /// Gives the only action or decision (`table`) of `meeting` the id `id` of a deleted one. Ids are no
-/// longer given again since migration 033, but one freed before it may still be, once: the answers
+/// longer given again since migration 034, but one freed before it may still be, once: the answers
 /// that name an id must still not land on the row that holds it now.
+/// Its source sentences (`action_sources`, `decision_sources`) follow it: their key has no `ON
+/// UPDATE` action, so they are moved by hand around the id change.
 fn give_id_again(db: &Db, table: &str, meeting: &str, id: i64) {
-    db.with(|c| c.execute(&format!("UPDATE {table} SET id=?1 WHERE meeting_id=?2"), rusqlite::params![id, meeting])).unwrap();
+    let (sources, item) = if table == "actions" { ("action_sources", "action_id") } else { ("decision_sources", "decision_id") };
+    db.with(|c| {
+        c.execute_batch("CREATE TEMP TABLE IF NOT EXISTS moved_sources (segment_id INTEGER NOT NULL); DELETE FROM moved_sources;")?;
+        c.execute(
+            &format!(
+                "INSERT INTO moved_sources SELECT segment_id FROM {sources} WHERE {item} IN (SELECT id FROM {table} WHERE meeting_id=?1)"
+            ),
+            [meeting],
+        )?;
+        c.execute(&format!("DELETE FROM {sources} WHERE {item} IN (SELECT id FROM {table} WHERE meeting_id=?1)"), [meeting])?;
+        c.execute(&format!("UPDATE {table} SET id=?1 WHERE meeting_id=?2"), rusqlite::params![id, meeting])?;
+        c.execute(&format!("INSERT INTO {sources} ({item}, segment_id) SELECT ?1, segment_id FROM moved_sources"), [id])
+    })
+    .unwrap();
 }
 
 /// The summary written again while the actions are checked gives their ids to other actions: the

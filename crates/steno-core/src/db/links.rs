@@ -621,7 +621,7 @@ impl Db {
 
     /// Reindexes every memo unless the marker says it was done, and sets the marker in the same
     /// transaction: a reindex that fails or is killed is redone at the next start (a database
-    /// migrated to 033 whose bodies were not indexed would otherwise never count a confidential
+    /// migrated to 034 whose bodies were not indexed would otherwise never count a confidential
     /// reference). A new database has no memo and just gets the marker.
     pub(crate) fn reindex_memos_once(&self) -> Result<()> {
         if self.get_runtime(INDEXED_KEY)?.is_some() {
@@ -747,6 +747,11 @@ mod tests {
         assert!(!flags(c.id));
     }
 
+    /// The memo links migration in `MIGRATIONS`, found by content (a later one may follow it).
+    fn memo_links_migration() -> usize {
+        super::super::MIGRATIONS.iter().position(|m| *m == include_str!("migrations/034_memo_links.sql")).unwrap()
+    }
+
     #[test]
     fn upgrading_reindexes_existing_bodies() {
         use rusqlite_migration::{M, Migrations};
@@ -755,7 +760,7 @@ mod tests {
         {
             let mut conn = Connection::open(&path).unwrap();
             conn.pragma_update(None, "foreign_keys", "ON").unwrap();
-            let before = &super::super::MIGRATIONS[..super::super::MIGRATIONS.len() - 1];
+            let before = &super::super::MIGRATIONS[..memo_links_migration()];
             Migrations::new(before.iter().map(|sql| M::up(sql)).collect()).to_latest(&mut conn).unwrap();
             conn.execute(
                 "INSERT INTO memos (title, body, created_at, updated_at) VALUES ('t', 'voir [x](steno:note/9)', '2026-03-12T12:00:00Z', '2026-03-12T12:00:00Z')",
@@ -779,7 +784,7 @@ mod tests {
         {
             let mut conn = Connection::open(&path).unwrap();
             conn.pragma_update(None, "foreign_keys", "ON").unwrap();
-            let before = &super::super::MIGRATIONS[..super::super::MIGRATIONS.len() - 1];
+            let before = &super::super::MIGRATIONS[..memo_links_migration()];
             Migrations::new(before.iter().map(|sql| M::up(sql)).collect()).to_latest(&mut conn).unwrap();
             conn.execute_batch(
                 "INSERT INTO meetings (id, title, started_at, status, confidential) \
