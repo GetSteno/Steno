@@ -48,8 +48,8 @@ impl Db {
 
     /// Inserts a meeting, confidential if it says so or if its project is. A meeting created
     /// confidential runs the spread: an action or a decision address may already name its id
-    /// (`links::spread`).
-    pub fn insert_meeting(&self, m: &Meeting) -> Result<()> {
+    /// (`links::spread`). Returns whether that made notes confidential (the core tells the lists).
+    pub fn insert_meeting(&self, m: &Meeting) -> Result<bool> {
         self.tx(|c| {
             c.execute(
                 &format!(
@@ -71,12 +71,13 @@ impl Db {
                     m.project_id
                 ],
             )?;
-            if c.query_row("SELECT confidential <> 0 FROM meetings WHERE id=?1", [&m.id], |r| r.get::<_, bool>(0))? {
-                super::links::spread(c)?;
-            }
-            Ok(())
-        })?;
-        Ok(())
+            let flagged = if c.query_row("SELECT confidential <> 0 FROM meetings WHERE id=?1", [&m.id], |r| r.get::<_, bool>(0))? {
+                !super::links::spread(c)?.is_empty()
+            } else {
+                false
+            };
+            Ok(flagged)
+        })
     }
 
     pub(crate) fn meeting_exists(&self, id: &str) -> Result<bool> {

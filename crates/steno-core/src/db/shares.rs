@@ -125,8 +125,9 @@ pub(super) fn open_project(t: &Transaction<'_>, id: i64) -> Result<bool> {
 
 /// A new meeting with the file's content: done, titled by the user, in the chosen project (which
 /// must exist and not be archived), confidential if asked or if that project is. Its id is made
-/// as for a meeting listened to, from the local time of its start.
-fn create(t: &Transaction<'_>, m: &ImportedMeeting<'_>) -> Result<String> {
+/// as for a meeting listened to, from the local time of its start. Returns its id, and whether
+/// creating it confidential made notes confidential.
+fn create(t: &Transaction<'_>, m: &ImportedMeeting<'_>) -> Result<(String, bool)> {
     let project_confidential = match m.options.project_id {
         Some(p) => open_project(t, p)?,
         None => false,
@@ -159,10 +160,8 @@ fn create(t: &Transaction<'_>, m: &ImportedMeeting<'_>) -> Result<String> {
         params![id, s.share_id, m.manifest.sender, now_iso(), m.manifest.exported_at],
     )?;
     // A note may already cite an action or a decision of this id (`links::spread`).
-    if confidential {
-        super::links::spread(t)?;
-    }
-    Ok(id)
+    let flagged = confidential && !super::links::spread(t)?.is_empty();
+    Ok((id, flagged))
 }
 
 /// The check an imported action keeps: the file's (its time in the local zone), unless the
@@ -356,12 +355,13 @@ impl Db {
     /// Imports a shared meeting, in one transaction. A share id already known (the user's own
     /// meeting, or one imported before) writes nothing, unless the file is a newer export of an
     /// imported meeting and `update` is asked: its content is then replaced (the recipient's
-    /// title, project and confidentiality stay). Otherwise a new meeting is created.
+    /// title, project and confidentiality stay). Otherwise a new meeting is created. Also returns
+    /// whether creating it confidential made notes confidential (`links::spread`).
     ///
     /// # Errors
     ///
     /// Fails, writing nothing, when the chosen project does not exist or is archived.
-    pub(crate) fn import_shared_meeting(&self, m: &ImportedMeeting<'_>) -> Result<ImportOutcome> {
+    pub(crate) fn import_shared_meeting(&self, m: &ImportedMeeting<'_>) -> Result<(ImportOutcome, bool)> {
         self.try_tx(|t| import_meeting(t, m))
     }
 
@@ -394,13 +394,19 @@ impl Db {
     /// # Errors
     ///
     /// Fails, writing nothing, when the existing project does not exist or is archived.
-    pub(crate) fn import_shared_project(&self, p: &ImportedProject<'_>) -> Result<ProjectImportOutcome> {
+    ///
+    /// Also returns whether creating the project or a meeting confidential made notes confidential
+    /// (`links::spread`).
+    pub(crate) fn import_shared_project(&self, p: &ImportedProject<'_>) -> Result<(ProjectImportOutcome, bool)> {
         self.try_tx(|t| {
-            let (project_id, project_created) = match &p.into {
-                ProjectInto::New(n) => (insert_project(t, n, &SettingsJson::new(n.settings)?)?, true),
+            let (project_id, project_created, mut flagged) = match &p.into {
+                ProjectInto::New(n) => {
+                    let (id, flagged) = insert_project(t, n, &SettingsJson::new(n.settings)?)?;
+                    (id, true, flagged)
+                }
                 ProjectInto::Existing(id) => {
                     open_project(t, *id)?;
-                    (*id, false)
+                    (*id, false, false)
                 }
             };
             // A project that already has a share id, or a share id another project already has:
@@ -413,7 +419,7 @@ impl Db {
             let mut meetings = vec![];
             for &(meeting, confidential) in &p.meetings {
                 let options = ImportOptions { project_id: Some(project_id), confidential, update: p.update };
-                meetings.push(import_meeting(
+                let (outcome, made_confidential) = import_meeting(
                     t,
                     &ImportedMeeting {
                         manifest: p.manifest,
@@ -423,24 +429,27 @@ impl Db {
                         fallback_title: p.fallback_title,
                         correlation: p.correlation,
                     },
-                )?);
+                )?;
+                flagged |= made_confidential;
+                meetings.push(outcome);
             }
-            Ok(ProjectImportOutcome { project_id, project_created, meetings })
+            Ok((ProjectImportOutcome { project_id, project_created, meetings }, flagged))
         })
     }
 }
 
 /// [`Db::import_shared_meeting`] within a transaction. A newer export of a file merged into one of
 /// the user's meetings, or of a meeting that took in a merged file, is merged again (its new content
-/// added: `crate::share::merge`) rather than replacing anything.
-fn import_meeting(t: &Transaction<'_>, m: &ImportedMeeting<'_>) -> Result<ImportOutcome> {
+/// added: `crate::share::merge`) rather than replacing anything. Also returns whether a meeting
+/// created confidential made notes confidential (an update keeps the meeting's confidentiality).
+fn import_meeting(t: &Transaction<'_>, m: &ImportedMeeting<'_>) -> Result<(ImportOutcome, bool)> {
     if let Some(row) = share_row(t, &m.meeting.share_id)? {
         if !(m.options.update && row.older_than(&m.manifest.exported_at)) {
-            return Ok(ImportOutcome { meeting_id: row.meeting_id, status: ImportStatus::Existing });
+            return Ok((ImportOutcome { meeting_id: row.meeting_id, status: ImportStatus::Existing }, false));
         }
         if row.merged {
             super::merges::merge_file(t, &row.meeting_id, m.manifest, m.meeting)?;
-            return Ok(ImportOutcome { meeting_id: row.meeting_id, status: ImportStatus::Updated });
+            return Ok((ImportOutcome { meeting_id: row.meeting_id, status: ImportStatus::Updated }, false));
         }
         if super::merges::has_merges(t, &row.meeting_id)? {
             // Its own file, newer: its labels are those of the meeting already.
@@ -452,7 +461,8 @@ fn import_meeting(t: &Transaction<'_>, m: &ImportedMeeting<'_>) -> Result<Import
             "UPDATE meeting_shares SET imported_from=?2, exported_at=?3 WHERE meeting_id=?1",
             params![row.meeting_id, m.manifest.sender, m.manifest.exported_at],
         )?;
-        return Ok(ImportOutcome { meeting_id: row.meeting_id, status: ImportStatus::Updated });
+        return Ok((ImportOutcome { meeting_id: row.meeting_id, status: ImportStatus::Updated }, false));
     }
-    Ok(ImportOutcome { meeting_id: create(t, m)?, status: ImportStatus::Created })
+    let (meeting_id, flagged) = create(t, m)?;
+    Ok((ImportOutcome { meeting_id, status: ImportStatus::Created }, flagged))
 }

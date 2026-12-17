@@ -505,3 +505,37 @@ fn a_new_note_that_flags_other_notes_also_says_many() {
     assert_eq!((events[0].id, events[0].change), (Some(secret.id), MemoChangeKind::Body));
     assert_eq!(events[1], MemosChanged::many());
 }
+
+/// A meeting or a project created already confidential flags the notes that cited its id ahead
+/// (`links::spread`): the lists are told, as for any change to several notes. Nothing is said when
+/// no note was flagged.
+#[test]
+fn creating_a_confidential_meeting_that_flags_notes_says_many() {
+    let core = core();
+    let mut s = core.settings();
+    s.privacy.excluded_titles = vec!["salaires".into()];
+    core.save_settings(s).unwrap();
+    // The id a planned meeting gets: its local start, then its title.
+    let at = "2027-01-04T09:00:00Z";
+    let local = at.parse::<jiff::Timestamp>().unwrap().to_zoned_datetime(jiff::tz::TimeZone::system());
+    let meeting = format!("{}-salaires-2027", local.strftime("%Y-%m-%d-%H%M"));
+    let citer = core.create_memo(input("Suivi", &format!("Voir [la grille](steno:action/{meeting}/1)"))).unwrap();
+    let mut rx = core.subscribe();
+    let planned = core.plan_meeting("Salaires 2027", at, None).unwrap();
+    assert_eq!((planned.id.as_str(), planned.confidential), (meeting.as_str(), true));
+    assert!(core.memo(citer.id).unwrap().confidential);
+    assert_eq!(memo_events(&mut rx), [MemosChanged::many()], "a confidential meeting that flags a note");
+    core.plan_meeting("Salaires 2028", "2028-01-04T09:00:00Z", None).unwrap();
+    assert!(memo_events(&mut rx).is_empty(), "a confidential meeting no note cites");
+
+    // A project: a note cites the id the next one will get.
+    let next = project(&core, "Hublot", false) + 1;
+    let citer = core.create_memo(input("Plan", &format!("Voir [Cygne](steno:project/{next})"))).unwrap();
+    memo_events(&mut rx);
+    let cygne = core.import_project("name = \"Cygne\"\nconfidential = true\n").unwrap().project;
+    assert_eq!((cygne.id, cygne.confidential), (next, true));
+    assert!(core.memo(citer.id).unwrap().confidential);
+    assert_eq!(memo_events(&mut rx), [MemosChanged::many()], "a confidential project that flags a note");
+    core.import_project("name = \"Atlas\"\nconfidential = true\n").unwrap();
+    assert!(memo_events(&mut rx).is_empty(), "a confidential project no note cites");
+}

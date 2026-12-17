@@ -532,7 +532,7 @@ impl Core {
         let meeting = file.meetings.first().context("ce fichier n'est pas un fichier Sténo")?;
         let s = self.settings();
         let fallback_title = crate::i18n::tr(s.lang(), "Réunion importée", "Imported meeting");
-        let outcome = self.inner.db.import_shared_meeting(&ImportedMeeting {
+        let (outcome, flagged) = self.inner.db.import_shared_meeting(&ImportedMeeting {
             manifest: &file.manifest,
             meeting,
             options,
@@ -540,6 +540,7 @@ impl Core {
             fallback_title: &fallback_title,
             correlation: s.correlation.mode,
         })?;
+        self.inner.notes_flagged(flagged);
         match outcome.status {
             ImportStatus::Existing => {}
             ImportStatus::Created => tracing::info!("meeting {} imported from a .steno file", outcome.meeting_id),
@@ -716,7 +717,7 @@ impl Core {
             ProjectTarget::Existing(id) => ProjectInto::Existing(id),
         };
         let fallback_title = crate::i18n::tr(s.lang(), "Réunion importée", "Imported meeting");
-        let outcome = self.inner.db.import_shared_project(&ImportedProject {
+        let (outcome, flagged) = self.inner.db.import_shared_project(&ImportedProject {
             manifest: &file.manifest,
             project,
             meetings: file.meetings.iter().map(|m| (m, options.confidential || s.privacy.title_excluded(&m.title))).collect(),
@@ -725,6 +726,7 @@ impl Core {
             fallback_title: &fallback_title,
             correlation: s.correlation.mode,
         })?;
+        self.inner.notes_flagged(flagged);
         if project_import_changed(&outcome) {
             let changed = outcome.meetings.iter().filter(|m| m.status != ImportStatus::Existing).count();
             tracing::info!("project {} imported from a .steno file ({changed} meetings created or updated)", outcome.project_id);

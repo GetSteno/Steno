@@ -429,7 +429,7 @@ fn an_imported_recording_keeps_no_audio() {
     let mut s = core.settings();
     s.privacy.keep_meeting_audio = true;
     core.save_settings(s).unwrap();
-    let id = core
+    let (id, _) = core
         .db()
         .insert_imported_recording(&crate::db::ImportedRecording {
             title: "Atelier des lutins".into(),

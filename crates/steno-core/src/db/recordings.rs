@@ -53,8 +53,9 @@ impl Db {
     /// project (which must exist and not be archived), confidential when asked or when that project
     /// is, its sentences on channel `them` (`me` for the user's own, none private, none an echo),
     /// each timed from the start of the recording (at its start when untimed), its speakers and
-    /// their names, its notes, its context and its origin. Returns its id.
-    pub(crate) fn insert_imported_recording(&self, r: &ImportedRecording) -> Result<String> {
+    /// their names, its notes, its context and its origin. Returns its id, and whether creating it
+    /// confidential made notes confidential (`links::spread`).
+    pub(crate) fn insert_imported_recording(&self, r: &ImportedRecording) -> Result<(String, bool)> {
         if r.sentences.is_empty() && r.notes.is_empty() {
             bail!("aucune parole reconnue dans cet enregistrement");
         }
@@ -130,10 +131,8 @@ impl Db {
                 )?;
             }
             // A note may already cite an action or a decision of this id (`links::spread`).
-            if confidential {
-                super::links::spread(t)?;
-            }
-            Ok(id)
+            let flagged = confidential && !super::links::spread(t)?.is_empty();
+            Ok((id, flagged))
         })
     }
 
@@ -187,7 +186,7 @@ mod tests {
         let db = Db::open_in_memory().unwrap();
         let mut r = recording();
         r.context = "  Atelier de planification du lot deux.  ".into();
-        let id = db.insert_imported_recording(&r).unwrap();
+        let id = db.insert_imported_recording(&r).unwrap().0;
         assert_eq!(id, "2026-10-05-1400-atelier-hublot");
         let m = db.get_meeting(&id).unwrap().unwrap();
         assert_eq!(m.status, "done");
@@ -203,7 +202,7 @@ mod tests {
         assert!(segs.iter().all(|s| s.channel == "them" && !s.private && !s.is_echo));
         assert_eq!(db.meeting_context(&id).unwrap().text, "Atelier de planification du lot deux.");
         // The same recording imported again is another meeting.
-        assert_ne!(db.insert_imported_recording(&r).unwrap(), id);
+        assert_ne!(db.insert_imported_recording(&r).unwrap().0, id);
     }
 
     #[test]
@@ -213,7 +212,7 @@ mod tests {
         db.with(|c| c.execute("UPDATE projects SET confidential=1 WHERE id=?1", [secret])).unwrap();
         let mut r = recording();
         r.project_id = Some(secret);
-        let id = db.insert_imported_recording(&r).unwrap();
+        let id = db.insert_imported_recording(&r).unwrap().0;
         let m = db.get_meeting(&id).unwrap().unwrap();
         assert!(m.confidential);
         assert_eq!(m.project_id, Some(secret));
@@ -237,7 +236,7 @@ mod tests {
         r.notes = vec!["## Décisions\n- On décale la recette.".into(), "  ".into()];
         r.origin = Some(Origin { kind: "file".into(), name: "point.vtt".into(), external_id: Some("made-up-1".into()) });
         r.participants = vec!["Inès Moreau".into(), "Lou".into()];
-        let id = db.insert_imported_recording(&r).unwrap();
+        let id = db.insert_imported_recording(&r).unwrap().0;
         let segs = db.segments(&id, true, true).unwrap();
         assert_eq!(segs.iter().map(|s| s.channel.as_str()).collect::<Vec<_>>(), ["me", "them", "them"]);
         assert!(segs.iter().all(|s| s.t0.is_none() && s.t1.is_none() && s.ts == "2026-10-05T14:00:00+02:00"));
@@ -273,7 +272,7 @@ mod tests {
         let mut r = recording();
         r.sentences.clear();
         r.notes = vec!["Notes seules.".into()];
-        let id = db.insert_imported_recording(&r).unwrap();
+        let id = db.insert_imported_recording(&r).unwrap().0;
         assert!(db.segments(&id, true, true).unwrap().is_empty());
         assert_eq!(db.notes(&id).unwrap().len(), 1);
     }

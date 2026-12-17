@@ -216,7 +216,8 @@ pub(super) fn mark_extracts_of(t: &Transaction<'_>, meeting_id: &str) -> rusqlit
 ///   template's `import_project`, and a shared project's import);
 /// - a meeting created confidential (`Db::insert_meeting`, a shared meeting's import in
 ///   `shares::create`, a recording's import): its id is never one a note cites as a meeting, but an
-///   action or a decision address may already name it;
+///   action or a decision address may already name it. These creations return whether notes were
+///   flagged, and the core then says [`crate::events::MemosChanged::many`];
 /// - [`Db::insert_memo_flagging`], when the new note is confidential (a note may cite its id
 ///   ahead) or one of its references is ([`LinkDiff::any_confidential`]);
 /// - [`Db::update_memo`], when the note's references changed ([`LinkDiff::changed`], the body's

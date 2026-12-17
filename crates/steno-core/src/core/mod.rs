@@ -157,6 +157,15 @@ impl Inner {
         let _ = self.events.send(e);
     }
 
+    /// Tells the lists of notes to read again ([`crate::events::MemosChanged::many`]) when a write
+    /// made notes confidential: a meeting or a project created already confidential that notes
+    /// cited ahead (`db::links::spread`). Nothing when none was.
+    pub(crate) fn notes_flagged(&self, flagged: bool) {
+        if flagged {
+            self.emit(CoreEvent::Memos(crate::events::MemosChanged::many()));
+        }
+    }
+
     pub(crate) fn settings(&self) -> Settings {
         self.settings.read().unwrap_or_else(|e| e.into_inner()).clone()
     }

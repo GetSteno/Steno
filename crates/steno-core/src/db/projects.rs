@@ -157,8 +157,9 @@ impl Db {
         })
     }
 
-    /// Creates a project with its context, format, language and settings, all at once.
-    pub(crate) fn insert_project_with(&self, p: &NewProject<'_>) -> Result<i64> {
+    /// Creates a project with its context, format, language and settings, all at once. Returns its
+    /// id, and whether creating it confidential made notes confidential ([`insert_project`]).
+    pub(crate) fn insert_project_with(&self, p: &NewProject<'_>) -> Result<(i64, bool)> {
         let json = SettingsJson::new(p.settings)?;
         self.tx(|t| insert_project(t, p, &json))
     }
@@ -166,8 +167,8 @@ impl Db {
 
 /// [`Db::insert_project_with`] in a transaction (that may write more with it); `json`: the JSON
 /// columns of `p.settings`. A project created confidential runs the spread: a note may already
-/// cite its id (`links::spread`).
-pub(super) fn insert_project(c: &rusqlite::Connection, p: &NewProject<'_>, json: &SettingsJson) -> rusqlite::Result<i64> {
+/// cite its id (`links::spread`). Returns its id, and whether that made notes confidential.
+pub(super) fn insert_project(c: &rusqlite::Connection, p: &NewProject<'_>, json: &SettingsJson) -> rusqlite::Result<(i64, bool)> {
     let s = p.settings;
     c.execute(
         "INSERT INTO projects (name, context, template, language, repo_ids, connectors, correlation, confidential, \
@@ -187,10 +188,8 @@ pub(super) fn insert_project(c: &rusqlite::Connection, p: &NewProject<'_>, json:
         ],
     )?;
     let id = c.last_insert_rowid();
-    if s.confidential {
-        super::links::spread(c)?;
-    }
-    Ok(id)
+    let flagged = s.confidential && !super::links::spread(c)?.is_empty();
+    Ok((id, flagged))
 }
 
 impl Db {

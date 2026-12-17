@@ -949,9 +949,10 @@ fn every_write_leaves_nothing_to_spread() {
         sentences: vec![(Some(1.0), Some(4.0), "Eux-1".into(), "On commence par le planning.".into())],
         ..Default::default()
     };
-    let recorded_here = Db::open_in_memory().unwrap().insert_imported_recording(&recording).unwrap();
+    let recorded_here = Db::open_in_memory().unwrap().insert_imported_recording(&recording).unwrap().0;
     cite(&core, &format!("decision/{recorded_here}/1"));
-    assert_eq!(core.db().insert_imported_recording(&recording).unwrap(), recorded_here);
+    // The cited note was made confidential: the import says so (the core tells the lists).
+    assert_eq!(core.db().insert_imported_recording(&recording).unwrap(), (recorded_here, true));
     closed(&core, "a recording imported confidential");
 
     // Everything that cites confidential content ended up confidential.
