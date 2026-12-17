@@ -114,6 +114,9 @@ test.describe('sidebar icon rail', () => {
     await expect(nav(page).getByRole('link', { name: 'Réunions', exact: true })).toBeVisible();
     await expect(nav(page).getByRole('link', { name: 'Notes', exact: true })).toBeVisible();
     await expect(nav(page).getByRole('link', { name: 'Notes', exact: true })).toHaveAttribute('title', /^Notes \(.+2\)$/);
+    // The shortcut is exposed to assistive tech too (the tests run with the Mac interface).
+    await expect(nav(page).getByRole('link', { name: 'Notes', exact: true })).toHaveAttribute('aria-keyshortcuts', 'Meta+2');
+    await expect(nav(page).getByRole('link', { name: 'Nouvelle note' })).toHaveAttribute('aria-keyshortcuts', 'Meta+N');
     await expect(nav(page).getByText('Récents', { exact: true })).toBeHidden();
     // The content fits next to the rail, inside the window.
     const content = await box(main(page));
@@ -151,6 +154,8 @@ test.describe('sidebar icon rail', () => {
     await expect(collapse).toHaveAttribute('aria-expanded', 'true');
     await expect(nav(page).getByText('Réunions', { exact: true })).toBeVisible();
     await expect.poll(async () => (await box(page.locator('#sidebar'))).width).toBeGreaterThan(200);
+    // Once expanded, nothing clips the glow of « Démarrer l’écoute » or of the live card.
+    await expect(page.locator('#sidebar')).toHaveCSS('overflow-x', 'visible');
     // Keyboard: Enter on the button collapses it again, and the focus stays on it.
     await page.keyboard.press('Enter');
     await expect(show).toBeFocused();
@@ -186,16 +191,19 @@ test.describe('sidebar icon rail', () => {
     await expect(liveLink.locator('.dot.live')).toBeVisible();
     await expect(liveLink.getByText('Écoute en cours')).toHaveCount(1);
     // Pending requests: a count badge on the « En direct » icon, still named for screen readers.
-    await page.evaluate(() => {
-      const m = (window as unknown as { __stenoMock: { live: object; emit(name: string, payload: object): void } }).__stenoMock;
-      m.emit('steno://live', { ...m.live, pending_requests: 2 });
-    });
-    await expect(liveLink.locator('.count')).toHaveText('2');
-    await expect(liveLink.locator('.count')).toBeVisible();
-    await expect(liveLink).toHaveAccessibleName(/2 demandes en cours/);
-    const icon = await box(liveLink);
-    const badge = await box(liveLink.locator('.count'));
-    expect(badge.x + badge.width).toBeLessThanOrEqual(icon.x + icon.width + 1);
+    // The mock's next live update recomputes the count from its own requests (none): emit again
+    // until the checks pass in one go.
+    await expect(async () => {
+      await page.evaluate(() => {
+        const m = (window as unknown as { __stenoMock: { live: object; emit(name: string, payload: object): void } }).__stenoMock;
+        m.emit('steno://live', { ...m.live, pending_requests: 2 });
+      });
+      const count = liveLink.locator('.count');
+      await expect(count).toHaveText('2', { timeout: 500 });
+      await expect(liveLink).toHaveAccessibleName(/2 demandes en cours/, { timeout: 500 });
+      const [icon, badge] = await Promise.all([liveLink.boundingBox(), count.boundingBox()]);
+      expect(icon && badge && badge.width > 0 && badge.x + badge.width <= icon.x + icon.width + 1).toBe(true);
+    }).toPass({ timeout: 10_000 });
     const stop = nav(page).getByRole('button', { name: 'Arrêter l’écoute' });
     await expect(stop).toBeVisible();
     expect((await box(stop)).width).toBeLessThanOrEqual(48);

@@ -44,6 +44,9 @@
   import { i18n, t, tn } from '../lib/i18n.svelte';
   import { modKey } from '../lib/platform';
 
+  /** The shortcuts' modifier as `aria-keyshortcuts` names it, following `modKey` (⌘ or Ctrl). */
+  const ariaMod = modKey === '⌘' ? 'Meta' : 'Control';
+
   // ---- Sidebar: expanded or collapsed to an icon rail (saved); in a narrow window, the rail and a
   // click-driven overlay ----
   const storage = (() => {
@@ -64,7 +67,9 @@
   // the content, so it is shown as the rail, without changing the saved choice.
   const narrowQuery = typeof window !== 'undefined' && window.matchMedia ? window.matchMedia('(max-width: 820px)') : null;
   function onNarrow() {
+    const active = document.activeElement;
     ctl.setNarrow(narrowQuery?.matches ?? false);
+    void focusToggleIfHidden(active);
   }
   onNarrow();
   onMount(() => {
@@ -76,6 +81,18 @@
   const overlayOpen = $derived(collapsed && sb.peek === 'shown');
   /** Icons only. */
   const rail = $derived(collapsed && !overlayOpen);
+  /** The width is changing: the labels are clipped until the transition ends. */
+  let resizing = $state(false);
+  let shownRail: boolean | undefined;
+  $effect(() => {
+    const r = rail;
+    const animated = !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if (shownRail !== undefined && r !== shownRail && animated) resizing = true;
+    shownRail = r;
+  });
+  function onnavtransitionend(e: TransitionEvent) {
+    if (e.target === navEl && e.propertyName === 'width') resizing = false;
+  }
 
   let navEl: HTMLElement | undefined = $state();
   let sideBtn: HTMLButtonElement | undefined = $state();
@@ -85,8 +102,24 @@
   async function toggle() {
     const active = document.activeElement;
     ctl.toggle();
+    await focusToggleIfHidden(active);
+  }
+  /** After a change of mode: the focused element of the sidebar, if now hidden, hands the focus to
+   *  the toggle button instead of dropping it to the page. */
+  async function focusToggleIfHidden(active: Element | null) {
     await tick();
     if (active instanceof HTMLElement && navEl?.contains(active) && active.getClientRects().length === 0) sideBtn?.focus();
+  }
+
+  // The overlay closes when the focus or the pointer goes to the content (it would hide what is
+  // focused or clicked under it, WCAG 2.4.11). A null `relatedTarget` (another app, the window
+  // losing focus) keeps it open.
+  function onnavfocusout(e: FocusEvent) {
+    const to = e.relatedTarget;
+    if (overlayOpen && to instanceof Node && !navEl?.contains(to)) ctl.dismiss();
+  }
+  function oncontentpointerdown() {
+    if (overlayOpen) ctl.dismiss();
   }
 
   function onnavclick(e: MouseEvent) {
@@ -183,7 +216,7 @@
       if (e.defaultPrevented) return;
       e.preventDefault();
       openPalette();
-    } else if (e.key === 'Escape' && overlayOpen) {
+    } else if (e.key === 'Escape' && overlayOpen && !e.defaultPrevented) {
       void closeOverlay();
     }
   }
@@ -229,10 +262,14 @@
     class="side"
     class:rail
     class:overlay={overlayOpen}
+    class:resizing
     id="sidebar"
     aria-label={t('Navigation principale')}
     bind:this={navEl}
     onclick={onnavclick}
+    onfocusout={onnavfocusout}
+    ontransitionend={onnavtransitionend}
+    ontransitioncancel={onnavtransitionend}
   >
     {#if isTauri}<div class="drag" data-tauri-drag-region></div>{/if}
     <div class="brand">
@@ -254,7 +291,7 @@
     <button
       class="cmdk"
       onclick={openPalette}
-      aria-keyshortcuts="Meta+K"
+      aria-keyshortcuts={`${ariaMod}+K`}
       aria-label={rail ? t('Rechercher') : undefined}
       title={rail ? t('Rechercher ({k})', { k: `${modKey}K` }) : t('Palette de commandes')}
     >
@@ -282,7 +319,7 @@
     {/if}
 
     <div class="nav scroll">
-      <a class="item new-note" href={href('/notes/new')} title={rail ? `${t('Nouvelle note')} (${modKey}N)` : `${modKey}N`}>
+      <a class="item new-note" href={href('/notes/new')} aria-keyshortcuts={`${ariaMod}+N`} title={rail ? `${t('Nouvelle note')} (${modKey}N)` : `${modKey}N`}>
         <Icon name="plus" size={17} />
         <span class="grow ellipsis">{t('Nouvelle note')}</span>
         <span class="kbd-hint" aria-hidden="true">{modKey}N</span>
@@ -294,6 +331,7 @@
           class:active={section === item.id}
           href={href(item.path)}
           aria-current={section === item.id ? 'page' : undefined}
+          aria-keyshortcuts={`${ariaMod}+${i + 1}`}
           title={rail ? `${t(item.label)} (${modKey}${i + 1})` : `${modKey}${i + 1}`}
         >
           <Icon name={item.icon} size={17} />
@@ -361,7 +399,7 @@
     </div>
   </nav>
 
-  <main class="content">
+  <main class="content" onpointerdown={oncontentpointerdown}>
     {#key section}
       <div class="view" bind:this={viewEl}>
         {#if section === 'live'}
@@ -450,8 +488,6 @@
     padding: 0 10px 12px;
     border-radius: 0;
     background-color: transparent;
-    /* The labels are clipped while the width changes. */
-    overflow: clip;
     transition: width var(--slide) var(--ease-out);
   }
   /* Narrow window: the full sidebar over the content, until closed. */
@@ -694,7 +730,14 @@
   .start:disabled { opacity: 0.5; }
 
   /* ---------- Collapsed: icon rail ---------- */
+  /* The labels are clipped while the width changes (only then: expanded, the glow of « Démarrer
+     l’écoute » and of the live card goes past the sidebar's padding). */
+  .side.rail, .side.resizing { overflow: clip; }
   .side.rail { width: var(--rail-w); padding: 0 8px 12px; }
+  /* The sections scroll vertically without a scrollbar: a 10 px one would leave less than an
+     icon's width and scroll the rail sideways. The wheel and the focus still scroll it. */
+  .rail .nav { overflow-x: hidden; scrollbar-width: none; }
+  .rail .nav::-webkit-scrollbar { display: none; }
   .rail .logo, .rail .name, .rail kbd, .rail .kbd-hint, .rail .side-label, .rail .recents, .rail .sub { display: none; }
   /* The labels still name the links and buttons for screen readers. */
   .rail .grow, .rail .upd .ellipsis, .rail .start .start-label {

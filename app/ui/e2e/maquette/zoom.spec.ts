@@ -55,6 +55,68 @@ test('narrow window: the sidebar collapses on its own, without changing the save
   await expect.poll(async () => (await rail.boundingBox())!.width).toBeGreaterThan(200);
 });
 
+const overlayOpen = (page: Page) => expect(nav(page).getByRole('button', { name: 'Replier la barre latérale' })).toHaveAttribute('aria-expanded', 'true');
+const overlayClosed = (page: Page) => expect(page.getByRole('button', { name: 'Afficher la barre latérale' })).toHaveAttribute('aria-expanded', 'false');
+
+test('narrow window: a click in the content closes the overlay', async ({ page }) => {
+  await open(page, '/meetings');
+  await page.getByRole('button', { name: 'Afficher la barre latérale' }).click();
+  await overlayOpen(page);
+  await main(page).click({ position: { x: 480, y: 600 } });
+  await overlayClosed(page);
+});
+
+test('narrow window: Tab out of the overlay closes it, and the focus is not hidden under it', async ({ page }) => {
+  await open(page, '/meetings');
+  await page.getByRole('button', { name: 'Afficher la barre latérale' }).click();
+  await overlayOpen(page);
+  // The last control of the sidebar, then the content.
+  await nav(page).getByRole('button', { name: 'Démarrer l’écoute' }).focus();
+  await page.keyboard.press('Tab');
+  await overlayClosed(page);
+  const focused = page.locator(':focus');
+  await expect(main(page).locator(':focus')).toHaveCount(1);
+  // Nothing covers it: the element at its centre is the focused one (or inside it).
+  const box = (await focused.boundingBox())!;
+  expect(await focused.evaluate((el, [x, y]) => el.contains(document.elementFromPoint(x, y)), [box.x + box.width / 2, box.y + box.height / 2])).toBe(true);
+});
+
+test('narrow window: an Escape already handled (an editor menu) leaves the overlay open', async ({ page }) => {
+  await open(page, '/meetings');
+  await page.getByRole('button', { name: 'Afficher la barre latérale' }).click();
+  await overlayOpen(page);
+  await nav(page).getByRole('link', { name: 'Projets', exact: true }).focus();
+  // As a menu inside the page does: it handles Escape and prevents the default.
+  await page.evaluate(() => document.body.addEventListener('keydown', (e) => { if (e.key === 'Escape') e.preventDefault(); }, { once: true }));
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(200);
+  await overlayOpen(page);
+  // A plain Escape still closes it.
+  await page.keyboard.press('Escape');
+  await overlayClosed(page);
+});
+
+test('crossing the narrow threshold keeps the focus on the toggle when its element is hidden', async ({ page }) => {
+  // Wide and expanded, focus in « Récents »; narrow: the rail hides it.
+  await page.setViewportSize({ width: 1200, height: 780 });
+  await page.goto('/#/meetings');
+  await expect(page.getByRole('button', { name: 'Replier la barre latérale' })).toBeVisible();
+  await nav(page).getByRole('list', { name: 'Récents' }).getByRole('link').first().focus();
+  await page.setViewportSize({ width: 600, height: 780 });
+  const show = page.getByRole('button', { name: 'Afficher la barre latérale' });
+  await expect(show).toBeFocused();
+
+  // Saved collapsed, narrow, overlay open with the focus in « Récents »; wide again: the rail.
+  await page.setViewportSize({ width: 1200, height: 780 });
+  await page.getByRole('button', { name: 'Replier la barre latérale' }).click();
+  await page.setViewportSize({ width: 600, height: 780 });
+  await show.click();
+  await overlayOpen(page);
+  await nav(page).getByRole('list', { name: 'Récents' }).getByRole('link').first().focus();
+  await page.setViewportSize({ width: 1200, height: 780 });
+  await expect(show).toBeFocused();
+});
+
 test('narrow window: the meeting report is not cut off', async ({ page }) => {
   await open(page, '/meetings/daily-cygne');
   const detail = page.getByRole('region', { name: 'Détail de la réunion' });
