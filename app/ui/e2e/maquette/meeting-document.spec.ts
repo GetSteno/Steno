@@ -355,6 +355,46 @@ test.describe('meeting page as one document', () => {
     expect(Math.abs((await scrollTop(page)) - before)).toBeLessThan(5);
   });
 
+  test('expanding and shrinking keep the place read in the panel, not the source', async ({ page }) => {
+    // No smooth scroll to the source: the reader's own scroll must come after it.
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    // The panel over the page (the tested window, 1200 px with the sidebar), then beside it.
+    for (const width of [1200, 1600]) {
+      await page.setViewportSize({ width, height: 780 });
+      await elsewhere(page);
+      await open(page, '/meetings/daily-cygne?tab=report');
+      const source = detail(page).getByRole('button', { name: `Voir dans la transcription : ${DECISION}`, exact: true });
+      await source.scrollIntoViewIfNeeded();
+      await source.click();
+      await expect(panel(page).locator('li.seg.source').first()).toBeFocused();
+      const body = panel(page).locator('.pbody');
+      // The reader scrolls away from the source (it is near the end: back up).
+      await body.hover();
+      await page.mouse.wheel(0, -600);
+      await expect.poll(() => panel(page).locator('li.seg.source').first().evaluate((el) => {
+        const box = el.getBoundingClientRect();
+        const view = el.closest('.pbody')!.getBoundingClientRect();
+        return box.bottom < view.top || box.top > view.bottom;
+      })).toBe(true);
+      // The first sentence shown at the top of the panel.
+      const topSentence = () =>
+        body.evaluate((el) => {
+          const top = el.getBoundingClientRect().top;
+          const seg = [...el.querySelectorAll<HTMLElement>('li.seg')].find((s) => s.getBoundingClientRect().bottom > top + 1);
+          return seg?.dataset.segment;
+        });
+      const before = await topSentence();
+      await panel(page).getByRole('button', { name: 'Agrandir la transcription' }).click();
+      await expect(panel(page).getByRole('button', { name: 'Réduire la transcription' })).toBeVisible();
+      await page.waitForTimeout(300);
+      expect(await topSentence()).toBe(before);
+      await panel(page).getByRole('button', { name: 'Réduire la transcription' }).click();
+      await expect(panel(page).getByRole('button', { name: 'Agrandir la transcription' })).toBeVisible();
+      await page.waitForTimeout(300);
+      expect(await topSentence()).toBe(before);
+    }
+  });
+
   test('side by side when wide, over the page when narrow', async ({ page }) => {
     // The default window (1440 px) and a wider one: the panel beside the document, which keeps room.
     for (const width of [1440, 1600]) {
