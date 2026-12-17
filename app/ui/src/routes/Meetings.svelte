@@ -539,7 +539,9 @@
   .mitem.event { cursor: default; }
   .upmore { align-self: flex-start; margin: 2px 6px 2px; }
   .upempty { padding: 4px 12px 6px; }
-  .cal { align-self: flex-start; margin: 2px 6px 4px; }
+  /* Its label wraps rather than widening the list: zoomed out, WebKit's minimum font size makes
+     the text larger than the column was laid out for. */
+  .btn.cal { align-self: flex-start; max-width: calc(100% - 12px); height: auto; min-height: 28px; padding-block: 5px; margin: 2px 6px 4px; white-space: normal; text-align: start; }
   .split { display: grid; grid-template-columns: minmax(290px, 340px) 1fr; height: 100%; }
   .listpane { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--line); background: var(--bg); }
   .lhead { padding: 20px 16px 12px; display: flex; flex-direction: column; gap: 12px; }
@@ -566,7 +568,7 @@
   .frow > span:first-child { width: 76px; flex: none; }
   .frow .input { height: 28px; font-size: 12.5px; }
 
-  .mlist { flex: 1; min-height: 0; padding: 0 10px 16px; border-top: 1px solid var(--line); }
+  .mlist { flex: 1; min-height: 0; padding: 0 10px 16px; border-top: 1px solid var(--line); overflow-x: hidden; }
   .day { padding: 16px 8px 6px; }
   .older { display: flex; margin: 10px auto 0; }
   .mitem {

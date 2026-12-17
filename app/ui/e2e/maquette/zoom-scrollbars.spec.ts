@@ -28,3 +28,34 @@ test('short zoomed window: the rail scrolls its sections without a sideways scro
   await settings.scrollIntoViewIfNeeded();
   await expect(settings).toBeInViewport();
 });
+
+// ⌘− twice in the app: a 1200 × 780 window at 60 % is 2000 × 1300 CSS px. The macOS window buttons
+// keep their size in screen pixels, and WebKit's minimum font size (9 screen px) makes small text
+// larger than the layout expects: both are emulated here.
+test('zoomed out: the content clears the window buttons and the list does not scroll sideways', async ({ page }) => {
+  const zoom = 0.6;
+  await page.setViewportSize({ width: 2000, height: 1300 });
+  await page.addInitScript(() => localStorage.setItem('steno.sidebar.collapsed', '1'));
+  await page.goto('/#/today');
+  await page.evaluate((z) => {
+    (window as unknown as { __stenoMock: { permission(k: string, v: string): void } }).__stenoMock.permission('calendar', 'unknown');
+    document.documentElement.classList.add('native-vibrancy');
+    document.documentElement.style.setProperty('--page-zoom', String(z));
+  }, zoom);
+  await page.addStyleTag({ content: '.listpane * { font-size: 15px !important; }' });
+  await page.goto('/#/meetings');
+  await expect(page.getByRole('button', { name: 'Afficher la barre latérale' })).toBeVisible();
+  const cal = page.getByRole('button', { name: 'Afficher les réunions de mon calendrier' });
+  await expect(cal).toBeVisible();
+
+  // The content starts 30 screen px from the top, under the window buttons, at any zoom.
+  // (`top` is transitioned: wait for it to settle.)
+  await expect.poll(async () => (await page.locator('main.content').boundingBox())!.y * zoom).toBeGreaterThanOrEqual(29.5);
+
+  // The list never scrolls sideways, and its calendar button stays inside it.
+  const list = page.locator('.mlist');
+  expect(await list.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0);
+  const listBox = (await list.boundingBox())!;
+  const calBox = (await cal.boundingBox())!;
+  expect(calBox.x + calBox.width).toBeLessThanOrEqual(listBox.x + listBox.width);
+});

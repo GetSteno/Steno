@@ -16,6 +16,7 @@
   import { clockDuration, relDay } from '../lib/format';
   import { toastError } from '../lib/ui.svelte';
   import { SidebarController, readCollapsed, writeCollapsed, type SidebarState } from '../lib/sidebar';
+  import { trackPageZoom } from '../lib/pageZoom';
   import Logo from '../lib/Logo.svelte';
   import Icon from '../lib/components/Icon.svelte';
   import CommandPalette from '../lib/components/CommandPalette.svelte';
@@ -171,6 +172,8 @@
     return initOpenedFiles();
   });
   onMount(() => initStopPrompt());
+  // The page zoom, for the offsets that clear the window buttons (`--titlebar`, `--rail-top`).
+  onMount(() => (isTauri ? trackPageZoom() : undefined));
   onMount(() => {
     // Recordings and transcripts dropped on the window are imported (the first transcript when several
     // are dropped), a Granola export (`.csv`) opens the batch window; a dropped `.steno` file opens
@@ -454,6 +457,10 @@
     /* Top of the content pane next to the rail: under the window buttons on macOS (Tauri), which
        are wider than the rail. */
     --rail-top: 8px;
+    /* Height of the drag strip above the sidebar, clear of the macOS window buttons. Like the next
+       one, divided by the page zoom (⌘− / ⌘+, `lib/pageZoom.ts`): the buttons keep their size in
+       screen pixels while the page zooms, so these offsets must too. */
+    --titlebar: calc(22px / var(--page-zoom, 1));
     --slide: 200ms;
     position: relative;
     height: 100%;
@@ -461,7 +468,7 @@
     isolation: isolate;
     overflow: hidden;
   }
-  :global(html.native-vibrancy) .shell { --rail-top: 30px; }
+  :global(html.native-vibrancy) .shell { --rail-top: calc(30px / var(--page-zoom, 1)); }
   /* Grain imperceptible sur la grande surface sombre. */
   .shell::before {
     content: '';
@@ -513,7 +520,7 @@
   }
   @keyframes overlay-in { from { opacity: 0; transform: translateX(-12px); } }
 
-  .drag { height: 22px; flex: none; }
+  .drag { height: var(--titlebar); flex: none; }
   .brand {
     display: flex;
     align-items: center;
