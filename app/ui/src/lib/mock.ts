@@ -1482,6 +1482,69 @@ export function createMockBackend(): Backend {
     const { body: _, ...rest } = m;
     return { ...clone(rest), first_line, excerpt };
   };
+  /**
+   * Test helper behind `mockApi.seedMemos`: `n` made-up notes of about 4 KB with three references
+   * each (one in five untitled, three in ten filed in a project), changed an hour apart, and with
+   * `bigBytes` one note of exactly that many bytes, changed last. Written straight into the store.
+   */
+  const seedManyMemos = (n: number, opts: { bigBytes?: number; bigSingleLine?: boolean } = {}): { bigId: number | null } => {
+    const SENTENCES = [
+      'Le jardin partagé ouvre ses bacs le samedi matin, après le passage du camion de compost.',
+      'Relire le planning des arrosages et prévenir les voisins du troisième étage.',
+      'La brouette grince toujours : acheter de la graisse et une roue de rechange.',
+      'Proposer un atelier de semis pour les enfants du quartier pendant les vacances.',
+      'Les tomates cerises ont besoin de tuteurs plus hauts que l’an dernier.',
+      'Comparer deux devis pour la cabane à outils et garder le moins bruyant à monter.',
+      'Noter les graines échangées à la bourse aux plantes et qui les a apportées.',
+      'Le récupérateur d’eau de pluie fuit au robinet : changer le joint avant l’été.',
+    ];
+    let latest = Math.max(Date.now(), ...memos.map((m) => Date.parse(m.updated_at)));
+    const start = nextMemoId;
+    for (let i = 0; i < n; i++) {
+      const id = nextMemoId++;
+      const at = iso(new Date(latest - (n - i) * 3_600_000));
+      const refs = [
+        '[Daily CYGNE](steno:meeting/daily-cygne)',
+        '[Projet CYGNE](steno:project/1)',
+        `[Note voisine](steno:note/${id > start ? id - 1 : 2})`,
+      ];
+      const paragraphs: string[] = [];
+      let size = 0;
+      for (let k = 0; size < 3_800; k++) {
+        const ref = k < refs.length ? ` Voir ${refs[k]}.` : '';
+        const p = `${SENTENCES[(i + k) % SENTENCES.length]} ${SENTENCES[(i + 3 * k + 1) % SENTENCES.length]}${ref}`;
+        paragraphs.push(k % 4 === 0 ? `- ${p}` : p);
+        size += p.length + 2;
+      }
+      memos.push({
+        id, title: i % 5 === 0 ? '' : `Carnet du jardin n° ${i + 1}`, body: `${paragraphs.join('\n\n')}\n`,
+        project_id: i % 10 < 3 ? (i % 2) + 1 : null, confidential: false, source: 'typed', tags: [],
+        created_at: at, updated_at: at,
+      });
+    }
+    let bigId: number | null = null;
+    if (opts.bigBytes) {
+      // ASCII only, so characters are bytes; a reference every 40 sentences.
+      const sep = opts.bigSingleLine ? ' ' : '\n';
+      const parts: string[] = [];
+      let size = 0;
+      for (let k = 0; size < opts.bigBytes; k++) {
+        const ref = k % 40 === 39 ? ' Voir [Atelier du jeudi](steno:note/2).' : '';
+        const p = `Releve ${String(k).padStart(5, '0')} du grand carnet : arrosage, semis et outils du jardin partage.${ref}`;
+        parts.push(p);
+        size += p.length + 1;
+      }
+      bigId = nextMemoId++;
+      latest += 1_000;
+      const at = iso(new Date(latest));
+      memos.push({
+        id: bigId, title: 'Grand carnet du jardin', body: parts.join(sep).slice(0, opts.bigBytes),
+        project_id: null, confidential: false, source: 'typed', tags: [], created_at: at, updated_at: at,
+      });
+    }
+    emit('steno://memos', MANY_MEMOS);
+    return { bigId };
+  };
   /** The notes a filter keeps, most recently changed first (paging aside); `null` for a query with no word. */
   const filteredMemos = (f: MemoFilter): { list: Memo[]; words: string[] } | null => {
     const words = fold(f.query ?? '').split(/[^\p{L}\p{N}]+/u).filter(Boolean);
@@ -3429,6 +3492,8 @@ export function createMockBackend(): Backend {
   const slowed = new Map<string, number>();
   /** Test helper: how many times each command has been invoked (see `mockApi.callCount`). */
   const invoked = new Map<string, number>();
+  /** Test helper: JSON bytes answered since the last reset (see `mockApi.responseBytes`). */
+  let answered = 0;
   const backend: Backend = {
     async invoke<T>(cmd: string, args: Record<string, unknown> = {}): Promise<T> {
       invoked.set(cmd, (invoked.get(cmd) ?? 0) + 1);
@@ -3436,7 +3501,9 @@ export function createMockBackend(): Backend {
       if (failing.has(cmd)) throw `Échec simulé : ${cmd}`;
       const h = handlers[cmd];
       if (!h) throw `Commande inconnue du faux backend : ${cmd}`;
-      return (await h(args)) as T;
+      const result = await h(args);
+      answered += JSON.stringify(result ?? null).length;
+      return result as T;
     },
     async listen(name, cb): Promise<Unlisten> {
       let set = listeners.get(name);
@@ -3509,9 +3576,26 @@ export function createMockBackend(): Backend {
     permission(kind: PermissionKind, value: PermissionValue): void {
       permissions[kind] = value;
     },
-    /** Test helper: how many times a command has been invoked since the page loaded. */
+    /** Test helper: how many times a command has been invoked since the page loaded (or `resetCounts`). */
     callCount(cmd: string): number {
       return invoked.get(cmd) ?? 0;
+    },
+    /**
+     * Test helper: adds `n` made-up notes (20 % untitled, 30 % in projects, ~4 KB, 3 references
+     * each) and, with `bigBytes`, one note of that size, on many short lines or, with
+     * `bigSingleLine`, on a single line; one `{ id: null }` event; returns the big note's id.
+     */
+    seedMemos(n: number, opts?: { bigBytes?: number; bigSingleLine?: boolean }): { bigId: number | null } {
+      return seedManyMemos(n, opts);
+    },
+    /** Test helper: zeroes `callCount` and the response byte counter. */
+    resetCounts(): void {
+      invoked.clear();
+      answered = 0;
+    },
+    /** Test helper: bytes of JSON answered by the mock since the last reset (`JSON.stringify(result).length`). */
+    responseBytes(): number {
+      return answered;
     },
     /** Test helper: creates a note with the given body (even a very long one) and returns its id. */
     createMemo(title: string, body: string): number {
