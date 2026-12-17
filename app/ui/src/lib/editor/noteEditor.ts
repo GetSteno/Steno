@@ -49,6 +49,43 @@ const theme = EditorView.theme({
     backgroundColor: 'var(--accent-soft-2)',
     color: 'var(--text)',
   },
+  // The reference menu (`referenceMenu.ts`): kind icon, date and meeting or project, lock.
+  '.cm-tooltip-autocomplete > ul > li > svg.cm-completionKind': {
+    marginRight: '6px',
+    verticalAlign: '-2px',
+    color: 'var(--text-2)',
+  },
+  '.cm-tooltip-autocomplete .cm-completionDetail': {
+    marginLeft: '8px',
+    fontStyle: 'normal',
+    fontSize: 'var(--fs-meta)',
+    color: 'var(--text-2)',
+  },
+  '.cm-completionLock': { marginLeft: '6px', color: 'var(--text-2)' },
+  '.cm-completionLock svg': { verticalAlign: '-2px' },
+  // Its filter bar, above the trigger.
+  '.cm-reference-filter': { display: 'flex', alignItems: 'center', gap: '2px', padding: '4px' },
+  '.cm-reference-filter button': {
+    font: 'inherit',
+    fontSize: 'var(--fs-meta)',
+    color: 'var(--text-2)',
+    background: 'none',
+    border: '0',
+    borderRadius: '6px',
+    padding: '2px 8px',
+    cursor: 'pointer',
+  },
+  '.cm-reference-filter button:hover': { backgroundColor: 'var(--surface-2)' },
+  '.cm-reference-filter button[aria-pressed="true"]': {
+    backgroundColor: 'var(--accent-soft-2)',
+    color: 'var(--text)',
+  },
+  '.cm-reference-filter-separator': {
+    alignSelf: 'stretch',
+    width: '1px',
+    margin: '2px 4px',
+    backgroundColor: 'var(--line)',
+  },
 });
 
 // The undo history lives in a compartment so `replaceDoc` can reset it.

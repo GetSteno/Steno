@@ -5,10 +5,13 @@
   // first character, never written empty, deleted when left emptied.
   import { onDestroy, onMount, tick, untrack } from 'svelte';
   import { api, onEvent } from '../../lib/api';
-  import type { Memo } from '../../lib/types';
+  import type { LinkRef, Memo } from '../../lib/types';
   import { MemoAutosave, memoLabel, type MemoField } from '../../lib/memos';
   import { confirmDialog, copyText, downloadText, slug, toast, toastError } from '../../lib/ui.svelte';
   import { navigate } from '../../lib/router.svelte';
+  import { noteHost } from '../../lib/editor/noteHost';
+  import { refKey, scanReferences } from '../../lib/references';
+  import { RESOLVE_BATCH, citationNotice, retitle as retitleNote } from '../../lib/editor/references';
   import { i18n, t } from '../../lib/i18n.svelte';
   import { pickable, projects } from '../../lib/projects.svelte';
   import Icon from '../../lib/components/Icon.svelte';
@@ -176,6 +179,55 @@
     });
   }
 
+  // Why the note is confidential, when its references are the reason: the labels of the
+  // confidential ones it cites. Read after a load or a save, not at every keystroke.
+  let citedConfidential = $state<string[]>([]);
+  let citedRun = 0;
+  const citedText = $derived(citationNotice(citedConfidential));
+
+  async function explainConfidential() {
+    const run = ++citedRun;
+    const self = saver.id;
+    const refs = memo?.confidential && !lockedByProject ? scanReferences(body).filter((r) => r.ref.kind !== 'person' && !(r.ref.kind === 'note' && r.ref.target === String(self))) : [];
+    const distinct = new Map<string, LinkRef>();
+    for (const r of refs) distinct.set(refKey(r.ref), r.ref);
+    const wanted = [...distinct.values()];
+    const names = new Map<string, string>();
+    try {
+      for (let i = 0; i < wanted.length; i += RESOLVE_BATCH) {
+        for (const r of (await api.resolveLinks(wanted.slice(i, i + RESOLVE_BATCH))) ?? [])
+          if (r.confidential) names.set(refKey(r), r.title ?? '');
+      }
+    } catch {
+      return;
+    }
+    if (run !== citedRun || destroyed) return;
+    const labels: string[] = [];
+    for (const r of refs) {
+      const key = refKey(r.ref);
+      if (!names.has(key)) continue;
+      const name = r.label.trim() || names.get(key)?.trim() || '…';
+      if (!labels.includes(name)) labels.push(name);
+    }
+    citedConfidential = labels;
+  }
+  // `memo` is replaced by every load, save and reload: that is when the reason is read again.
+  $effect(() => {
+    void memo;
+    void lockedByProject;
+    untrack(() => void explainConfidential());
+  });
+
+  const host = noteHost({
+    projectId: () => projectId,
+    selfId: () => saver.id,
+    confidential: () => confidential,
+    navigate,
+  });
+
+  /** The new labels are saved by autosave, as typing is. */
+  const retitle = () => retitleNote(async () => (await bodyEditor?.updateTitles()) ?? 0);
+
   const label = () => memoLabel({ title, body, created_at: memo?.created_at ?? new Date().toISOString() }, i18n.lang);
 
   /** The note in Markdown, as the core exports it, once what was typed is saved. */
@@ -217,6 +269,7 @@
         if (md !== null && (await copyText(md))) toast(t('Note copiée.'));
       },
     },
+    { label: t('Mettre à jour les titres'), icon: 'refresh', action: retitle },
     { label: t('Supprimer'), icon: 'trash', separatorBefore: true, action: remove },
   ]);
 
@@ -272,10 +325,11 @@
             checked={confidential}
             disabled={lockedByProject}
             onchange={changeConfidential}
-            aria-describedby={lockedByProject ? 'memo-conf-reason' : undefined}
+            aria-describedby={lockedByProject ? 'memo-conf-reason' : citedText ? 'memo-conf-cites' : undefined}
           />
         </label>
         {#if lockedByProject}<span id="memo-conf-reason" class="sr-only">{t('Le projet de cette note est confidentiel.')}</span>{/if}
+        {#if citedText}<span id="memo-conf-cites" class="cites">{citedText}</span>{/if}
       </div>
     </header>
     <FormatBar view={bodyView} />
@@ -290,6 +344,7 @@
       }}
       onblur={() => left('body')}
       onview={(v) => (bodyView = v)}
+      references={host}
     />
   {/if}
 </section>
@@ -316,5 +371,6 @@
   .projsel:hover { background: var(--hover); }
   .tags { min-width: 160px; }
   .conf { cursor: pointer; }
+  .cites { flex-basis: 100%; color: var(--text-2); }
   .empty.full { height: 100%; }
 </style>

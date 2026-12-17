@@ -3,11 +3,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CompletionContext, type CompletionResult } from '@codemirror/autocomplete';
 import { StateEffect } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
+import { undo } from '@codemirror/commands';
 import { slashSource } from '../editor/slashMenu';
 import type { Memo } from '../types';
 import { router } from '../router.svelte';
 import { projects } from '../projects.svelte';
-import { dialogs } from '../ui.svelte';
+import { dialogs, toasts } from '../ui.svelte';
+import { noteHost } from '../editor/noteHost';
+import type { LinkRef, ResolvedLink } from '../types';
 import MemoEditor from '../../routes/notes/MemoEditor.svelte';
 import Notes from '../../routes/Notes.svelte';
 
@@ -19,6 +22,8 @@ const mocks = vi.hoisted(() => ({
   updateMemo: vi.fn(),
   deleteMemo: vi.fn(),
   setMemoTags: vi.fn(),
+  resolveLinks: vi.fn(),
+  findLinkTargets: vi.fn(),
   exportMemo: vi.fn(),
   listMemos: vi.fn(),
   listTags: vi.fn(),
@@ -40,6 +45,12 @@ const memo = (extra: Partial<Memo> = {}): Memo => ({
   id: 1, title: 'Atelier du jeudi', body: 'Un atelier court.', project_id: null, confidential: false, source: 'typed', tags: [],
   created_at: '2026-12-10T11:00:00+01:00', updated_at: '2026-12-10T11:20:00+01:00', ...extra,
 });
+
+const resolved = (r: LinkRef, extra: Partial<ResolvedLink> = {}): ResolvedLink => ({
+  kind: r.kind, target: r.target, status: 'found', title: 'Point budget Cygne', date: null, meeting_id: null,
+  segment_id: null, person_key: null, confidential: false, ...extra,
+});
+const toastTexts = () => toasts.list.map((x) => x.text);
 
 let components: ReturnType<typeof mount>[] = [];
 let target: HTMLElement;
@@ -114,6 +125,9 @@ beforeEach(() => {
   mocks.deleteMemo.mockReset().mockResolvedValue(null);
   mocks.setMemoTags.mockReset().mockImplementation(async (_id: number, tags: string[]) => tags);
   mocks.exportMemo.mockReset().mockResolvedValue('# Atelier du jeudi\n');
+  mocks.resolveLinks.mockReset().mockImplementation(async (links: LinkRef[]) => links.map((r) => resolved(r)));
+  mocks.findLinkTargets.mockReset().mockResolvedValue([]);
+  toasts.list = [];
   mocks.listMemos.mockReset().mockResolvedValue([]);
   mocks.listTags.mockReset().mockResolvedValue([]);
   projects.list = [
@@ -379,5 +393,82 @@ describe('Note routes', () => {
     expect(bodyText()).toBe('Idée onboarding');
     await settle(400);
     expect(mocks.updateMemo).toHaveBeenLastCalledWith(7, expect.objectContaining({ body: 'Idée onboarding' }));
+  });
+
+  it('says why a note is confidential', async () => {
+    mocks.resolveLinks.mockImplementation(async (links: LinkRef[]) =>
+      links.map((r) => resolved(r, { title: 'Point budget Cygne', confidential: r.target === 'm9' })));
+    stored = memo({ confidential: true, body: 'Voir [Revue secrète](steno:meeting/m9) et [Atelier](steno:meeting/m2).' });
+    await edit(1);
+    await settle(400);
+    const reason = target.querySelector('#memo-conf-cites');
+    expect(reason?.textContent).toBe('Confidentielle : cite « Revue secrète »');
+    expect(target.querySelector('input[data-memo-confidential]')!.getAttribute('aria-describedby')).toBe('memo-conf-cites');
+  });
+
+  it('shows the refusal when made public with a confidential reference left', async () => {
+    mocks.resolveLinks.mockImplementation(async (links: LinkRef[]) => links.map((r) => resolved(r, { confidential: true })));
+    stored = memo({ confidential: true, body: 'Voir [Revue secrète](steno:meeting/m9).' });
+    await edit(1);
+    const refusal = 'cette note cite du contenu confidentiel : « Revue secrète »';
+    mocks.updateMemo.mockRejectedValueOnce(refusal);
+    const toggle = target.querySelector<HTMLInputElement>('input[data-memo-confidential]')!;
+    toggle.checked = false;
+    toggle.dispatchEvent(new Event('change', { bubbles: true }));
+    await settle();
+    expect(toastTexts()).toContain(refusal);
+    expect(toggle.checked).toBe(true);
+  });
+
+  it('picking a confidential target in a public note warns', () => {
+    let isConfidential = false;
+    const host = noteHost({ projectId: () => null, selfId: () => 1, confidential: () => isConfidential, navigate: () => {} });
+    const picked = { kind: 'meeting', target: 'm9', title: 'Revue secrète', date: null, confidential: true } as never;
+    host.picked(picked);
+    expect(toastTexts()).toEqual(['Cette note deviendra confidentielle : elle cite un contenu confidentiel.']);
+    toasts.list = [];
+    isConfidential = true;
+    host.picked(picked);
+    expect(toastTexts()).toEqual([]);
+  });
+
+  it('creates a note on the fly in the same project and stays', async () => {
+    stored = memo({ project_id: 1 });
+    router.route = { path: '/notes/1', parts: ['notes', '1'], query: {} };
+    mocks.createMemo.mockResolvedValueOnce(memo({ id: 8, title: 'Nouvelle note', project_id: 1 }));
+    await edit(1);
+    // The editor's host, built from the same state as the page's.
+    const host = noteHost({ projectId: () => 1, selfId: () => 1, confidential: () => false, navigate: (r) => (router.route.path = r) });
+    expect(await host.createNote('Nouvelle note')).toBe(8);
+    expect(mocks.createMemo).toHaveBeenCalledWith({ title: 'Nouvelle note', projectId: 1 });
+    expect(router.route.path).toBe('/notes/1');
+    // A failure is shown and gives no note.
+    mocks.createMemo.mockRejectedValueOnce('Base de données indisponible.');
+    expect(await host.createNote('Autre')).toBeNull();
+    expect(toastTexts()).toContain('Base de données indisponible.');
+    // The note being edited is not offered to itself.
+    mocks.findLinkTargets.mockResolvedValueOnce([
+      { kind: 'note', target: '1', title: 'Atelier du jeudi' },
+      { kind: 'note', target: '2', title: 'Courses vendredi' },
+    ]);
+    expect((await host.find('a', ['note'])).map((x) => x.target)).toEqual(['2']);
+    expect(mocks.findLinkTargets).toHaveBeenCalledWith({ query: 'a', kinds: ['note'], projectId: 1, limit: 20 });
+  });
+
+  it('updates stale titles in one undoable change, people aside', async () => {
+    stored = memo({ body: '[Ancien](steno:meeting/m1) [Inès](steno:person/ines)' });
+    mocks.resolveLinks.mockImplementation(async (links: LinkRef[]) => links.map((r) => resolved(r)));
+    await edit(1);
+    target.querySelector<HTMLButtonElement>('button[aria-label="Actions sur la note"]')!.click();
+    await settle();
+    const item = [...target.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent?.includes('Mettre à jour les titres'))!;
+    item.click();
+    await settle();
+    expect(bodyText()).toBe('[Point budget Cygne](steno:meeting/m1) [Inès](steno:person/ines)');
+    expect(toastTexts()).toContain('Titres mis à jour : 1');
+    await settle(400);
+    expect(mocks.updateMemo).toHaveBeenLastCalledWith(1, expect.objectContaining({ body: bodyText() }));
+    undo(bodyView());
+    expect(bodyText()).toBe('[Ancien](steno:meeting/m1) [Inès](steno:person/ines)');
   });
 });

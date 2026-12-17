@@ -1,0 +1,419 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { runScopeHandlers, type EditorView } from '@codemirror/view';
+import { createNoteEditor } from '../editor/noteEditor';
+import { citationNotice, references, retitle, setResolved, updateTitles, type ReferenceHost } from '../editor/references';
+import { toasts } from '../ui.svelte';
+import {
+  formatAddress,
+  parseAddress,
+  referenceRoute,
+  referenceText,
+  scanReferences,
+  titleLabel,
+} from '../references';
+import { memoFirstLine } from '../memos';
+import type { LinkRef, ResolvedLink } from '../types';
+
+const FIXTURES = join(__dirname, '..', '..', '..', '..', '..', 'fixtures', 'references');
+const table = <T>(name: string): T => JSON.parse(readFileSync(join(FIXTURES, name), 'utf8')) as T;
+
+type AddressCase = { address: string; ref: LinkRef | null };
+type BodyCase = {
+  body: string;
+  refs: { label: string; kind: string; target: string; embed: boolean }[];
+  search_text: string;
+};
+
+let view: EditorView | undefined;
+
+// CodeMirror reports a focus change 10 ms after the DOM event.
+const settle = () => new Promise((r) => setTimeout(r, 20));
+
+function host(over: Partial<ReferenceHost> = {}): ReferenceHost {
+  return {
+    // Never answers unless the test says so: the chips keep what the test dispatched.
+    resolve: vi.fn(() => new Promise<ResolvedLink[]>(() => {})),
+    find: vi.fn(async () => []),
+    createNote: vi.fn(async () => null),
+    open: vi.fn(),
+    picked: vi.fn(),
+    ...over,
+  };
+}
+
+function make(doc: string, cursor: number, h: ReferenceHost = host()): EditorView {
+  const parent = document.createElement('div');
+  document.body.appendChild(parent);
+  view = createNoteEditor(parent, {
+    doc,
+    label: 'Texte de la note',
+    placeholder: 'Écrire…',
+    onChange: () => {},
+    onBlur: () => {},
+    openLink: () => {},
+    extensions: [references(h)],
+  });
+  view.dispatch({ selection: { anchor: cursor } });
+  return view;
+}
+
+async function focus(v: EditorView) {
+  v.focus();
+  await settle();
+  expect(v.hasFocus).toBe(true);
+}
+
+const resolved = (over: Partial<ResolvedLink> & Pick<ResolvedLink, 'kind' | 'target'>): ResolvedLink => ({
+  status: 'found',
+  title: null,
+  date: null,
+  meeting_id: null,
+  segment_id: null,
+  person_key: null,
+  confidential: false,
+  ...over,
+});
+
+const MEETING = resolved({
+  kind: 'meeting',
+  target: 'm1',
+  title: 'Point budget Cygne',
+  date: '2026-03-12T10:00:00+01:00',
+  meeting_id: 'm1',
+});
+
+const chip = (v: EditorView) => v.contentDOM.querySelector<HTMLElement>('.cm-ref');
+const firstLine = (v: EditorView) => v.contentDOM.querySelector<HTMLElement>('.cm-line')?.textContent ?? '';
+
+function mousedown(el: Element, mod = false) {
+  el.dispatchEvent(
+    new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0, metaKey: mod, ctrlKey: mod }),
+  );
+}
+
+afterEach(() => {
+  vi.useRealTimers();
+  view?.destroy();
+  view = undefined;
+  document.body.innerHTML = '';
+});
+
+describe('references grammar', () => {
+  it('parses every address of the shared table like the core', () => {
+    const cases = table<AddressCase[]>('addresses.json');
+    expect(cases.length).toBeGreaterThanOrEqual(20);
+    for (const c of cases) {
+      const got = parseAddress(c.address);
+      expect(got, c.address).toEqual(c.ref);
+      if (got) expect(formatAddress(got)).toBe(c.address);
+    }
+  });
+
+  it('scans every body of the shared table like the core', () => {
+    for (const c of table<BodyCase[]>('bodies.json')) {
+      const got = scanReferences(c.body);
+      expect(
+        got.map((r) => ({ label: r.label, kind: r.ref.kind, target: r.ref.target, embed: r.embed })),
+        c.body,
+      ).toEqual(c.refs);
+      for (const r of got) {
+        const whole = c.body.slice(r.from, r.to);
+        expect(whole.startsWith(r.embed ? '![' : '['), c.body).toBe(true);
+        expect(whole.endsWith(`](${formatAddress(r.ref)})`), c.body).toBe(true);
+        expect(c.body.slice(r.labelFrom - 1, r.labelTo + 2), c.body).toBe(`[${c.body.slice(r.labelFrom, r.labelTo)}](`);
+      }
+      expect(referenceText(c.body), c.body).toBe(c.search_text);
+    }
+  });
+});
+
+describe('long lines', () => {
+  it('stay fast whatever the nesting of brackets', () => {
+    const MIB = 1 << 20;
+    const fill = (one: string) => one.repeat(Math.ceil(MIB / one.length));
+    // Nested `[`…`]` in groups of 400, so every `[` has its `]` within the label limit. Measuring
+    // each label's bytes by walking it costs up to 1000 steps per `[` (about 25 times a plain
+    // line); prefix sums keep it close to plain text. Compared with a plain line of the same
+    // size, so a slow CI runner does not matter.
+    const nested = fill('['.repeat(400) + ']'.repeat(400));
+    const plain = fill('Une ligne ordinaire, sans crochet. ');
+    const time = (body: string) => {
+      const started = performance.now();
+      expect(scanReferences(body)).toEqual([]);
+      return performance.now() - started;
+    };
+    time(plain);
+    time(nested); // warm up
+    expect(time(nested)).toBeLessThan(time(plain) * 10 + 50);
+    // Nested `[`…`](`: still no reference, and the text is kept as is.
+    const links = fill('['.repeat(400) + ']('.repeat(400));
+    expect(scanReferences(links)).toEqual([]);
+    expect(referenceText(links)).toBe(links);
+  });
+
+  it('still refuses a label over 1000 bytes and accepts one of 1000', () => {
+    const at = (n: number) => `[${'é'.repeat(n / 2)}](steno:note/1)`;
+    expect(scanReferences(at(1_000))).toHaveLength(1);
+    expect(scanReferences(at(1_002))).toHaveLength(0);
+  });
+});
+
+describe('titleLabel', () => {
+  it('collapses whitespace runs and newlines, trims, and escapes', () => {
+    expect(titleLabel('  Budget\n\n  [v2]\t Cygne \n')).toBe('Budget \\[v2\\] Cygne');
+    const label = titleLabel('Point\nbudget');
+    expect(scanReferences(`[${label}](steno:note/1)`)).toHaveLength(1);
+  });
+});
+
+describe('reference chips', () => {
+  it('names a confidential target in the accessible name', () => {
+    const v = make('Voir [Ancien](steno:meeting/m1) ici', 0);
+    v.dispatch({ effects: setResolved.of([{ ...MEETING, confidential: true }]) });
+    expect(chip(v)?.getAttribute('aria-label')).toContain('Confidentiel');
+    v.dispatch({ effects: setResolved.of([{ ...MEETING, confidential: false }]) });
+    expect(chip(v)?.getAttribute('aria-label')).not.toContain('Confidentiel');
+  });
+
+  const doc = 'Voir [Ancien](steno:meeting/m1) ici';
+  // `[` of the reference, and the offset just past its `)`.
+  const from = doc.indexOf('[');
+  const to = doc.indexOf(')') + 1;
+
+  it('shows a chip with the current title off the reference', () => {
+    const v = make(doc, 0);
+    v.dispatch({ effects: setResolved.of([MEETING]) });
+    const c = chip(v);
+    expect(c).not.toBeNull();
+    expect(c?.classList.contains('cm-ref-meeting')).toBe(true);
+    expect(c?.getAttribute('role')).toBe('link');
+    expect(c?.getAttribute('data-ref')).toBe('meeting/m1');
+    expect(c?.textContent).toContain('Point budget Cygne');
+    expect(c?.textContent).toContain('12 mars');
+    expect(c?.getAttribute('aria-label')).toContain('Réunion : Point budget Cygne');
+    expect(v.contentDOM.textContent).not.toContain('steno:');
+    expect(v.contentDOM.textContent).not.toContain('Ancien');
+  });
+
+  it('shows the typed label until resolved', () => {
+    const v = make(doc, 0);
+    const c = v.contentDOM.querySelector('.cm-ref-pending');
+    expect(c).not.toBeNull();
+    expect(c?.textContent).toContain('Ancien');
+    expect(v.contentDOM.textContent).not.toContain('steno:');
+  });
+
+  it('strikes a deleted target and says « Supprimé »', () => {
+    const v = make(doc, 0);
+    v.dispatch({ effects: setResolved.of([resolved({ kind: 'meeting', target: 'm1', status: 'deleted' })]) });
+    const c = v.contentDOM.querySelector('.cm-ref-deleted');
+    expect(c).not.toBeNull();
+    expect(c?.querySelector('.cm-ref-title')?.textContent).toBe('Ancien');
+    expect(c?.textContent).toContain('Supprimé');
+  });
+
+  it('says « Plus dans le compte rendu » for an action gone from the summary', () => {
+    const v = make('À faire : [Relancer Paul Mercier](steno:action/m1/4)', 0);
+    v.dispatch({
+      effects: setResolved.of([
+        resolved({ kind: 'action', target: 'm1/4', status: 'not_in_report', title: 'Relancer Paul', meeting_id: 'm1' }),
+      ]),
+    });
+    const c = v.contentDOM.querySelector('.cm-ref-moved');
+    expect(c).not.toBeNull();
+    expect(c?.querySelector('.cm-ref-title')?.textContent).toBe('Relancer Paul Mercier');
+    expect(c?.textContent).toContain('Plus dans le compte rendu');
+  });
+
+  it('shows the raw reference when a selection overlaps it, not when the cursor is at its edge', async () => {
+    const v = make(doc, doc.length);
+    await focus(v);
+    // Same line, outside the reference: still a chip (per element, not per line).
+    expect(chip(v)).not.toBeNull();
+    for (const at of [from, to]) {
+      v.dispatch({ selection: { anchor: at } });
+      expect(chip(v), `cursor at ${at}`).not.toBeNull();
+    }
+    v.dispatch({ selection: { anchor: from + 2 } });
+    expect(chip(v)).toBeNull();
+    expect(firstLine(v)).toContain('[Ancien](steno:meeting/m1)');
+    v.dispatch({ selection: { anchor: 0, head: from + 1 } });
+    expect(chip(v)).toBeNull();
+    v.dispatch({ selection: { anchor: 0, head: from } });
+    expect(chip(v)).not.toBeNull();
+  });
+
+  it('draws chips where the core finds references, not where the syntax tree sees links', () => {
+    // The syntax tree reads `[b]` as a link and the outer brackets as text; the core reads one
+    // reference labelled « a [b] c ». A label holding a reference: the inner one counts.
+    const v = make('[a [b] c](steno:note/5)\n\n[voir [Budget](steno:note/3)](steno:note/2)\n\n```\n[x](steno:note/1)\n```', 0);
+    const chips = [...v.contentDOM.querySelectorAll<HTMLElement>('.cm-ref')];
+    expect(chips.map((c) => c.getAttribute('data-ref'))).toEqual(['note/5', 'note/3']);
+    expect(chips[0].querySelector('.cm-ref-title')?.textContent).toBe('a [b] c');
+    expect(v.contentDOM.querySelector('.cm-link')).toBeNull();
+  });
+
+  it('opens on click and keeps the note on Mod-click', async () => {
+    const h = host();
+    const v = make(doc, doc.length, h);
+    v.dispatch({ effects: setResolved.of([MEETING]) });
+    mousedown(chip(v) as HTMLElement);
+    expect(h.open).toHaveBeenCalledWith(MEETING);
+
+    vi.mocked(h.open).mockClear();
+    mousedown(chip(v) as HTMLElement, true);
+    expect(h.open).not.toHaveBeenCalled();
+    expect(v.state.selection.main.head).toBe(from + 1);
+    await settle();
+    expect(chip(v)).toBeNull();
+    expect(firstLine(v)).toContain('steno:meeting/m1');
+  });
+
+  it('opens with Mod-Enter at the cursor', async () => {
+    const h = host();
+    const v = make(doc, from, h);
+    v.dispatch({ effects: setResolved.of([MEETING]) });
+    await focus(v);
+    // CodeMirror's Mod follows `navigator.platform` (jsdom's is not a Mac's).
+    const mac = /Mac/.test(navigator.platform);
+    const modEnter = () =>
+      runScopeHandlers(v, new KeyboardEvent('keydown', { key: 'Enter', metaKey: mac, ctrlKey: !mac }), 'editor');
+    expect(modEnter()).toBe(true);
+    expect(h.open).toHaveBeenCalledWith(MEETING);
+
+    vi.mocked(h.open).mockClear();
+    v.dispatch({ selection: { anchor: doc.length } });
+    // Elsewhere the key keeps its usual meaning (a new line below).
+    modEnter();
+    expect(h.open).not.toHaveBeenCalled();
+    expect(v.state.doc.toString()).toBe(`${doc}\n`);
+  });
+
+  it('resolves visible references in one call', async () => {
+    vi.useFakeTimers();
+    const refs = Array.from({ length: 30 }, (_, i) => `[Note ${i + 1}](steno:note/${i + 1})`);
+    // The first one twice: asked once.
+    const body = `${refs.join(' ')} ${refs[0]}`;
+    const resolve = vi.fn(async (links: LinkRef[]) =>
+      links.map((l) => resolved({ ...l, title: `Titre ${l.target}` })),
+    );
+    const v = make(body, 0, host({ resolve }));
+    await vi.advanceTimersByTimeAsync(149);
+    expect(resolve).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(resolve).toHaveBeenCalledTimes(1);
+    const asked = resolve.mock.calls[0][0];
+    expect(asked).toHaveLength(30);
+    expect(new Set(asked.map((l) => l.target)).size).toBe(30);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(v.contentDOM.querySelector('[data-ref="note/12"]')?.textContent).toContain('Titre 12');
+
+    // Already resolved: a later change asks for nothing more.
+    v.dispatch({ changes: { from: body.length, insert: ' fin' } });
+    await vi.advanceTimersByTimeAsync(200);
+    expect(resolve).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('reference routes and labels', () => {
+  it('routes each kind', () => {
+    const cases: [ResolvedLink, string | null][] = [
+      [resolved({ kind: 'note', target: '4' }), '/notes/4'],
+      [resolved({ kind: 'meeting', target: 'm1', meeting_id: 'm1' }), '/meetings/m1'],
+      [resolved({ kind: 'extract', target: '7', meeting_id: 'm1', segment_id: 12 }), '/meetings/m1?tab=transcript&segment=12'],
+      [resolved({ kind: 'extract', target: '8', meeting_id: 'm1' }), '/meetings/m1?tab=transcript'],
+      [resolved({ kind: 'person', target: 'ines', person_key: 'inès garnier' }), '/people/in%C3%A8s%20garnier'],
+      [resolved({ kind: 'project', target: '3' }), '/projects/3'],
+      [resolved({ kind: 'action', target: 'm1/4', meeting_id: 'm1' }), '/meetings/m1?tab=report'],
+      [resolved({ kind: 'decision', target: 'm1/5', meeting_id: 'm1' }), '/meetings/m1?tab=report'],
+      [resolved({ kind: 'action', target: 'm1/6', meeting_id: 'm1', status: 'not_in_report' }), '/meetings/m1?tab=report'],
+      [resolved({ kind: 'note', target: '9', status: 'deleted' }), null],
+      [resolved({ kind: 'meeting', target: 'm2', status: 'deleted' }), null],
+    ];
+    for (const [r, want] of cases) expect(referenceRoute(r), `${r.kind}/${r.target}`).toBe(want);
+  });
+
+  it('memoFirstLine shows labels, not addresses', () => {
+    expect(memoFirstLine({ body: '\n  Voir [Daily CYGNE](steno:meeting/m1) avec [Inès](steno:person/in%C3%A8s)\nsuite' })).toBe(
+      'Voir Daily CYGNE avec Inès',
+    );
+    expect(memoFirstLine({ body: '[a](https://exemple.org)' })).toBe('[a](https://exemple.org)');
+  });
+});
+
+describe('updateTitles', () => {
+  const found = (r: LinkRef, title: string | null): ResolvedLink => ({
+    kind: r.kind, target: r.target, status: 'found', title, date: null, meeting_id: null,
+    segment_id: null, person_key: null, confidential: false,
+  });
+
+  it('never asks for people, escapes titles, and leaves labels already current', async () => {
+    const doc = '[Ancien](steno:meeting/m1) [Inès](steno:person/ines) [Budget \\[v2\\]](steno:note/3) [Gone](steno:note/4)';
+    const v = make(doc, 0);
+    const resolve = vi.fn(async (links: LinkRef[]) =>
+      links.map((r) => (r.target === '4' ? { ...found(r, null), status: 'deleted' as const } : found(r, r.target === '3' ? 'Budget [v2]' : 'Point budget Cygne'))));
+    expect(await updateTitles(v, resolve)).toBe(1);
+    expect(v.state.doc.toString()).toBe('[Point budget Cygne](steno:meeting/m1) [Inès](steno:person/ines) [Budget \\[v2\\]](steno:note/3) [Gone](steno:note/4)');
+    expect(resolve.mock.calls.flatMap((c) => c[0]).map((r) => r.kind)).not.toContain('person');
+  });
+
+  it('resolves in batches of 500 and writes nothing when the text moved meanwhile', async () => {
+    const doc = Array.from({ length: 501 }, (_, i) => `[a](steno:note/${i + 1})`).join(' ');
+    const v = make(doc, 0);
+    const sizes: number[] = [];
+    const resolve = vi.fn(async (links: LinkRef[]) => {
+      sizes.push(links.length);
+      return links.map((r) => found(r, 'T'));
+    });
+    expect(await updateTitles(v, resolve)).toBe(501);
+    expect(sizes).toEqual([500, 1]);
+    const w = make('[a](steno:note/1)', 0);
+    const slow = async (links: LinkRef[]) => {
+      w.dispatch({ changes: { from: 0, insert: 'x ' } });
+      return links.map((r) => found(r, 'T'));
+    };
+    expect(await updateTitles(w, slow)).toBeNull();
+    expect(w.state.doc.toString()).toBe('x [a](steno:note/1)');
+  });
+
+  it('writes a title with a newline as one line', async () => {
+    const v = make('[a](steno:note/1)', 0);
+    expect(await updateTitles(v, async (links) => links.map((r) => found(r, 'Point\nbudget')))).toBe(1);
+    expect(v.state.doc.toString()).toBe('[Point budget](steno:note/1)');
+  });
+
+  it('rejects when the titles cannot be read, and writes nothing', async () => {
+    const v = make('[a](steno:note/1)', 0);
+    await expect(updateTitles(v, async () => Promise.reject(new Error('hors ligne')))).rejects.toThrow('hors ligne');
+    expect(v.state.doc.toString()).toBe('[a](steno:note/1)');
+  });
+});
+
+describe('retitle', () => {
+  const said = () => toasts.list.map((x) => `${x.kind ?? 'info'}:${x.text}`);
+  afterEach(() => (toasts.list = []));
+
+  it('shows an error toast when the update fails', async () => {
+    await retitle(() => Promise.reject(new Error('hors ligne')));
+    expect(said()).toEqual(['err:hors ligne']);
+  });
+
+  it('says what it did, and nothing when the text moved meanwhile', async () => {
+    await retitle(async () => 0);
+    await retitle(async () => 2);
+    await retitle(async () => null);
+    expect(said()).toHaveLength(2);
+    expect(said()[0]).toContain('Aucun titre');
+    expect(said()[1]).toContain('2');
+  });
+});
+
+describe('citationNotice', () => {
+  it('names three labels in guillemets, then an ellipsis', () => {
+    expect(citationNotice([])).toBe('');
+    expect(citationNotice(['A', 'B'])).toBe('Confidentielle : cite « A », « B »');
+    expect(citationNotice(['A', 'B', 'C', 'D'])).toBe('Confidentielle : cite « A », « B », « C », …');
+  });
+});

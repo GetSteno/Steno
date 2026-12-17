@@ -48,3 +48,39 @@ test('notes: a typed note survives a reload, is found by Search and can be made 
     if (memoId !== null) await page.request.post('/api/invoke/delete_memo', { data: { id: memoId } });
   }
 });
+
+test('notes: a reference typed with a typo resolves against the real core and exports without addresses', async ({ page }) => {
+  const invoke = async (cmd: string, data: Record<string, unknown> = {}) => {
+    const r = await page.request.post(`/api/invoke/${cmd}`, { data });
+    expect(r.ok(), `${cmd}: ${await r.text()}`).toBe(true);
+    return r.json();
+  };
+  await invoke('complete_onboarding');
+  const cited = await invoke('create_memo', { title: 'Carnet des balises' });
+  const ids = [cited.id as number];
+  try {
+    await go(page, '/notes/new');
+    const editor = main(page).getByRole('region', { name: 'Détail de la note' });
+    const body = editor.getByRole('textbox', { name: 'Texte de la note' });
+    await expect(body).toBeFocused();
+    await page.keyboard.type('Voir [[balsies');
+    await expect(page.getByRole('option', { name: /Carnet des balises/ })).toBeVisible();
+    // CodeMirror ignores Enter for 75 ms after the menu opens.
+    await page.waitForTimeout(150);
+    await page.keyboard.press('Enter');
+    // The citing note exists from its first character: clean it up whatever the assertions say.
+    await expect(page).toHaveURL(/#\/notes\/\d+/);
+    const citing = Number(/notes\/(\d+)/.exec(page.url())![1]);
+    ids.push(citing);
+    const chip = body.locator('.cm-ref');
+    await expect(chip.locator('.cm-ref-title')).toHaveText('Carnet des balises');
+    await expect
+      .poll(async () => (await invoke('get_memo', { id: citing })).body)
+      .toContain(`](steno:note/${cited.id})`);
+    const exported = (await invoke('export_memo', { id: citing })) as string;
+    expect(exported).toContain('Carnet des balises');
+    expect(exported).not.toContain('steno:');
+  } finally {
+    for (const id of ids) await page.request.post('/api/invoke/delete_memo', { data: { id } });
+  }
+});

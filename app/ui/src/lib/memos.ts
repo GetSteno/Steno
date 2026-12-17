@@ -1,9 +1,17 @@
 // Notes outside meetings (#1081): what the list shows for a note.
+import { referenceText } from './references';
 import type { Memo, SearchHit } from './types';
 
-/** First line of the body that holds text, trimmed; `''` when there is none. */
+/**
+ * First line of the body that holds text, trimmed, with its references shown as their labels;
+ * `''` when there is none.
+ */
 export function memoFirstLine(m: Pick<Memo, 'body'>): string {
-  return m.body.split('\n').map((l) => l.trim()).find(Boolean) ?? '';
+  for (const line of m.body.split('\n')) {
+    const text = referenceText(line).trim();
+    if (text) return text;
+  }
+  return '';
 }
 
 /** What names a note in a list: its title, else its first line, else its creation date. */

@@ -1,0 +1,352 @@
+// The reference menu (issue #1092): `[[` lists notes, `@` meetings, extracts, people, projects,
+// actions and decisions. Picking one inserts `[title](steno:kind/id)`; `[[` also offers to
+// create a note with the typed title. A bar of kind filters sits above the trigger while the
+// menu is open (a click or Alt-←/→). The source lives in the editor's only `autocompletion()`
+// (`completion.ts`), next to the `/` menu's.
+import {
+  closeCompletion,
+  completionStatus,
+  insertCompletionText,
+  pickedCompletion,
+  startCompletion,
+  type Completion,
+  type CompletionContext,
+  type CompletionResult,
+  type CompletionSource,
+} from '@codemirror/autocomplete';
+import { syntaxTree } from '@codemirror/language';
+import { Prec, StateEffect, StateField, type EditorState, type Extension } from '@codemirror/state';
+import { keymap, showTooltip, type Command, type EditorView, type Tooltip, type TooltipView } from '@codemirror/view';
+import { t } from '../i18n.svelte';
+import { LINK_KINDS, formatAddress, scanLine, titleLabel } from '../references';
+import type { LinkKind, LinkTarget } from '../types';
+import { ICONS, dayMonth, icon, kindLabel, type ReferenceHost } from './references';
+
+/** Where a reference is being typed: `[[` or `@`, its position and the text typed after it. */
+export type Trigger = { mark: '[[' | '@'; from: number; query: string };
+
+/** The kinds the menu lists: `all` is every kind but notes. */
+export type FilterChoice = 'all' | LinkKind;
+
+const WIKI = /\[\[([^\[\]()\n]{0,60})$/;
+const MENTION = /(?:^|[\s(])@((?:[^\s@\[\]()][^@\[\]()\n]{0,59})?)$/u;
+
+/** No menu inside code, links, images and bare addresses. */
+const NO_MENU = new Set(['InlineCode', 'FencedCode', 'CodeBlock', 'Link', 'Image', 'URL']);
+
+type SyntaxNode = ReturnType<ReturnType<typeof syntaxTree>['resolveInner']>;
+
+function insideNoMenu(state: EditorState, pos: number): boolean {
+  for (let n: SyntaxNode | null = syntaxTree(state).resolveInner(pos, -1); n; n = n.parent)
+    if (NO_MENU.has(n.name)) return true;
+  return false;
+}
+
+/** The reference being typed just before `pos`, or `null`. */
+export function referenceTrigger(state: EditorState, pos: number): Trigger | null {
+  const line = state.doc.lineAt(pos);
+  const before = state.sliceDoc(line.from, pos);
+  let trigger: Trigger | null = null;
+  const wiki = WIKI.exec(before);
+  if (wiki) trigger = { mark: '[[', from: line.from + wiki.index, query: wiki[1] };
+  else {
+    const mention = MENTION.exec(before);
+    if (mention) trigger = { mark: '@', from: pos - mention[1].length - 1, query: mention[1] };
+  }
+  if (!trigger || insideNoMenu(state, pos)) return null;
+  // Editing the label of a reference that is already there (the scanner the chips use).
+  if (scanLine(line.text, line.from).some((r) => r.from < pos && pos < r.to)) return null;
+  return trigger;
+}
+
+/** The order of the filter bar, and of Alt-←/→. */
+const FILTERS: readonly FilterChoice[] = ['all', 'meeting', 'extract', 'person', 'project', 'action', 'decision', 'note'];
+const ALL_KINDS: LinkKind[] = LINK_KINDS.filter((k) => k !== 'note');
+
+function filterLabel(choice: FilterChoice): string {
+  switch (choice) {
+    case 'all':
+      return t('Tout');
+    case 'meeting':
+      return t('Réunions');
+    case 'extract':
+      return t('Extraits');
+    case 'person':
+      return t('Personnes');
+    case 'project':
+      return t('Projets');
+    case 'action':
+      return t('Actions');
+    case 'decision':
+      return t('Décisions');
+    case 'note':
+      return t('Notes');
+  }
+}
+
+const setFilter = StateEffect.define<{ from: number; choice: FilterChoice } | null>();
+
+/** The filter chosen for the trigger at `from`; forgotten once the cursor leaves that trigger. */
+export const referenceFilter = StateField.define<{ from: number; choice: FilterChoice } | null>({
+  create: () => null,
+  update(value, tr) {
+    for (const e of tr.effects) if (e.is(setFilter)) return e.value;
+    if (!value || (!tr.docChanged && !tr.selection)) return value;
+    const from = tr.changes.mapPos(value.from, 1);
+    const trigger = referenceTrigger(tr.state, tr.state.selection.main.head);
+    if (!trigger || trigger.from !== from) return null;
+    return from === value.from ? value : { from, choice: value.choice };
+  },
+});
+
+/** The filter chosen for `trigger`, or `null` when none was. */
+function chosenFor(state: EditorState, trigger: Trigger): FilterChoice | null {
+  const chosen = state.field(referenceFilter, false);
+  return chosen && chosen.from === trigger.from ? chosen.choice : null;
+}
+
+/** The filter in effect for `trigger`: the chosen one, else notes for `[[` and the rest for `@`. */
+function choiceFor(state: EditorState, trigger: Trigger): FilterChoice {
+  return chosenFor(state, trigger) ?? (trigger.mark === '[[' ? 'note' : 'all');
+}
+
+function chooseFilter(view: EditorView, from: number, choice: FilterChoice): void {
+  view.dispatch({ effects: setFilter.of({ from, choice }) });
+  startCompletion(view);
+}
+
+/**
+ * The trigger of the open reference menu, or `null` (no menu, or the `/` menu). A filter chosen
+ * for the trigger keeps it open with no list: a kind with no result must not trap the user.
+ */
+function openTrigger(state: EditorState): Trigger | null {
+  const open = completionStatus(state) !== null;
+  if (!open && !state.field(referenceFilter, false)) return null;
+  const trigger = referenceTrigger(state, state.selection.main.head);
+  return trigger && (open || chosenFor(state, trigger) !== null) ? trigger : null;
+}
+
+/** Escape with a chosen filter: closes the menu and its bar, and forgets the choice. */
+const dismiss: Command = (view) => {
+  const trigger = openTrigger(view.state);
+  if (!trigger || chosenFor(view.state, trigger) === null) return false;
+  view.dispatch({ effects: setFilter.of(null) });
+  closeCompletion(view);
+  return true;
+};
+
+function stepFilter(step: number): Command {
+  return (view) => {
+    const trigger = openTrigger(view.state);
+    if (!trigger) return false;
+    const at = FILTERS.indexOf(choiceFor(view.state, trigger));
+    chooseFilter(view, trigger.from, FILTERS[(at + step + FILTERS.length) % FILTERS.length]);
+    return true;
+  };
+}
+export const nextFilter = stepFilter(1);
+export const previousFilter = stepFilter(-1);
+
+function filterBarView(view: EditorView): TooltipView {
+  const dom = document.createElement('div');
+  dom.className = 'cm-reference-filter';
+  dom.setAttribute('role', 'toolbar');
+  dom.setAttribute('aria-label', t('Types de référence'));
+  const buttons = new Map<FilterChoice, HTMLButtonElement>();
+  for (const choice of FILTERS) {
+    if (choice === 'note') {
+      const separator = document.createElement('span');
+      separator.className = 'cm-reference-filter-separator';
+      separator.setAttribute('role', 'separator');
+      dom.appendChild(separator);
+    }
+    const button = document.createElement('button');
+    button.type = 'button';
+    // Not a tab stop: the keyboard path is Alt-←/→, without leaving the text.
+    button.tabIndex = -1;
+    button.textContent = filterLabel(choice);
+    // The editor keeps the focus, so the menu stays open.
+    button.addEventListener('mousedown', (e) => e.preventDefault());
+    button.addEventListener('click', () => {
+      const trigger = openTrigger(view.state);
+      if (trigger) chooseFilter(view, trigger.from, choice);
+    });
+    buttons.set(choice, button);
+    dom.appendChild(button);
+  }
+  const sync = (state: EditorState) => {
+    const trigger = referenceTrigger(state, state.selection.main.head);
+    const current = trigger ? choiceFor(state, trigger) : null;
+    for (const [choice, button] of buttons) button.setAttribute('aria-pressed', String(choice === current));
+  };
+  sync(view.state);
+  return { dom, update: (u) => sync(u.state) };
+}
+
+/** The filter bar, above the trigger while a reference menu is open. */
+const filterBar = StateField.define<Tooltip | null>({
+  create: () => null,
+  update(tip, tr) {
+    const trigger = openTrigger(tr.state);
+    if (!trigger) return null;
+    return tip && tip.pos === trigger.from ? tip : { pos: trigger.from, above: true, create: filterBarView };
+  },
+  provide: (f) => showTooltip.from(f),
+});
+
+/** A note being created from the menu: where its reference goes once the core answers. */
+type Creation = { from: number; to: number };
+const trackCreation = StateEffect.define<{ id: number; range: Creation }>();
+const endCreation = StateEffect.define<number>();
+let creationIds = 0;
+
+/** The ranges of the notes being created, mapped through the edits made meanwhile. */
+const creations = StateField.define<ReadonlyMap<number, Creation>>({
+  create: () => new Map(),
+  update(value, tr) {
+    let next = value;
+    if (tr.docChanged && value.size) {
+      const mapped = new Map<number, Creation>();
+      for (const [id, r] of value) {
+        const from = tr.changes.mapPos(r.from, 1);
+        // Deleted meanwhile: the reference goes where the range was.
+        mapped.set(id, { from, to: Math.max(from, tr.changes.mapPos(r.to, -1)) });
+      }
+      next = mapped;
+    }
+    for (const e of tr.effects) {
+      if (e.is(trackCreation)) (next = new Map(next)).set(e.value.id, e.value.range);
+      if (e.is(endCreation) && next.has(e.value)) (next = new Map(next)).delete(e.value);
+    }
+    return next;
+  },
+});
+
+function finishCreation(view: EditorView, id: number, title: string, noteId: number | null): void {
+  const range = view.state.field(creations, false)?.get(id);
+  if (!range) return;
+  if (noteId === null) {
+    view.dispatch({ effects: endCreation.of(id) });
+    return;
+  }
+  const insert = `[${titleLabel(title)}](${formatAddress({ kind: 'note', target: String(noteId) })})`;
+  const sel = view.state.selection.main;
+  // A cursor still right after the typed title goes after the reference; elsewhere it stays.
+  const follow = sel.empty && sel.head === range.to;
+  view.dispatch({
+    changes: { from: range.from, to: range.to, insert },
+    effects: endCreation.of(id),
+    ...(follow ? { selection: { anchor: range.from + insert.length } } : {}),
+  });
+}
+
+/** A completion of the reference menu; `target` is absent for « Créer la note ». */
+export type ReferenceCompletion = Completion & { target?: LinkTarget };
+
+function detail(target: LinkTarget): string {
+  const day = target.date ? dayMonth(target.date) : '';
+  return [day, target.meeting ?? target.project ?? ''].filter(Boolean).join(' · ');
+}
+
+function targetOption(host: ReferenceHost, target: LinkTarget): ReferenceCompletion {
+  const text = `[${titleLabel(target.title)}](${formatAddress({ kind: target.kind, target: target.target })})`;
+  return {
+    label: target.title,
+    type: target.kind,
+    detail: detail(target) || undefined,
+    target,
+    apply: (view, completion, from, to) => {
+      view.dispatch({ ...insertCompletionText(view.state, text, from, to), annotations: pickedCompletion.of(completion) });
+      if (target.confidential) host.picked(target);
+    },
+  };
+}
+
+function createOption(host: ReferenceHost, title: string): ReferenceCompletion {
+  return {
+    label: t('Créer la note « {title} »', { title }),
+    type: 'create',
+    apply: (view, _completion, from, to) => {
+      const id = ++creationIds;
+      view.dispatch({ effects: trackCreation.of({ id, range: { from, to } }) });
+      closeCompletion(view);
+      host.createNote(title).then(
+        (noteId) => finishCreation(view, id, title, noteId),
+        () => finishCreation(view, id, title, null),
+      );
+    },
+  };
+}
+
+const fold = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+
+/** The `[[` / `@` source: asks the host for targets of the current filter. */
+export function referenceSource(host: ReferenceHost): CompletionSource {
+  return async (ctx: CompletionContext): Promise<CompletionResult | null> => {
+    if (ctx.view?.composing) return null;
+    const trigger = referenceTrigger(ctx.state, ctx.pos);
+    if (!trigger) return null;
+    const choice = choiceFor(ctx.state, trigger);
+    let found: LinkTarget[];
+    try {
+      found = await host.find(trigger.query, choice === 'all' ? ALL_KINDS : [choice]);
+    } catch {
+      return null;
+    }
+    if (ctx.aborted) return null;
+    const options = found.map((target) => targetOption(host, target));
+    const title = trigger.query.trim();
+    if (
+      trigger.mark === '[[' &&
+      choice === 'note' &&
+      title &&
+      !found.some((target) => target.kind === 'note' && fold(target.title) === fold(title))
+    )
+      options.push(createOption(host, title));
+    return options.length ? { from: trigger.from, options, filter: false } : null;
+  };
+}
+
+/** The kind icon before an option, and the lock after a confidential one (`addToOptions`). */
+export const referenceOptionParts = [
+  {
+    position: 20,
+    render(completion: Completion): Node | null {
+      const kind = completion.type;
+      // The kind is spoken: a meeting and a project with one title must not sound alike.
+      if (kind === 'create') return icon('plus', 'cm-completionKind');
+      return kind && kind in ICONS ? icon(ICONS[kind as LinkKind], 'cm-completionKind', kindLabel(kind as LinkKind)) : null;
+    },
+  },
+  {
+    position: 90,
+    render(completion: Completion): Node | null {
+      if (!(completion as ReferenceCompletion).target?.confidential) return null;
+      const lock = document.createElement('span');
+      lock.className = 'cm-completionLock';
+      lock.setAttribute('role', 'img');
+      lock.setAttribute('aria-label', t('Confidentiel'));
+      lock.appendChild(icon('lock', 'cm-completionLockIcon'));
+      return lock;
+    },
+  },
+];
+
+/**
+ * What the reference menu adds next to its source: filter state and bar, creations, keys. Put
+ * before `autocompletion()`, so its Escape runs before the completion keymap's.
+ */
+export function referenceMenu(): Extension {
+  return [
+    referenceFilter,
+    filterBar,
+    creations,
+    Prec.highest(
+      keymap.of([
+        { key: 'Alt-ArrowRight', run: nextFilter },
+        { key: 'Alt-ArrowLeft', run: previousFilter },
+        { key: 'Escape', run: dismiss },
+      ]),
+    ),
+  ];
+}
