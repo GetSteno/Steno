@@ -419,6 +419,59 @@ fn a_ranked_search_puts_the_best_match_first_and_stops_at_200() {
     assert_eq!((page.memos.len(), page.total, page.next), (200, 250, None));
 }
 
+/// A ranked search runs one full-text match for its page and its total (#1111): it gives exactly
+/// what the page query and the count gave, order, summaries and total, with every filter, broad
+/// prefixes, confidential notes and projects included.
+#[test]
+fn a_ranked_search_gives_the_page_and_total_of_two_queries() {
+    let core = core();
+    let open = project(&core, "Hublot", false);
+    let secret = project(&core, "Cygne", true);
+    let words = ["brindille", "nouvelle", "notre", "noyau", "budget", "recette", "nombre", "atelier"];
+    for n in 0..300usize {
+        let body = format!(
+            "Point {n} : {} {} {}\nsuite {}",
+            words[n % words.len()],
+            words[(n * 3) % words.len()],
+            words[(n * 5 + 1) % words.len()],
+            words[(n * 7 + 2) % words.len()].repeat(1 + n % 3)
+        );
+        let project_id = match n % 5 {
+            0 => Some(open),
+            1 => Some(secret),
+            _ => None,
+        };
+        let title = if n % 4 == 0 { String::new() } else { format!("Note {n}") };
+        let memo =
+            core.create_memo(MemoInput { project_id: Some(project_id), confidential: Some(n % 7 == 0), ..input(&title, &body) }).unwrap();
+        if n % 3 == 0 {
+            core.set_memo_tags(memo.id, &["suivi".into()]).unwrap();
+        }
+        // Equal updated_at for some, so ties are broken by id as well.
+        set_updated(&core, memo.id, &format!("2026-12-{:02}T09:00:00Z", 1 + n % 20));
+    }
+    let filters = [
+        MemoFilter::default(),
+        MemoFilter { project_id: Some(open), ..Default::default() },
+        MemoFilter { no_project: true, ..Default::default() },
+        MemoFilter { public_only: true, ..Default::default() },
+        MemoFilter { tag: Some("Suivi".into()), ..Default::default() },
+        MemoFilter { created_from: Some("2000-01-01T00:00:00Z".into()), ..Default::default() },
+    ];
+    for q in ["n", "no", "brindille", "point 4", "budget recette", "zzz", "!!"] {
+        for f in &filters {
+            let f = MemoFilter { query: Some(q.into()), ranked: true, ..f.clone() };
+            let page = core.list_memo_summaries(&f).unwrap();
+            let expected = core.db().list_memo_summaries(&MemoFilter { limit: Some(200), ..f.clone() }).unwrap();
+            assert_eq!(page.memos, expected, "{q} {f:?}");
+            assert_eq!(page.total, core.db().count_memos(&f).unwrap(), "{q} {f:?}");
+            assert_eq!(page.next, None);
+        }
+    }
+    let broad = core.list_memo_summaries(&MemoFilter { query: Some("n".into()), ranked: true, ..Default::default() }).unwrap();
+    assert_eq!((broad.memos.len(), broad.total), (200, 300));
+}
+
 #[test]
 fn an_invalid_created_from_is_refused() {
     let core = core();

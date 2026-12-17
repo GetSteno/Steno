@@ -467,6 +467,42 @@ impl Db {
         })
     }
 
+    /// A ranked search: the `limit` notes `f` keeps that best match `f.query` (bm25, then most
+    /// recently changed first), and how many notes `f` keeps in all, as [`Db::count_memos`] counts
+    /// them. One `MATCH` gives both: the matches are ranked by id with their count before the
+    /// `LIMIT`, and only the summaries of the notes kept are read. `after` and `offset` are not
+    /// used. Nothing, and a total of 0, without a query or with a query that has no word. The score
+    /// is the `rank` column, `bm25` by default (the function itself is refused next to a window).
+    pub fn ranked_memo_summaries(&self, f: &MemoFilter, limit: i64) -> Result<(Vec<MemoSummary>, i64)> {
+        if f.query.is_none() {
+            return Ok((Vec::new(), 0));
+        }
+        let Some((conditions, mut args)) = memo_conditions(f, true) else { return Ok((Vec::new(), 0)) };
+        args.push(Value::Integer(limit));
+        let limit_arg = args.len();
+        self.with(|c| {
+            let store = memo_store(c)?;
+            let sql = format!(
+                "WITH hits AS (\
+                   SELECT m.id AS id, memos_fts.rank AS score, m.updated_at AS updated_at, count(*) OVER () AS total \
+                   FROM memos_fts JOIN memos m ON m.id = memos_fts.rowid WHERE 1=1{conditions} \
+                   ORDER BY score, m.updated_at DESC, m.id DESC LIMIT ?{limit_arg}) \
+                 SELECT {}, h.total FROM hits h JOIN memos m ON m.id = h.id \
+                 ORDER BY h.score, h.updated_at DESC, h.id DESC",
+                summary_cols(store)
+            );
+            let mut st = c.prepare_cached(&sql)?;
+            let read = summary_row(store);
+            let mut total = 0;
+            let rows = st.query_map(params_from_iter(args.iter()), |r| {
+                total = r.get(10)?;
+                read(r)
+            })?;
+            let memos = rows.collect::<rusqlite::Result<Vec<MemoSummary>>>()?;
+            Ok((memos, total))
+        })
+    }
+
     /// How many memos `f` keeps, all pages together: its `after`, `offset`, `limit` and `ranked`
     /// are ignored.
     pub fn count_memos(&self, f: &MemoFilter) -> Result<i64> {

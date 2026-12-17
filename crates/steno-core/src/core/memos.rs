@@ -165,11 +165,12 @@ impl Core {
             bail!("{refusal}");
         }
         let db = &self.inner.db;
-        let total = db.count_memos(filter)?;
         if filter.ranked && filter.query.is_some() {
-            let f = MemoFilter { limit: Some(PAGE_MAX), after: None, offset: None, ..filter.clone() };
-            return Ok(MemoPage { memos: db.list_memo_summaries(&f)?, next: None, total });
+            // One full-text match for the page and the total (#1111).
+            let (memos, total) = db.ranked_memo_summaries(filter, PAGE_MAX)?;
+            return Ok(MemoPage { memos, next: None, total });
         }
+        let total = db.count_memos(filter)?;
         let limit = filter.limit.unwrap_or(PAGE_DEFAULT).clamp(1, PAGE_MAX);
         // One more than the page: whether a next page exists.
         let mut memos = db.list_memo_summaries(&MemoFilter { limit: Some(limit + 1), ..filter.clone() })?;
