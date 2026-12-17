@@ -18,12 +18,16 @@ fn core() -> Core {
 }
 
 fn meeting(core: &Core, id: &str, title: &str) {
+    meeting_on(core, id, title, "2026-03-12T10:00:00+01:00", None);
+}
+
+fn meeting_on(core: &Core, id: &str, title: &str, started_at: &str, project_id: Option<i64>) {
     core.db()
         .insert_meeting(&Meeting {
             id: id.into(),
             title: Some(title.into()),
             title_source: Some("user".into()),
-            started_at: "2026-03-12T10:00:00+01:00".into(),
+            started_at: started_at.into(),
             ended_at: None,
             status: "done".into(),
             confidential: false,
@@ -31,7 +35,7 @@ fn meeting(core: &Core, id: &str, title: &str) {
             agent_session_id: None,
             correlation: None,
             call_app: None,
-            project_id: None,
+            project_id,
         })
         .unwrap();
 }
@@ -249,4 +253,176 @@ fn the_refusal_names_at_most_five_labels_cut_to_80_characters() {
     let err = go_public(&core, n.id).unwrap_err().to_string();
     let cut = format!("{}…", "é".repeat(79));
     assert_eq!(err, format!("cette note cite du contenu confidentiel : « {cut} », « B », « C », « D », « E », …"));
+}
+
+// find_link_targets: the autocomplete's ranked list.
+
+fn find(core: &Core, query: &str, kinds: Option<&[LinkKind]>, project_id: Option<i64>, limit: Option<usize>) -> Vec<LinkTarget> {
+    core.find_link_targets(query, kinds, project_id, limit).unwrap()
+}
+
+fn titles(targets: &[LinkTarget]) -> Vec<(LinkKind, &str)> {
+    targets.iter().map(|t| (t.kind, t.title.as_str())).collect()
+}
+
+fn set_updated(core: &Core, id: i64, at: &str) {
+    core.db().with(|c| c.execute("UPDATE memos SET updated_at=?2 WHERE id=?1", rusqlite::params![id, at])).unwrap();
+}
+
+#[test]
+fn ranks_same_project_first_then_recent() {
+    let core = core();
+    let cygne = core.create_project("Cygne").unwrap().project.id;
+    meeting_on(&core, "2026-03-10-1000-point-budget-cygne", "Point budget", "2026-03-10T10:00:00+01:00", Some(cygne));
+    meeting_on(&core, "2026-05-04-1000-daily-nova", "Daily Nova", "2026-05-04T10:00:00+02:00", None);
+    let n = core.create_memo(MemoInput { title: Some("Plan Cygne".into()), project_id: Some(Some(cygne)), ..Default::default() }).unwrap();
+    set_updated(&core, n.id, "2026-04-02T08:00:00Z");
+
+    let kinds = [LinkKind::Note, LinkKind::Meeting];
+    let found = find(&core, "", Some(&kinds), Some(cygne), None);
+    assert_eq!(titles(&found), [(LinkKind::Note, "Plan Cygne"), (LinkKind::Meeting, "Point budget"), (LinkKind::Meeting, "Daily Nova")]);
+    let note = &found[0];
+    assert_eq!(note.target, n.id.to_string());
+    assert_eq!((note.project_id, note.project.as_deref()), (Some(cygne), Some("Cygne")));
+    assert_eq!(note.date.as_deref(), Some("2026-04-02T08:00:00Z"));
+    assert_eq!(found[1].date.as_deref(), Some("2026-03-10T10:00:00+01:00"));
+    // No project given: only the dates count.
+    let found = find(&core, "", Some(&kinds), None, None);
+    assert_eq!(titles(&found), [(LinkKind::Meeting, "Daily Nova"), (LinkKind::Note, "Plan Cygne"), (LinkKind::Meeting, "Point budget")]);
+    // A project candidate counts as in its own project; a project has no date.
+    let found = find(&core, "cygne", None, Some(cygne), None);
+    assert_eq!(titles(&found), [(LinkKind::Note, "Plan Cygne"), (LinkKind::Project, "Cygne")]);
+    assert_eq!(found[1].date, None);
+}
+
+#[test]
+fn exact_matches_come_before_typo_matches() {
+    let core = core();
+    meeting_on(&core, "2026-03-10-1000-budget", "Point budget", "2026-03-10T10:00:00+01:00", None);
+    meeting_on(&core, "2026-05-04-1000-budjet", "Budjet des ateliers", "2026-05-04T10:00:00+02:00", None);
+    meeting_on(&core, "2026-05-05-1000-daily", "Daily Nova", "2026-05-05T10:00:00+02:00", None);
+    let found = find(&core, "budjet", None, None, None);
+    // The exact match first, though older; the typo after; the rest left out.
+    assert_eq!(titles(&found), [(LinkKind::Meeting, "Budjet des ateliers"), (LinkKind::Meeting, "Point budget")]);
+    let found = find(&core, "budget", None, None, None);
+    assert_eq!(titles(&found), [(LinkKind::Meeting, "Point budget"), (LinkKind::Meeting, "Budjet des ateliers")]);
+}
+
+#[test]
+fn every_kind_is_offered_with_its_title() {
+    let core = core();
+    let cygne = core.create_project("Cygne").unwrap().project.id;
+    meeting_on(&core, BUDGET, "Point budget", "2026-03-12T10:00:00+01:00", Some(cygne));
+    let s = say(&core, BUDGET, "Inès Garnier", "On gèle les embauches jusqu'en juin.");
+    let titled = core.create_extract(BUDGET, &[s.id], None, Some("Le gel")).unwrap().id;
+    let untitled = core.create_extract(BUDGET, &[s.id], None, None).unwrap().id;
+    core.db()
+        .replace_decisions_actions(
+            BUDGET,
+            &["Geler les embauches".into()],
+            &[NewAction { owner: Some("Paul Mercier".into()), text: "Prévenir l'équipe".into(), due: None }],
+        )
+        .unwrap();
+    let action = core.db().actions(BUDGET).unwrap()[0].id;
+    let decision = core.db().decisions(BUDGET).unwrap()[0].id;
+    let untitled_note = note(&core, "x");
+    let text = format!("\n  Voir [Point budget](steno:meeting/{BUDGET}) demain\nsuite");
+    core.update_memo(untitled_note.id, MemoInput { title: Some(String::new()), body: Some(text), ..Default::default() }).unwrap();
+
+    let found = find(&core, "", None, None, Some(50));
+    let get = |kind: LinkKind, target: &str| {
+        found.iter().find(|t| t.kind == kind && t.target == target).unwrap_or_else(|| panic!("{kind:?} {target}"))
+    };
+    assert_eq!(get(LinkKind::Meeting, BUDGET).title, "Point budget");
+    let e = get(LinkKind::Extract, &titled.to_string());
+    assert_eq!((e.title.as_str(), e.meeting.as_deref(), e.project_id), ("Le gel", Some("Point budget"), Some(cygne)));
+    assert_eq!(e.date.as_deref(), Some("2026-03-12T10:00:00+01:00"));
+    assert_eq!(get(LinkKind::Extract, &untitled.to_string()).title, "On gèle les embauches jusqu'en juin.");
+    let a = get(LinkKind::Action, &format!("{BUDGET}/{action}"));
+    assert_eq!((a.title.as_str(), a.meeting.as_deref(), a.project.as_deref()), ("Prévenir l'équipe", Some("Point budget"), Some("Cygne")));
+    assert_eq!(get(LinkKind::Decision, &format!("{BUDGET}/{decision}")).title, "Geler les embauches");
+    assert_eq!(get(LinkKind::Project, &cygne.to_string()).title, "Cygne");
+    // A note without title: its first line, references read as their labels.
+    assert_eq!(get(LinkKind::Note, &untitled_note.id.to_string()).title, "Voir Point budget demain");
+    let p = get(LinkKind::Person, "paul mercier");
+    assert_eq!(
+        (p.title.as_str(), p.date.as_deref(), p.project_id, p.confidential),
+        ("Paul Mercier", Some("2026-03-12T10:00:00+01:00"), None, false)
+    );
+}
+
+#[test]
+fn long_titles_are_cut_to_120_characters() {
+    let core = core();
+    meeting(&core, BUDGET, "Point budget");
+    let long = "é".repeat(200);
+    let s = say(&core, BUDGET, "Inès Garnier", &long);
+    core.create_extract(BUDGET, &[s.id], None, None).unwrap();
+    let n = note(&core, &long);
+    core.update_memo(n.id, MemoInput { title: Some(String::new()), ..Default::default() }).unwrap();
+    let cut = format!("{}…", "é".repeat(119));
+    for kind in [LinkKind::Note, LinkKind::Extract] {
+        let found = find(&core, "", Some(&[kind]), None, None);
+        assert_eq!(found[0].title, cut, "{kind:?}");
+    }
+}
+
+#[test]
+fn kinds_filter_and_limit() {
+    let core = core();
+    meeting(&core, BUDGET, "Point budget");
+    core.db()
+        .replace_decisions_actions(BUDGET, &[], &[NewAction { owner: Some("Inès Garnier".into()), text: "Relire".into(), due: None }])
+        .unwrap();
+    for i in 0..60 {
+        note(&core, &format!("Note {i}"));
+    }
+    let people = find(&core, "", Some(&[LinkKind::Person]), None, None);
+    assert_eq!(titles(&people), [(LinkKind::Person, "Inès Garnier")]);
+    assert_eq!(find(&core, "", None, None, Some(1)).len(), 1);
+    assert_eq!(find(&core, "", None, None, Some(0)).len(), 1);
+    assert_eq!(find(&core, "", None, None, None).len(), 20);
+    assert_eq!(find(&core, "", None, None, Some(500)).len(), 50);
+    assert!(find(&core, "", Some(&[]), None, None).is_empty());
+}
+
+#[test]
+fn confidential_targets_are_offered_with_their_flag() {
+    let core = core();
+    meeting(&core, BUDGET, "Point budget");
+    core.set_confidential(BUDGET, true).unwrap();
+    let found = find(&core, "budget", None, None, None);
+    assert_eq!(titles(&found), [(LinkKind::Meeting, "Point budget")]);
+    assert!(found[0].confidential);
+}
+
+#[test]
+fn people_follow_merges() {
+    let core = core();
+    meeting_on(&core, "2026-03-10-1000-a", "Atelier", "2026-03-10T10:00:00+01:00", None);
+    meeting_on(&core, "2026-03-12-1000-b", "Revue", "2026-03-12T10:00:00+01:00", None);
+    let guest = |name: &str| crate::planning::Participant { name: name.into(), email: None, source: "calendar".into() };
+    core.db().set_participants("2026-03-10-1000-a", &[guest("Inès Garnier")]).unwrap();
+    core.db().set_participants("2026-03-12-1000-b", &[guest("Ines G."), guest("Paul Mercier")]).unwrap();
+    core.merge_people("ines garnier", "ines g").unwrap();
+
+    let people = find(&core, "", Some(&[LinkKind::Person]), None, None);
+    assert_eq!(
+        people.iter().map(|p| (p.title.as_str(), p.target.as_str())).collect::<Vec<_>>(),
+        [("Inès Garnier", "ines garnier"), ("Paul Mercier", "paul mercier")]
+    );
+    // The last meeting of any spelling.
+    assert_eq!(people[0].date.as_deref(), Some("2026-03-12T10:00:00+01:00"));
+    // Found by a merged spelling too.
+    let found = find(&core, "ines g", Some(&[LinkKind::Person]), None, None);
+    assert_eq!(found.iter().map(|p| p.target.as_str()).collect::<Vec<_>>(), ["ines garnier"]);
+}
+
+#[test]
+fn a_query_over_200_characters_is_refused() {
+    let core = core();
+    assert!(core.find_link_targets(&"a".repeat(200), None, None, None).is_ok());
+    let err = core.find_link_targets(&"a".repeat(201), None, None, None).unwrap_err();
+    assert_eq!(err.to_string(), "query trop long (plus de 200 caractères)");
+    assert_eq!(crate::i18n_messages::localize("en", &err.to_string()), "query too long (over 200 characters)");
 }

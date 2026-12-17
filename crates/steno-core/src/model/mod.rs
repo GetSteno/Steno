@@ -1037,3 +1037,24 @@ pub struct LinkRef {
     pub kind: LinkKind,
     pub target: String,
 }
+
+/// What the reference autocomplete offers (`find_link_targets`): a target and what to show of it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LinkTarget {
+    pub kind: LinkKind,
+    /// As in [`LinkRef::target`]; a person's is the key of the person a spelling was merged into.
+    pub target: String,
+    /// The current title (the label to insert). A note's is cut to 120 characters, as is the first
+    /// sentence an extract without title is shown by.
+    pub title: String,
+    /// RFC 3339: a note's last change, a meeting's start, the start of the meeting of an extract,
+    /// an action or a decision, a person's last meeting; `None` for a project.
+    pub date: Option<String>,
+    /// The title of the meeting of an extract, an action or a decision.
+    pub meeting: Option<String>,
+    /// The project of the note, or of the meeting (of the extract, action or decision).
+    pub project_id: Option<i64>,
+    pub project: Option<String>,
+    /// Always `false` for a person.
+    pub confidential: bool,
+}

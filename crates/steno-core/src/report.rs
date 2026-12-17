@@ -784,7 +784,12 @@ fn ensure_title(md: &str, meeting: &Meeting, date: &str, lang: &str) -> String {
 
 /// Title of a meeting, or « Réunion » / "Meeting" when it has none.
 pub(crate) fn meeting_title(m: &Meeting, lang: &str) -> String {
-    m.title.clone().unwrap_or_else(|| crate::i18n::tr(lang, "Réunion", "Meeting"))
+    meeting_title_of(m.title.as_deref(), lang)
+}
+
+/// [`meeting_title`] from the title alone.
+pub(crate) fn meeting_title_of(title: Option<&str>, lang: &str) -> String {
+    title.map_or_else(|| crate::i18n::tr(lang, "Réunion", "Meeting"), str::to_string)
 }
 
 /// Start date and time of a meeting: `30/11/2026 14:05` in French, `2026-11-30 14:05` (ISO, which

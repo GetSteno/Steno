@@ -2,7 +2,7 @@
 //! apartés) et transcription seule (texte, sous-titres SRT / WebVTT).
 
 use crate::db::Db;
-use crate::model::Segment;
+use crate::model::{Memo, Segment};
 use anyhow::{Context, Result, bail};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -151,23 +151,35 @@ pub(crate) fn meeting_markdown(db: &Db, id: &str, lang: &str) -> Result<String> 
     markdown_with(db, &d, &segs, lang, None)
 }
 
+/// A note's title as typed, else the whole first non-empty line of its text (references read as
+/// their labels, as in [`crate::inbound::links::search_text`]); `None` when there is neither.
+pub(crate) fn memo_text_title(title: &str, body: &str) -> Option<String> {
+    let title = title.trim();
+    if !title.is_empty() {
+        return Some(title.to_string());
+    }
+    // Line by line, as `search_text` splits the body, and only up to the first line left with
+    // text: the lines before it are blank, so none opens a code fence, and `search_text` of the
+    // whole body would give that line the same. A long body is not read past it.
+    body.split('\n').map(|l| crate::inbound::links::search_text(l).trim().to_string()).find(|l| !l.is_empty())
+}
+
+/// A note's title: [`memo_text_title`], else « Note du <date of creation> ».
+pub(crate) fn memo_title(m: &Memo, lang: &str) -> String {
+    memo_text_title(&m.title, &m.body).unwrap_or_else(|| {
+        let format = if lang == "fr" || lang.is_empty() { "%d/%m/%Y %H:%M" } else { "%Y-%m-%d %H:%M" };
+        let date =
+            steno_protocol::parse_rfc3339(&m.created_at).map(|d| d.strftime(format).to_string()).unwrap_or_else(|| m.created_at.clone());
+        format!("{} {date}", crate::i18n::tr(lang, "Note du", "Note of"))
+    })
+}
+
 /// The Markdown export of a note outside meetings: `# <title, else its first line, else its
 /// date>`, a line with its project and its tags (`#tag`) when it has any, a blank line, then the
 /// body as typed. A confidential note is exported like any other: the user asked for it.
 pub(crate) fn memo_markdown(db: &Db, id: i64, lang: &str) -> Result<String> {
     let m = db.memo(id)?.context("note introuvable")?;
-    let first_line = m.body.lines().map(str::trim).find(|l| !l.is_empty());
-    let title = if !m.title.trim().is_empty() {
-        m.title.trim().to_string()
-    } else if let Some(line) = first_line {
-        line.to_string()
-    } else {
-        let format = if lang == "fr" || lang.is_empty() { "%d/%m/%Y %H:%M" } else { "%Y-%m-%d %H:%M" };
-        let date =
-            steno_protocol::parse_rfc3339(&m.created_at).map(|d| d.strftime(format).to_string()).unwrap_or_else(|| m.created_at.clone());
-        format!("{} {date}", crate::i18n::tr(lang, "Note du", "Note of"))
-    };
-    let mut out = format!("# {title}\n\n");
+    let mut out = format!("# {}\n\n", memo_title(&m, lang));
     let mut info: Vec<String> = Vec::new();
     if let Some(p) = m.project_id.map(|p| db.get_project(p)).transpose()?.flatten() {
         info.push(format!("{}{}{}", crate::i18n::tr(lang, "Projet", "Project"), separator(lang), p.name));

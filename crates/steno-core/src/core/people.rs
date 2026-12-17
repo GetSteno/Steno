@@ -37,7 +37,7 @@ fn given_key(s: &str) -> Result<Option<String>> {
 }
 
 /// Every person of the meetings, from the names seen and the merges.
-struct People {
+pub(super) struct People {
     merges: HashMap<String, String>,
     /// Names seen, with their key, most recent meeting first.
     seen: Vec<(String, NameSeen)>,
@@ -45,11 +45,11 @@ struct People {
 
 /// One person's spellings and where they were seen.
 #[derive(Default)]
-struct Found<'a> {
+pub(super) struct Found<'a> {
     /// Per spelling key: per exact form, the meetings where it was seen (most recent first).
-    forms: HashMap<&'a str, Vec<(&'a str, Vec<&'a str>)>>,
+    pub(super) forms: HashMap<&'a str, Vec<(&'a str, Vec<&'a str>)>>,
     /// Meetings in the order seen (most recent first), with the roles.
-    meetings: Vec<(&'a str, BTreeSet<Role>)>,
+    pub(super) meetings: Vec<(&'a str, BTreeSet<Role>)>,
     actions: Vec<i64>,
 }
 
@@ -95,7 +95,7 @@ impl<'a> Found<'a> {
 
     /// The person's name: their own key's main form when it is still seen, otherwise that of the
     /// spelling seen in the most meetings.
-    fn name(&self, root: &str) -> String {
+    pub(super) fn name(&self, root: &str) -> String {
         if let Some(form) = self.form(root) {
             return form.to_string();
         }
@@ -123,7 +123,7 @@ impl People {
     }
 
     /// Every person seen, in the order of their most recent meeting.
-    fn all(&self) -> Vec<(&str, Found<'_>)> {
+    pub(super) fn all(&self) -> Vec<(&str, Found<'_>)> {
         let mut order: Vec<&str> = vec![];
         let mut by_root: HashMap<&str, Found<'_>> = HashMap::new();
         for (key, n) in &self.seen {
@@ -149,7 +149,7 @@ fn is_late(a: &Action, today: &str) -> bool {
 }
 
 impl Core {
-    fn people(&self) -> Result<People> {
+    pub(super) fn people(&self) -> Result<People> {
         let db = &self.inner.db;
         let seen = db
             .names_seen(None)?

@@ -9,6 +9,8 @@ mod chapters_tests;
 mod extracts;
 #[cfg(test)]
 mod extracts_tests;
+mod link_match;
+mod links;
 #[cfg(test)]
 mod links_tests;
 mod meetings;

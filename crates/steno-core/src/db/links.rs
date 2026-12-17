@@ -184,10 +184,161 @@ pub(super) fn confidential_labels(t: &Transaction<'_>, memo_id: i64, body: &str)
     Ok(labels)
 }
 
+/// Something a note can cite, as [`Db::link_candidates`] reads it; the core picks and ranks
+/// (`find_link_targets`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Candidate {
+    pub kind: LinkKind,
+    pub target: String,
+    /// A note's [`crate::export::memo_text_title`], a meeting's title, an extract's title else its
+    /// first sentence cut to 120 characters, an action's or a decision's text, a project's name.
+    /// `None` when there is none: the core puts the kind's own fallback.
+    pub title: Option<String>,
+    /// As in [`crate::model::LinkTarget::date`].
+    pub date: Option<String>,
+    /// The title of the meeting of an extract, an action or a decision (`None`: untitled).
+    pub meeting: Option<String>,
+    /// The project of a note, or of the meeting (of an extract, action or decision); `None` for a
+    /// project.
+    pub project_id: Option<i64>,
+    pub confidential: bool,
+}
+
+/// What [`Db::link_candidates`] reads of an extract, an action or a decision: its meeting.
+const MEETING_OF: &str = "m.started_at, m.title, m.project_id, m.confidential <> 0";
+
+fn of_meeting(kind: LinkKind, target: String, title: Option<String>, r: &rusqlite::Row<'_>, at: usize) -> rusqlite::Result<Candidate> {
+    Ok(Candidate {
+        kind,
+        target,
+        title,
+        date: r.get(at)?,
+        meeting: r.get(at + 1)?,
+        project_id: r.get(at + 2)?,
+        confidential: r.get(at + 3)?,
+    })
+}
+
+/// The candidates of one kind, most recent first, at most `limit`.
+fn candidates_of(c: &Connection, kind: LinkKind, limit: i64) -> rusqlite::Result<Vec<Candidate>> {
+    match kind {
+        LinkKind::Note => {
+            // The body is read only when the title is empty (a title is stored trimmed).
+            let mut st = c.prepare(
+                "SELECT id, title, CASE WHEN title = '' THEN body END, updated_at, project_id, confidential <> 0 \
+                 FROM memos ORDER BY updated_at DESC, id DESC LIMIT ?1",
+            )?;
+            let rows = st.query_map([limit], |r| {
+                let (title, body): (String, Option<String>) = (r.get(1)?, r.get(2)?);
+                Ok(Candidate {
+                    kind,
+                    target: r.get::<_, i64>(0)?.to_string(),
+                    title: crate::export::memo_text_title(&title, body.as_deref().unwrap_or_default()),
+                    date: r.get(3)?,
+                    meeting: None,
+                    project_id: r.get(4)?,
+                    confidential: r.get(5)?,
+                })
+            })?;
+            rows.collect()
+        }
+        LinkKind::Meeting => {
+            let mut st = c.prepare(
+                "SELECT id, title, started_at, project_id, confidential <> 0 FROM meetings \
+                 ORDER BY unixepoch(started_at) DESC, id DESC LIMIT ?1",
+            )?;
+            let rows = st.query_map([limit], |r| {
+                Ok(Candidate {
+                    kind,
+                    target: r.get(0)?,
+                    title: r.get(1)?,
+                    date: r.get(2)?,
+                    meeting: None,
+                    project_id: r.get(3)?,
+                    confidential: r.get(4)?,
+                })
+            })?;
+            rows.collect()
+        }
+        LinkKind::Extract => {
+            // The first sentence as the extract reads it (`db::extracts`): its pointers, else, for
+            // an extract that has none, its time range. Read only for an extract without title.
+            let mut st = c.prepare(&format!(
+                "SELECT e.id, e.title, CASE WHEN trim(COALESCE(e.title, '')) = '' THEN COALESCE( \
+                   (SELECT s.text FROM extract_segments x JOIN segments s ON s.id = x.segment_id \
+                     WHERE x.extract_id = e.id AND s.private = 0 AND s.is_echo = 0 {order} LIMIT 1), \
+                   (SELECT s.text FROM segments s \
+                     WHERE NOT EXISTS (SELECT 1 FROM extract_segments x WHERE x.extract_id = e.id) \
+                       AND s.meeting_id = e.meeting_id AND s.private = 0 AND s.is_echo = 0 AND s.t0 IS NOT NULL \
+                       AND s.t0 >= e.t0 - ?2 AND COALESCE(s.t1, s.t0) <= e.t1 + ?2 {order} LIMIT 1)) END, \
+                   {MEETING_OF} \
+                 FROM extracts e JOIN meetings m ON m.id = e.meeting_id \
+                 ORDER BY unixepoch(m.started_at) DESC, e.id DESC LIMIT ?1",
+                order = super::extracts::SENTENCE_ORDER,
+            ))?;
+            let rows = st.query_map(rusqlite::params![limit, super::extracts::RANGE_SLACK_S], |r| {
+                let title = r.get::<_, Option<String>>(1)?.filter(|t| !t.trim().is_empty());
+                let first = r.get::<_, Option<String>>(2)?.map(|s| crate::text::truncate(&s, 120)).filter(|s| !s.is_empty());
+                of_meeting(kind, r.get::<_, i64>(0)?.to_string(), title.or(first), r, 3)
+            })?;
+            rows.collect()
+        }
+        LinkKind::Action | LinkKind::Decision => {
+            let table = if kind == LinkKind::Action { "actions" } else { "decisions" };
+            let mut st = c.prepare(&format!(
+                "SELECT a.meeting_id, a.id, COALESCE(a.text, ''), {MEETING_OF} FROM {table} a JOIN meetings m ON m.id = a.meeting_id \
+                 ORDER BY unixepoch(m.started_at) DESC, a.id DESC LIMIT ?1"
+            ))?;
+            let rows = st.query_map([limit], |r| {
+                let target = format!("{}/{}", r.get::<_, String>(0)?, r.get::<_, i64>(1)?);
+                of_meeting(kind, target, Some(r.get(2)?), r, 3)
+            })?;
+            rows.collect()
+        }
+        LinkKind::Project => {
+            let mut st = c.prepare(
+                "SELECT id, name, confidential <> 0 FROM projects ORDER BY COALESCE(updated_at, created_at) DESC, id DESC LIMIT ?1",
+            )?;
+            let rows = st.query_map([limit], |r| {
+                Ok(Candidate {
+                    kind,
+                    target: r.get::<_, i64>(0)?.to_string(),
+                    title: Some(r.get(1)?),
+                    date: None,
+                    meeting: None,
+                    project_id: None,
+                    confidential: r.get(2)?,
+                })
+            })?;
+            rows.collect()
+        }
+        // People come from the names the meetings hold, merges applied (`core::people`).
+        LinkKind::Person => Ok(Vec::new()),
+    }
+}
+
 /// The `runtime` key that says every body has been indexed (`reindex_memos_once`).
 const INDEXED_KEY: &str = "memo_links_indexed";
 
 impl Db {
+    /// What a note can cite, for each of `kinds` but person (planned meetings, archived projects
+    /// and replaced decisions included): most recent first, at most `per_kind` of each.
+    pub(crate) fn link_candidates(&self, kinds: &[LinkKind], per_kind: usize) -> Result<Vec<Candidate>> {
+        let limit = i64::try_from(per_kind).unwrap_or(i64::MAX);
+        self.with(|c| {
+            let mut out = Vec::new();
+            for &kind in kinds {
+                out.extend(candidates_of(c, kind, limit)?);
+            }
+            Ok(out)
+        })
+    }
+
+    /// Every project's name, by id.
+    pub(crate) fn project_names(&self) -> Result<HashMap<i64, String>> {
+        self.with(|c| c.prepare("SELECT id, name FROM projects")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect())
+    }
+
     /// Reindexes every memo unless the marker says it was done, and sets the marker in the same
     /// transaction: a reindex that fails or is killed is redone at the next start (a database
     /// migrated to 033 whose bodies were not indexed would otherwise never count a confidential
