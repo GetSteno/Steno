@@ -78,19 +78,13 @@ test('captures', async ({ page, browser }) => {
   await page.waitForTimeout(500);
   await shot(page, 'detail-compte-rendu');
 
-  // Barre latérale réduite (⌘\), puis aperçu flottant au survol du bord gauche.
+  // Collapsed sidebar (⌘\): the icon rail, then expanded again.
   await page.mouse.move(900, 500);
   await page.keyboard.press('ControlOrMeta+Backslash');
-  await expect(nav(page)).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Afficher la barre latérale' })).toBeVisible();
   await page.waitForTimeout(400);
   await shotOne(page, 'sidebar-reduite', 'light');
-  await page.mouse.move(3, 450);
-  await expect(nav(page)).toBeVisible();
-  await page.mouse.move(120, 600);
-  await page.waitForTimeout(400);
-  await shotOne(page, 'sidebar-apercu', 'light');
-  await page.getByRole('button', { name: 'Épingler la barre latérale' }).click();
-  await page.mouse.move(900, 500);
+  await page.getByRole('button', { name: 'Afficher la barre latérale' }).click();
   await expect(page.getByRole('button', { name: 'Replier la barre latérale' })).toBeVisible();
 
   // Palette de commandes (⌘K).

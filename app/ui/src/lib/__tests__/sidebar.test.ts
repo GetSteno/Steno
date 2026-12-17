@@ -1,14 +1,10 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import {
-  PEEK_DELAY, PEEK_HIDE_DELAY, STORAGE_KEY, SidebarController, readCollapsed, writeCollapsed, type SidebarState,
-} from '../sidebar';
-
-const timers = { set: (fn: () => void, ms: number) => setTimeout(fn, ms), clear: (id: unknown) => clearTimeout(id as number) };
+import { describe, expect, it } from 'vitest';
+import { STORAGE_KEY, SidebarController, readCollapsed, writeCollapsed, type SidebarState } from '../sidebar';
 
 function make(collapsed = true) {
   const changes: SidebarState[] = [];
   const saved: boolean[] = [];
-  const c = new SidebarController({ collapsed, timers, onChange: (s) => changes.push(s), persist: (v) => saved.push(v) });
+  const c = new SidebarController({ collapsed, onChange: (s) => changes.push(s), persist: (v) => saved.push(v) });
   return { c, changes, saved };
 }
 
@@ -32,112 +28,46 @@ describe('mémorisation', () => {
   });
 });
 
-describe('bascule', () => {
-  it('déployée ⇄ réduite, mémorisé à chaque fois', () => {
+describe('expanded and collapsed (icon rail)', () => {
+  it('collapse and expand are saved', () => {
     const { c, saved } = make(false);
     expect(c.mode).toBe('expanded');
     expect(c.visible).toBe(true);
+    c.collapse();
+    expect(c.mode).toBe('collapsed');
+    expect(c.collapsed).toBe(true);
+    // Collapsed is the rail: no overlay.
+    expect(c.peek).toBe('hidden');
+    expect(c.visible).toBe(false);
+    c.expand();
+    expect(c.mode).toBe('expanded');
+    expect(saved).toEqual([true, false]);
+  });
+
+  it('toggle switches between the two saved modes', () => {
+    const { c, saved } = make(false);
     c.toggle();
     expect(c.mode).toBe('collapsed');
-    expect(c.visible).toBe(false);
     c.toggle();
     expect(c.mode).toBe('expanded');
     expect(saved).toEqual([true, false]);
   });
-});
 
-describe('aperçu au survol', () => {
-  beforeEach(() => vi.useFakeTimers());
-  afterEach(() => vi.useRealTimers());
-
-  it('apparaît après le délai de survol du bord', () => {
-    const { c } = make();
-    c.edgeEnter();
-    expect(c.peek).toBe('arming');
-    vi.advanceTimersByTime(PEEK_DELAY - 1);
-    expect(c.visible).toBe(false);
-    vi.advanceTimersByTime(1);
-    expect(c.peek).toBe('shown');
-    expect(c.visible).toBe(true);
-  });
-
-  it('un passage rapide sur le bord ne fait rien', () => {
-    const { c } = make();
-    c.edgeEnter();
-    vi.advanceTimersByTime(60);
-    c.edgeLeave();
-    vi.advanceTimersByTime(500);
-    expect(c.peek).toBe('hidden');
-  });
-
-  it('reste ouvert tant que la souris est sur le panneau, se rétracte ensuite', () => {
-    const { c } = make();
-    c.edgeEnter();
-    vi.advanceTimersByTime(PEEK_DELAY);
-    c.edgeLeave();
-    c.panelEnter();
-    vi.advanceTimersByTime(2000);
-    expect(c.peek).toBe('shown');
-    c.panelLeave();
-    vi.advanceTimersByTime(PEEK_HIDE_DELAY - 1);
-    expect(c.peek).toBe('shown');
-    vi.advanceTimersByTime(1);
-    expect(c.peek).toBe('hidden');
-  });
-
-  it('revenir sur le panneau annule la rétraction', () => {
-    const { c } = make();
-    c.edgeEnter();
-    vi.advanceTimersByTime(PEEK_DELAY);
-    c.edgeLeave();
-    vi.advanceTimersByTime(100);
-    c.panelEnter();
-    vi.advanceTimersByTime(1000);
-    expect(c.peek).toBe('shown');
-  });
-
-  it('le focus clavier retient le panneau', () => {
-    const { c } = make();
-    c.edgeEnter();
-    vi.advanceTimersByTime(PEEK_DELAY);
-    c.hold(true);
-    c.edgeLeave();
-    vi.advanceTimersByTime(2000);
-    expect(c.peek).toBe('shown');
-    c.hold(false);
-    vi.advanceTimersByTime(PEEK_HIDE_DELAY);
-    expect(c.peek).toBe('hidden');
-  });
-
-  it('naviguer referme l’aperçu ; épingler redéploie', () => {
-    const { c, saved } = make();
-    c.show();
-    expect(c.peek).toBe('shown');
-    c.dismiss();
-    expect(c.peek).toBe('hidden');
-    expect(c.mode).toBe('collapsed');
-    c.show();
-    c.pin();
-    expect(c.mode).toBe('expanded');
-    expect(c.peek).toBe('hidden');
-    expect(saved).toEqual([false]);
-  });
-
-  it('aucun aperçu quand la barre est déployée', () => {
-    const { c, changes } = make(false);
-    c.edgeEnter();
-    vi.advanceTimersByTime(1000);
+  it('no overlay in a wide window', () => {
+    const { c, changes } = make(true);
     c.show();
     expect(c.peek).toBe('hidden');
     expect(changes).toEqual([]);
   });
+
+  it('the controller has no hover API', () => {
+    const { c } = make();
+    for (const name of ['edgeEnter', 'edgeLeave', 'panelEnter', 'panelLeave', 'pin']) expect(name in c, name).toBe(false);
+  });
 });
 
 describe('narrow window (text zoomed in)', () => {
-  beforeEach(() => vi.useFakeTimers());
-  afterEach(() => vi.useRealTimers());
-
-  it('shows the sidebar collapsed without saving it, and restores the saved mode when wide again', () => {
+  it('narrow window shows collapsed without changing the saved mode', () => {
     const { c, changes, saved } = make(false);
     c.setNarrow(true);
     expect(c.mode).toBe('collapsed');
@@ -150,21 +80,27 @@ describe('narrow window (text zoomed in)', () => {
     expect(saved).toEqual([]);
   });
 
-  it('the toggle opens the sidebar over the content and closes it, without saving', () => {
+  it('toggle in a narrow window opens and closes the overlay', () => {
     const { c, saved } = make(false);
     c.setNarrow(true);
+    expect(c.peek).toBe('hidden');
     c.toggle();
     expect(c.peek).toBe('shown');
+    expect(c.visible).toBe(true);
     expect(c.mode).toBe('collapsed');
-    // It stays open when the pointer leaves it: it was asked for.
-    c.panelEnter();
-    c.panelLeave();
-    vi.advanceTimersByTime(PEEK_HIDE_DELAY * 4);
-    expect(c.peek).toBe('shown');
     c.toggle();
     expect(c.peek).toBe('hidden');
     expect(c.mode).toBe('collapsed');
     expect(saved).toEqual([]);
+  });
+
+  it('dismiss closes the overlay (Escape, navigation)', () => {
+    const { c } = make(true);
+    c.setNarrow(true);
+    c.toggle();
+    c.dismiss();
+    expect(c.peek).toBe('hidden');
+    expect(c.mode).toBe('collapsed');
   });
 
   it('a collapsed saved mode stays collapsed when wide again', () => {

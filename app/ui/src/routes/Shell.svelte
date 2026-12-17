@@ -44,7 +44,11 @@
   import { i18n, t, tn } from '../lib/i18n.svelte';
   import { modKey } from '../lib/platform';
 
-  // ---- Barre latérale : déployée / réduite (mémorisé), aperçu flottant au survol du bord ----
+  /** The shortcuts' modifier as `aria-keyshortcuts` names it, following `modKey` (⌘ or Ctrl). */
+  const ariaMod = modKey === '⌘' ? 'Meta' : 'Control';
+
+  // ---- Sidebar: expanded or collapsed to an icon rail (saved); in a narrow window, the rail and a
+  // click-driven overlay ----
   const storage = (() => {
     try {
       return window.localStorage;
@@ -56,17 +60,16 @@
   let sb = $state<SidebarState>({ mode: startCollapsed ? 'collapsed' : 'expanded', peek: 'hidden' });
   const ctl = new SidebarController({
     collapsed: startCollapsed,
-    timers: { set: (fn, ms) => window.setTimeout(fn, ms), clear: (id) => window.clearTimeout(id as number) },
     onChange: (st) => (sb = st),
     persist: (v) => writeCollapsed(storage, v),
   });
   // Text zoomed in (⌘+) or a small window: under this width the docked sidebar would squeeze
-  // the content, so it is shown collapsed, without changing the saved choice.
+  // the content, so it is shown as the rail, without changing the saved choice.
   const narrowQuery = typeof window !== 'undefined' && window.matchMedia ? window.matchMedia('(max-width: 820px)') : null;
-  let narrow = $state(false);
   function onNarrow() {
-    narrow = narrowQuery?.matches ?? false;
-    ctl.setNarrow(narrow);
+    const active = document.activeElement;
+    ctl.setNarrow(narrowQuery?.matches ?? false);
+    void focusToggleIfHidden(active);
   }
   onNarrow();
   onMount(() => {
@@ -74,47 +77,66 @@
     return () => narrowQuery?.removeEventListener('change', onNarrow);
   });
   const collapsed = $derived(sb.mode === 'collapsed');
-  const peeking = $derived(collapsed && sb.peek === 'shown');
+  /** Narrow window: the full sidebar open over the content. */
+  const overlayOpen = $derived(collapsed && sb.peek === 'shown');
+  /** Icons only. */
+  const rail = $derived(collapsed && !overlayOpen);
+  /** The width is changing: the labels are clipped until the transition ends. */
+  let resizing = $state(false);
+  let shownRail: boolean | undefined;
+  $effect(() => {
+    const r = rail;
+    const animated = !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if (shownRail !== undefined && r !== shownRail && animated) resizing = true;
+    shownRail = r;
+  });
+  function onnavtransitionend(e: TransitionEvent) {
+    if (e.target === navEl && e.propertyName === 'width') resizing = false;
+  }
 
   let navEl: HTMLElement | undefined = $state();
   let sideBtn: HTMLButtonElement | undefined = $state();
-  let floatBtn: HTMLButtonElement | undefined = $state();
 
+  // One toggle button for both modes: it keeps the focus when its label changes. A focused element
+  // the rail hides (« Récents », the settings sections) hands the focus to it.
   async function toggle() {
     const active = document.activeElement;
-    const fromSide = !!navEl && navEl.contains(active);
-    const fromFloat = active === floatBtn;
     ctl.toggle();
+    await focusToggleIfHidden(active);
+  }
+  /** After a change of mode: the focused element of the sidebar, if now hidden, hands the focus to
+   *  the toggle button instead of dropping it to the page. */
+  async function focusToggleIfHidden(active: Element | null) {
     await tick();
-    // Le focus suit le bouton de bascule visible.
-    if (!ctl.visible && fromSide) floatBtn?.focus();
-    else if (ctl.visible && fromFloat) sideBtn?.focus();
+    if (active instanceof HTMLElement && navEl?.contains(active) && active.getClientRects().length === 0) sideBtn?.focus();
   }
 
-  function pin() {
-    ctl.pin();
+  // The overlay closes when the focus or the pointer goes to the content (it would hide what is
+  // focused or clicked under it, WCAG 2.4.11). A null `relatedTarget` (another app, the window
+  // losing focus) keeps it open.
+  function onnavfocusout(e: FocusEvent) {
+    const to = e.relatedTarget;
+    if (overlayOpen && to instanceof Node && !navEl?.contains(to)) ctl.dismiss();
+  }
+  function oncontentpointerdown() {
+    if (overlayOpen) ctl.dismiss();
   }
 
-  /** Focus clavier (pas un simple clic) ou champ actif : l'aperçu reste ouvert. */
-  function onfocusin(e: FocusEvent) {
-    if (!collapsed) return;
-    const el = e.target as HTMLElement;
-    const field = /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName);
-    let kb = false;
-    try {
-      kb = el.matches(':focus-visible');
-    } catch {}
-    if (field || kb) ctl.hold(true);
-  }
-  function onfocusout(e: FocusEvent) {
-    if (!navEl?.contains(e.relatedTarget as Node | null)) ctl.hold(false);
-  }
   function onnavclick(e: MouseEvent) {
-    // Cliquer un élément de l'aperçu : on navigue et l'aperçu se referme.
-    if (collapsed && (e.target as HTMLElement).closest('a[href]')) ctl.dismiss();
+    // A link of the overlay, even the current page's: the overlay closes.
+    if (overlayOpen && (e.target as HTMLElement).closest('a[href]')) ctl.dismiss();
   }
 
-  // Toute navigation referme l'aperçu.
+  /** Escape closes the overlay; the focus, if it was in it, goes back to its button. */
+  async function closeOverlay() {
+    const active = document.activeElement;
+    const inside = !active || active === document.body || !!navEl?.contains(active);
+    ctl.dismiss();
+    await tick();
+    if (inside) sideBtn?.focus();
+  }
+
+  // Any navigation closes the overlay.
   $effect(() => {
     void router.route.path;
     void router.route.query.section;
@@ -194,8 +216,8 @@
       if (e.defaultPrevented) return;
       e.preventDefault();
       openPalette();
-    } else if (e.key === 'Escape' && peeking) {
-      ctl.dismiss();
+    } else if (e.key === 'Escape' && overlayOpen && !e.defaultPrevented) {
+      void closeOverlay();
     }
   }
 
@@ -229,75 +251,57 @@
 
 <svelte:window {onkeydown} />
 
-<div class="shell" class:collapsed class:peeking>
-  {#if collapsed}
-    <!-- Mode réduit : barre de titre discrète (boutons de fenêtre macOS à gauche), bouton flottant. -->
-    <div class="titlebar" data-tauri-drag-region>
-      <button
-        class="tb-btn"
-        bind:this={floatBtn}
-        onclick={toggle}
-        aria-label={t('Afficher la barre latérale')}
-        title={t('Afficher la barre latérale ({k})', { k: `${modKey}\\` })}
-        aria-expanded="false"
-        aria-controls="sidebar"
-      ><Icon name="sidebar" size={16} /></button>
-      <button class="tb-btn" onclick={openPalette} aria-label={t('Rechercher')} title={t('Rechercher ({k})', { k: `${modKey}K` })} aria-keyshortcuts="Meta+K"><Icon name="search" size={15} /></button>
-      {#if s.meeting && s.state !== 'idle'}
-        <a class="tb-live" class:rec={s.state === 'listening'} href={href('/live')} title={t('Réunion en cours : {state}', { state: t(STATE_LABEL[s.state]) })}>
-          <span class="dot {s.state === 'listening' ? 'live' : s.state}"></span>
-          <span class="ellipsis">{s.meeting.title ?? t('Réunion sans titre')}</span>
-          {#if s.state !== 'processing'}<span class="tnum tb-time">{elapsed}</span>{/if}
-        </a>
-      {:else if offer}
-        <a class="tb-live offer" href={href('/live')} title={t('{label}. Sténo n’écoute pas encore.', { label: offer.label })}>
-          <Icon name="phone" size={12} />
-          <span class="ellipsis">{offer.heading}</span>
-        </a>
-      {/if}
-      <span class="grow" data-tauri-drag-region></span>
-    </div>
-    <!-- Zone sensible invisible sur le bord gauche : aperçu au survol, comme Arc. -->
-    <div class="edge" aria-hidden="true" onpointerenter={() => ctl.edgeEnter()} onpointerleave={() => ctl.edgeLeave()}></div>
+<div class="shell" class:collapsed>
+  {#if isTauri && collapsed}
+    <!-- Next to the rail, above the content: the window can be dragged (and zoomed with a
+         double-click) from there, the rail's own drag region being under the window buttons. -->
+    <div class="rail-drag" data-tauri-drag-region></div>
   {/if}
-
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions, a11y_click_events_have_key_events (delegated click of the links inside, which fire it with Enter too) -->
   <nav
     class="side"
-    class:peek={peeking}
+    class:rail
+    class:overlay={overlayOpen}
+    class:resizing
     id="sidebar"
     aria-label={t('Navigation principale')}
     bind:this={navEl}
-    inert={collapsed && !peeking}
-    onpointerenter={() => ctl.panelEnter()}
-    onpointerleave={() => ctl.panelLeave()}
-    {onfocusin}
-    {onfocusout}
     onclick={onnavclick}
+    onfocusout={onnavfocusout}
+    ontransitionend={onnavtransitionend}
+    ontransitioncancel={onnavtransitionend}
   >
     {#if isTauri}<div class="drag" data-tauri-drag-region></div>{/if}
     <div class="brand">
       <span class="logo"><Logo size={20} /></span>
       <span class="name">Sténo</span>
-      {#if peeking && !narrow}
-        <button class="collapse" onclick={pin} title={t('Épingler la barre latérale ({k})', { k: `${modKey}\\` })} aria-label={t('Épingler la barre latérale')} aria-expanded="false" aria-controls="sidebar">
-          <Icon name="pin" size={15} />
-        </button>
-      {:else}
-        <button class="collapse" bind:this={sideBtn} onclick={toggle} title={t('Replier la barre latérale ({k})', { k: `${modKey}\\` })} aria-label={t('Replier la barre latérale')} aria-expanded={!collapsed || peeking} aria-controls="sidebar">
-          <Icon name="sidebar" size={16} />
-        </button>
-      {/if}
+      <button
+        class="collapse"
+        bind:this={sideBtn}
+        onclick={toggle}
+        title={rail ? t('Afficher la barre latérale ({k})', { k: `${modKey}\\` }) : t('Replier la barre latérale ({k})', { k: `${modKey}\\` })}
+        aria-label={rail ? t('Afficher la barre latérale') : t('Replier la barre latérale')}
+        aria-expanded={!rail}
+        aria-controls="sidebar"
+      >
+        <Icon name="sidebar" size={rail ? 17 : 16} />
+      </button>
     </div>
 
-    <button class="cmdk" onclick={openPalette} aria-keyshortcuts="Meta+K" title={t('Palette de commandes')}>
-      <Icon name="search" size={14} />
+    <button
+      class="cmdk"
+      onclick={openPalette}
+      aria-keyshortcuts={`${ariaMod}+K`}
+      aria-label={rail ? t('Rechercher') : undefined}
+      title={rail ? t('Rechercher ({k})', { k: `${modKey}K` }) : t('Palette de commandes')}
+    >
+      <Icon name="search" size={rail ? 17 : 14} />
       <span class="grow">{t('Rechercher…')}</span>
       <kbd>{modKey}K</kbd>
     </button>
 
     {#if s.meeting && s.state !== 'idle'}
-      <a class="live-card" class:rec={s.state === 'listening'} href={href('/live')} title={t('Réunion en cours')}>
+      <a class="live-card" class:rec={s.state === 'listening'} href={href('/live')} title={rail ? `${s.meeting.title ?? t('Réunion sans titre')} (${t(STATE_LABEL[s.state])})` : t('Réunion en cours')}>
         <span class="dot {s.state === 'listening' ? 'live' : s.state}"></span>
         <span class="grow">
           <span class="lc-state">{t(STATE_LABEL[s.state])}{#if s.state !== 'processing'}<span class="tnum">{' · '}{elapsed}</span>{/if}</span>
@@ -315,7 +319,7 @@
     {/if}
 
     <div class="nav scroll">
-      <a class="item new-note" href={href('/notes/new')} title={`${modKey}N`}>
+      <a class="item new-note" href={href('/notes/new')} aria-keyshortcuts={`${ariaMod}+N`} title={rail ? `${t('Nouvelle note')} (${modKey}N)` : `${modKey}N`}>
         <Icon name="plus" size={17} />
         <span class="grow ellipsis">{t('Nouvelle note')}</span>
         <span class="kbd-hint" aria-hidden="true">{modKey}N</span>
@@ -327,7 +331,8 @@
           class:active={section === item.id}
           href={href(item.path)}
           aria-current={section === item.id ? 'page' : undefined}
-          title={`${modKey}${i + 1}`}
+          aria-keyshortcuts={`${ariaMod}+${i + 1}`}
+          title={rail ? `${t(item.label)} (${modKey}${i + 1})` : `${modKey}${i + 1}`}
         >
           <Icon name={item.icon} size={17} />
           <span class="grow ellipsis">{t(item.label)}</span>
@@ -381,7 +386,7 @@
         {#if badge.kind === 'installed'}
           <button class="upd installed" onclick={restart} title={t('Redémarrer Sténo pour utiliser la nouvelle version')}><Icon name="refresh" size={13} /><span class="ellipsis">{badge.label}</span></button>
         {:else}
-          <a class="upd {badge.kind}" href={href('/settings?section=updates')}>
+          <a class="upd {badge.kind}" href={href('/settings?section=updates')} title={rail ? badge.label : undefined}>
             {#if badge.kind === 'installing'}<span class="spin" aria-hidden="true"></span>{:else}<Icon name="download" size={13} />{/if}
             <span class="ellipsis">{badge.label}</span>
           </a>
@@ -389,12 +394,12 @@
       {/if}
       <button class="start" class:stop={isLive} onclick={startStop} disabled={busy || s.state === 'processing'} title={isLive ? t('Arrêter l’écoute') : t('Démarrer l’écoute')} aria-label={isLive ? t('Arrêter l’écoute') : t('Démarrer l’écoute')}>
         {#if isLive}<span class="stopsq" aria-hidden="true"></span>{:else}<Icon name="play" size={14} stroke={2} />{/if}
-        <span>{isLive ? t('Arrêter l’écoute') : t('Démarrer l’écoute')}</span>
+        <span class="start-label">{isLive ? t('Arrêter l’écoute') : t('Démarrer l’écoute')}</span>
       </button>
     </div>
   </nav>
 
-  <main class="content">
+  <main class="content" onpointerdown={oncontentpointerdown}>
     {#key section}
       <div class="view" bind:this={viewEl}>
         {#if section === 'live'}
@@ -444,11 +449,11 @@
   .dropzone p { font-weight: 600; color: var(--accent); }
   .shell {
     --side-w: 240px;
-    /* Mode réduit : barre de titre et bouton flottant. Dans Tauri sur macOS, le bouton se place
-       juste après les boutons de fenêtre (≈ 78 px) et s'aligne sur eux. */
-    --tb-h: 42px;
-    --tb-left: 10px;
-    --tb-top: 7px;
+    /* Collapsed: the icon rail. */
+    --rail-w: 56px;
+    /* Top of the content pane next to the rail: under the window buttons on macOS (Tauri), which
+       are wider than the rail. */
+    --rail-top: 8px;
     --slide: 200ms;
     position: relative;
     height: 100%;
@@ -456,7 +461,7 @@
     isolation: isolate;
     overflow: hidden;
   }
-  :global(html.native-vibrancy) .shell { --tb-h: 38px; --tb-left: 78px; --tb-top: 2px; }
+  :global(html.native-vibrancy) .shell { --rail-top: 30px; }
   /* Grain imperceptible sur la grande surface sombre. */
   .shell::before {
     content: '';
@@ -483,41 +488,21 @@
     padding: 0 10px 12px;
     border-radius: 0;
     background-color: transparent;
-    transition:
-      transform var(--slide) var(--ease-out),
-      opacity var(--slide) var(--ease-out),
-      top var(--slide) var(--ease-out),
-      left var(--slide) var(--ease-out),
-      bottom var(--slide) var(--ease-out),
-      border-radius var(--slide) var(--ease-out),
-      box-shadow var(--slide) var(--ease-out),
-      background-color var(--slide) var(--ease-out),
-      visibility 0s;
+    transition: width var(--slide) var(--ease-out);
   }
-  /* Réduite : la barre sort par la gauche en fondu, puis devient invisible (ni focus, ni lecteur d'écran). */
-  .collapsed .side {
+  /* Narrow window: the full sidebar over the content, until closed. */
+  .side.overlay {
     top: 8px;
     left: 8px;
     bottom: 8px;
     border-radius: 14px;
     background-color: var(--peek-bg);
     box-shadow: var(--peek-shadow);
-    transform: translateX(calc(-100% - 20px));
-    opacity: 0;
-    visibility: hidden;
-    transition-property: transform, opacity, visibility;
-    transition-delay: 0s, 0s, var(--slide);
-  }
-  /* Aperçu : panneau flottant par-dessus le contenu. */
-  .collapsed .side.peek {
-    transform: none;
-    opacity: 1;
-    visibility: visible;
-    transition-delay: 0s;
     -webkit-backdrop-filter: blur(24px) saturate(170%);
     backdrop-filter: blur(24px) saturate(170%);
+    animation: overlay-in var(--slide) var(--ease-out);
   }
-  .side.peek::after {
+  .side.overlay::after {
     /* Liseré lumineux du verre */
     content: '';
     position: absolute;
@@ -526,6 +511,7 @@
     box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.06);
     pointer-events: none;
   }
+  @keyframes overlay-in { from { opacity: 0; transform: translateX(-12px); } }
 
   .drag { height: 22px; flex: none; }
   .brand {
@@ -538,7 +524,7 @@
   }
   .logo { color: #eef0f6; display: flex; filter: drop-shadow(0 1px 6px color-mix(in srgb, var(--side-accent) 25%, transparent)); }
   .name { font: 600 15px/1 var(--font-display); letter-spacing: -0.01em; flex: 1; color: #f3f4f8; }
-  .collapse, .tb-btn {
+  .collapse {
     border: 0;
     background: transparent;
     color: var(--side-text-3);
@@ -550,8 +536,8 @@
     flex: none;
     transition: background var(--t-fast) var(--ease), color var(--t-fast) var(--ease), transform var(--t-fast) var(--ease);
   }
-  .collapse:hover, .tb-btn:hover { background: var(--side-hover); color: var(--side-text); }
-  .collapse:active, .tb-btn:active { transform: scale(0.94); background: var(--side-active); }
+  .collapse:hover { background: var(--side-hover); color: var(--side-text); }
+  .collapse:active { transform: scale(0.94); background: var(--side-active); }
 
   .cmdk {
     display: flex;
@@ -641,7 +627,7 @@
   .item.new-note .kbd-hint { color: var(--side-text); }
   .kbd-hint { font-size: 11px; color: var(--side-text); opacity: 0; transition: opacity var(--t-fast) var(--ease); font-variant-numeric: tabular-nums; }
   .item:hover .kbd-hint { opacity: 1; }
-  .item:focus-visible, .subitem:focus-visible, .collapse:focus-visible, .live-card:focus-visible, .start:focus-visible, .cmdk:focus-visible, .tb-btn:focus-visible, .tb-live:focus-visible {
+  .item:focus-visible, .subitem:focus-visible, .collapse:focus-visible, .live-card:focus-visible, .start:focus-visible, .cmdk:focus-visible {
     outline: 2px solid var(--side-accent);
     outline-offset: 1px;
   }
@@ -743,54 +729,45 @@
   .stopsq { width: 10px; height: 10px; border-radius: 2.5px; background: currentColor; }
   .start:disabled { opacity: 0.5; }
 
-  /* ---------- Mode réduit : barre de titre, bord sensible ---------- */
-  .titlebar {
+  /* ---------- Collapsed: icon rail ---------- */
+  /* The labels are clipped while the width changes (only then: expanded, the glow of « Démarrer
+     l’écoute » and of the live card goes past the sidebar's padding). */
+  .side.rail, .side.resizing { overflow: clip; }
+  .side.rail { width: var(--rail-w); padding: 0 8px 12px; }
+  /* The sections scroll vertically without a scrollbar: a 10 px one would leave less than an
+     icon's width and scroll the rail sideways. The wheel and the focus still scroll it. */
+  .rail .nav { overflow-x: hidden; scrollbar-width: none; }
+  .rail .nav::-webkit-scrollbar { display: none; }
+  .rail .logo, .rail .name, .rail kbd, .rail .kbd-hint, .rail .side-label, .rail .recents, .rail .sub { display: none; }
+  /* The labels still name the links and buttons for screen readers. */
+  .rail .grow, .rail .upd .ellipsis, .rail .start .start-label {
     position: absolute;
-    top: 0;
-    left: 0;
-    right: 0;
-    height: var(--tb-h);
-    display: flex;
-    align-items: flex-start;
-    gap: 4px;
-    padding: var(--tb-top) 12px 0 var(--tb-left);
-    z-index: 2;
-    animation: tb-in 220ms var(--ease-out) both;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
   }
-  .tb-btn { color: var(--side-text-2); }
-  .tb-live {
-    display: inline-flex;
-    align-items: center;
-    gap: 7px;
-    height: 26px;
-    max-width: 340px;
-    margin: 1px 0 0 6px;
-    padding: 0 10px;
-    border-radius: var(--r-pill);
-    font-size: 12px;
-    font-weight: 500;
-    color: var(--side-text);
-    text-decoration: none;
-    background: rgba(255, 255, 255, 0.06);
-    box-shadow: inset 0 0 0 1px var(--side-line);
-    transition: background var(--t-fast) var(--ease);
+  .rail .brand { justify-content: center; padding: 0; }
+  .rail .collapse { width: 40px; height: 36px; }
+  .rail .cmdk, .rail .live-card, .rail .item, .rail .upd, .rail .start {
+    justify-content: center;
+    width: 40px;
+    height: 36px;
+    padding: 0;
+    gap: 0;
   }
-  .tb-live:hover { background: rgba(255, 255, 255, 0.1); }
-  .tb-live.rec { background: rgba(255, 99, 105, 0.12); box-shadow: inset 0 0 0 1px rgba(255, 99, 105, 0.26); }
-  .tb-live.rec .dot.live, .tb-live.rec .dot.live::after { background: #ff6b70; }
-  .tb-live .dot { width: 7px; height: 7px; }
-  .tb-live.offer { color: color-mix(in srgb, var(--side-accent) 50%, var(--side-accent-text)); background: color-mix(in srgb, var(--side-accent) 12%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--side-accent) 22%, transparent); }
-  .tb-time { color: #ffb1b4; font-weight: 600; }
-  @keyframes tb-in { from { opacity: 0; transform: translateX(-6px); } }
+  .rail .cmdk { color: var(--side-text); }
+  .rail .cmdk :global(.icon) { opacity: 0.66; }
+  .rail .live-card { margin: 0 0 8px; }
+  .rail .lc-ic { width: 24px; height: 24px; }
+  /* Listening dot and pending requests count: small badges on the « En direct » icon. */
+  .rail .item .small-dot { position: absolute; top: 7px; right: 8px; }
+  .rail .item .count { position: absolute; top: 2px; right: 0; min-width: 16px; height: 16px; padding: 0 4px; font-size: 10px; }
+  .rail .foot { align-items: center; }
 
-  .edge {
-    position: absolute;
-    z-index: 25;
-    top: 0;
-    left: 0;
-    bottom: 0;
-    width: 8px;
-  }
+  .rail-drag { position: absolute; z-index: 2; top: 0; left: var(--rail-w); right: 0; height: var(--rail-top); }
 
   /* ---------- Contenu ---------- */
   .content {
@@ -810,7 +787,7 @@
     view-transition-name: content;
     transition: left var(--slide) var(--ease-out), top var(--slide) var(--ease-out);
   }
-  .collapsed .content { left: 8px; top: var(--tb-h); }
+  .collapsed .content { left: var(--rail-w); top: var(--rail-top); }
   .view { height: 100%; }
   /* Sans View Transitions : simple fondu au changement de section. */
   :global(html:not(.vt)) .view { animation: view-in 180ms var(--ease-out) both; }

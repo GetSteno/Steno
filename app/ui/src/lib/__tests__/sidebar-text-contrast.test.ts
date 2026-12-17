@@ -73,7 +73,8 @@ function restBackgrounds(vars: Record<string, string>): Record<string, Rgb> {
   for (const s of stops) out[`gradient stop ${s}`] = hex(s);
   // Worst case of the indigo glow: its full strength over the lightest (top) stop.
   out[`top stop under the glow`] = over(rgba(glow), hex(stops[0]));
-  // Collapsed sidebar: the floating "peek" panel over the content pane or the window background.
+  // Narrow window: the full sidebar open over the content pane or the window background (the
+  // collapsed icon rail itself sits on the sidebar background, checked above).
   for (const under of ['surface', 'bg']) out[`peek over --${under}`] = over(token(vars, 'peek-bg'), hex(vars[under]));
   return out;
 }
