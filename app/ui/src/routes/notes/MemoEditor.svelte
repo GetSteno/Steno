@@ -261,6 +261,9 @@
   }
 
   async function explainConfidential() {
+    // A save that ends after the editor is gone: nothing shows the reason any more, so the body is
+    // neither copied nor scanned.
+    if (destroyed) return;
     const run = ++citedRun;
     const self = saver.id;
     const refs = memo?.confidential && !lockedByProject ? scanReferences(bodyText()).filter((r) => r.ref.kind !== 'person' && !(r.ref.kind === 'note' && r.ref.target === String(self))) : [];

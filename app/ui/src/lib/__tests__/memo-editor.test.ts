@@ -276,8 +276,28 @@ describe('Note editor', () => {
     const c = await edit(1);
     typeIn(titleField(), 'Atelier du jeudi matin');
     await leave(c);
-    expect(mocks.updateMemo).toHaveBeenCalledWith(1, expect.objectContaining({ title: 'Atelier du jeudi matin' }));
+    expect(mocks.updateMemo).toHaveBeenCalledExactlyOnceWith(1, { title: 'Atelier du jeudi matin' });
     expect(mocks.deleteMemo).not.toHaveBeenCalled();
+  });
+
+  it('leaving right after typing in the body still saves the body', async () => {
+    const c = await edit(1);
+    typeInBody('Un atelier court, salle Nova');
+    await leave(c);
+    expect(mocks.updateMemo).toHaveBeenCalledExactlyOnceWith(1, { body: 'Un atelier court, salle Nova' });
+    expect(mocks.deleteMemo).not.toHaveBeenCalled();
+  });
+
+  it('a body saved after leaving does not look for confidential references again', async () => {
+    mocks.resolveLinks.mockImplementation(async (links: LinkRef[]) => links.map((r) => resolved(r, { confidential: true })));
+    stored = memo({ confidential: true, body: 'Voir [Revue](steno:meeting/m1).' });
+    const c = await edit(1);
+    await settle(200);
+    const asked = mocks.resolveLinks.mock.calls.length;
+    typeInBody('Voir [Revue](steno:meeting/m1) et [Bilan](steno:meeting/m3).');
+    await leave(c);
+    expect(mocks.updateMemo).toHaveBeenCalledExactlyOnceWith(1, { body: 'Voir [Revue](steno:meeting/m1) et [Bilan](steno:meeting/m3).' });
+    expect(mocks.resolveLinks).toHaveBeenCalledTimes(asked);
   });
 
   it('closing the window within 400 ms saves the note', async () => {
