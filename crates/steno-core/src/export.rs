@@ -193,11 +193,68 @@ pub(crate) fn memo_markdown(db: &Db, id: i64, lang: &str) -> Result<String> {
         out.push_str(&info.join(" · "));
         out.push_str("\n\n");
     }
-    out.push_str(&m.body);
+    out.push_str(&render_memo_body(db, &m.body, lang, LinkRendering::Export, !m.confidential)?);
     if !out.ends_with('\n') {
         out.push('\n');
     }
     Ok(out)
+}
+
+/// Where a note's references are rendered: a file the user asked for, or what an agent reads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LinkRendering {
+    /// Plain text: the target's current title, no address.
+    Export,
+    /// A link `[title](steno:...)` an agent can follow with the MCP tools.
+    Mcp,
+}
+
+/// A note's body with its references (`steno:` links, embeds too) rendered for `to`; the rest is
+/// unchanged. One lookup for the distinct references that are not people. A person is its typed
+/// label only, never looked up (people are not confidential, and have no address in an export).
+/// A target that is gone reads as its typed label (`Export`: followed by « (supprimé) »). A target
+/// that is confidential now never shows its title in a public note (`note_public`; the core keeps
+/// that from happening, this is the second wall); the export of a confidential note may show it.
+pub fn render_memo_body(db: &Db, body: &str, lang: &str, to: LinkRendering, note_public: bool) -> Result<String> {
+    use crate::inbound::links;
+    use crate::model::{LinkKind, LinkRef, LinkStatus, ResolvedLink};
+    let refs = links::references(body);
+    if refs.is_empty() {
+        return Ok(body.to_string());
+    }
+    let mut distinct: Vec<LinkRef> = Vec::new();
+    for r in refs.iter().filter(|r| r.link.kind != LinkKind::Person) {
+        if !distinct.contains(&r.link) {
+            distinct.push(r.link.clone());
+        }
+    }
+    let looked_up = if distinct.is_empty() { Vec::new() } else { db.lookup_links(&distinct)? };
+    let resolved: HashMap<&LinkRef, &ResolvedLink> = distinct.iter().zip(looked_up.iter()).collect();
+    Ok(links::rewrite_references(body, |r| {
+        let label = r.label.as_str();
+        let Some(found) = resolved.get(&r.link) else { return label.to_string() };
+        let hidden = found.confidential && note_public;
+        match (found.status, to) {
+            (LinkStatus::Deleted, LinkRendering::Export) => format!("{label} ({})", crate::i18n::tr(lang, "supprimé", "deleted")),
+            (LinkStatus::Deleted, LinkRendering::Mcp) => label.to_string(),
+            (LinkStatus::Found, _) if hidden => label.to_string(),
+            (LinkStatus::Found, LinkRendering::Export) => found.title.clone().unwrap_or_else(|| label.to_string()),
+            (LinkStatus::Found, LinkRendering::Mcp) => {
+                format!("[{}]({})", links::escape_label(found.title.as_deref().unwrap_or(label)), links::address(&r.link))
+            }
+            (LinkStatus::NotInReport, LinkRendering::Mcp) if !hidden => match &found.meeting_id {
+                Some(m) => format!("[{}](steno:meeting/{m})", links::escape_label(label)),
+                None => label.to_string(),
+            },
+            (LinkStatus::NotInReport, _) => label.to_string(),
+        }
+    }))
+}
+
+/// The first non-empty line of a note's text, its references read as their labels (no address),
+/// for lists.
+pub fn memo_first_line(body: &str) -> String {
+    memo_text_title("", body).unwrap_or_default()
 }
 
 /// The markdown export of a meeting (`segments`: its transcript without asides or echoes). With
@@ -594,6 +651,64 @@ mod tests {
         assert!(memo_markdown(db, empty.id, "fr").unwrap().starts_with("# Note du "));
         assert!(memo_markdown(db, empty.id, "en").unwrap().starts_with("# Note of "));
         assert_eq!(memo_markdown(db, 9999, "fr").unwrap_err().to_string(), "note introuvable");
+    }
+
+    fn meeting_row(core: &crate::core::Core, id: &str, title: &str) {
+        core.db()
+            .insert_meeting(&crate::model::Meeting {
+                id: id.into(),
+                title: Some(title.into()),
+                title_source: Some("user".into()),
+                started_at: "2026-03-12T10:00:00+01:00".into(),
+                ended_at: None,
+                status: "done".into(),
+                confidential: false,
+                agent_provider: None,
+                agent_session_id: None,
+                correlation: None,
+                call_app: None,
+                project_id: None,
+            })
+            .unwrap();
+    }
+
+    #[test]
+    fn export_turns_references_into_current_titles() {
+        let core = crate::core::Core::new(Db::open_in_memory().unwrap(), Default::default()).unwrap();
+        meeting_row(&core, "m1", "Ancien titre");
+        let old = core
+            .create_memo(crate::core::MemoInput { title: Some("Ancienne note".into()), body: Some("x".into()), ..Default::default() })
+            .unwrap();
+        let body =
+            format!("Voir [Ancien titre](steno:meeting/m1), [Inès](steno:person/in%C3%A8s) et [Ancienne note](steno:note/{}).", old.id);
+        let note =
+            core.create_memo(crate::core::MemoInput { title: Some("Suivi".into()), body: Some(body), ..Default::default() }).unwrap();
+        core.rename_meeting("m1", "Point budget Cygne").unwrap();
+        core.delete_memo(old.id).unwrap();
+        let db = core.db();
+        let fr = memo_markdown(db, note.id, "fr").unwrap();
+        assert!(fr.contains("Voir Point budget Cygne, Inès et Ancienne note (supprimé)."), "{fr}");
+        let en = memo_markdown(db, note.id, "en").unwrap();
+        assert!(en.contains("Ancienne note (deleted)."), "{en}");
+        assert!(!fr.contains("steno:") && !en.contains("steno:"));
+    }
+
+    #[test]
+    fn export_of_a_public_note_never_shows_a_confidential_title() {
+        let core = crate::core::Core::new(Db::open_in_memory().unwrap(), Default::default()).unwrap();
+        meeting_row(&core, "m1", "Point budget Cygne");
+        let note = core
+            .create_memo(crate::core::MemoInput {
+                title: Some("Suivi".into()),
+                body: Some("[Réunion budget](steno:meeting/m1)".into()),
+                ..Default::default()
+            })
+            .unwrap();
+        assert!(!note.confidential);
+        // Behind the core's back: the note stays public.
+        core.db().with(|c| c.execute("UPDATE meetings SET confidential=1 WHERE id='m1'", [])).unwrap();
+        let out = memo_markdown(core.db(), note.id, "fr").unwrap();
+        assert!(out.contains("Réunion budget") && !out.contains("Point budget Cygne") && !out.contains("steno:"), "{out}");
     }
 
     fn seg(t0: f64, t1: f64, speaker: &str, text: &str) -> Segment {

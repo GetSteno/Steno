@@ -116,7 +116,6 @@ pub(crate) fn checked_link(r: &LinkRef) -> bool {
     parse_address(&address(r)).as_ref() == Some(r)
 }
 
-#[cfg_attr(not(test), expect(dead_code, reason = "first used by the commands of the references work"))]
 /// Puts a backslash before `\`, `[` and `]`.
 pub(crate) fn escape_label(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
