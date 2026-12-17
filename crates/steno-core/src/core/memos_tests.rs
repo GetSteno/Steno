@@ -5,7 +5,7 @@
 use super::Core;
 use super::memos::MemoInput;
 use crate::Db;
-use crate::events::CoreEvent;
+use crate::events::{CoreEvent, MemoChangeKind, MemosChanged};
 use crate::model::*;
 
 fn core() -> Core {
@@ -112,17 +112,18 @@ fn project_changes_that_touch_notes_emit_steno_memos() {
         core.create_memo(MemoInput { project_id: Some(Some(p)), ..input("Idée", "x") }).unwrap();
     }
     wire(&mut rx);
-    let memos = |rx: &mut tokio::sync::broadcast::Receiver<CoreEvent>| wire(rx).iter().filter(|e| *e == "steno://memos").count();
+    // Several notes changed: one bare event, the lists read again.
+    let many = [MemosChanged::many()];
 
     core.set_project_settings(hublot, &ProjectSettings { confidential: true, ..Default::default() }).unwrap();
-    assert_eq!(memos(&mut rx), 1, "made confidential");
+    assert_eq!(memo_events(&mut rx), many, "made confidential");
     core.merge_projects(nova, atlas).unwrap();
-    assert_eq!(memos(&mut rx), 1, "merged");
+    assert_eq!(memo_events(&mut rx), many, "merged");
     core.delete_project(atlas, false).unwrap();
-    assert_eq!(memos(&mut rx), 1, "deleted");
+    assert_eq!(memo_events(&mut rx), many, "deleted");
     let out = core.delete_projects(&[cygne], false).unwrap();
     assert_eq!(out.deleted, [cygne]);
-    assert_eq!(memos(&mut rx), 1, "bulk deleted");
+    assert_eq!(memo_events(&mut rx), many, "bulk deleted");
     // The notes are still there, without a project.
     let all = core.list_memos(&MemoFilter::default()).unwrap();
     assert_eq!(all.len(), 4);
@@ -136,12 +137,12 @@ fn update_leaves_absent_fields_alone() {
     let m = core.create_memo(MemoInput { project_id: Some(Some(p)), ..input("Idée", "Trois écrans") }).unwrap();
     core.set_memo_tags(m.id, &["recrutement".to_string()]).unwrap();
     let after = core.update_memo(m.id, MemoInput { title: Some("Idée Nova".into()), ..Default::default() }).unwrap();
-    assert_eq!((after.title.as_str(), after.body.as_str()), ("Idée Nova", "Trois écrans"));
+    assert_eq!((after.title.as_str(), core.memo(m.id).unwrap().body.as_str()), ("Idée Nova", "Trois écrans"));
     assert_eq!(after.project_id, Some(p));
     assert!(!after.confidential);
     assert_eq!(after.tags, ["recrutement"]);
     let after = core.update_memo(m.id, MemoInput { body: Some("Deux écrans".into()), ..Default::default() }).unwrap();
-    assert_eq!((after.title.as_str(), after.body.as_str()), ("Idée Nova", "Deux écrans"));
+    assert_eq!((after.title.as_str(), core.memo(m.id).unwrap().body.as_str()), ("Idée Nova", "Deux écrans"));
 }
 
 #[test]
@@ -368,4 +369,226 @@ fn fts_syntax_in_the_query_does_not_fail() {
     for q in ["", "\"", "(*)", ":-"] {
         assert!(core.db().search(q, 100).unwrap().is_empty(), "{q:?}");
     }
+}
+
+#[test]
+fn summaries_page_by_50_by_default_and_200_at_most() {
+    let core = core();
+    for n in 0..259 {
+        core.create_memo(input(&format!("Note {n}"), "x")).unwrap();
+    }
+    let linked = core.create_memo(input("Suivi", "x\n[Suite](steno:meeting/m1)")).unwrap();
+    let page = core.list_memo_summaries(&MemoFilter::default()).unwrap();
+    assert_eq!(page.memos.len(), 50);
+    assert_eq!(page.total, 260);
+    let last = page.memos.last().unwrap();
+    assert_eq!(page.next, Some(MemoCursor { updated_at: last.updated_at.clone(), id: last.id }));
+    let wide = core.list_memo_summaries(&MemoFilter { limit: Some(500), ..Default::default() }).unwrap();
+    assert_eq!((wide.memos.len(), wide.total), (200, 260));
+    assert!(wide.next.is_some());
+    // Below 1 reads as 1.
+    assert_eq!(core.list_memo_summaries(&MemoFilter { limit: Some(0), ..Default::default() }).unwrap().memos.len(), 1);
+    let s = wide.memos.iter().find(|m| m.id == linked.id).unwrap();
+    assert_eq!((s.first_line.as_str(), s.excerpt.as_str()), ("x", "Suite"));
+    // The last page has no next one.
+    let rest = core.list_memo_summaries(&MemoFilter { limit: Some(200), after: wide.next.clone(), ..Default::default() }).unwrap();
+    assert_eq!((rest.memos.len(), rest.next), (60, None));
+}
+
+#[test]
+fn a_ranked_search_puts_the_best_match_first_and_stops_at_200() {
+    let core = core();
+    let best = core.create_memo(input("Brindille", "brindille, encore brindille")).unwrap();
+    let other = core.create_memo(input("Atelier", "une brindille")).unwrap();
+    let third = core.create_memo(input("Budget", "rien à voir, puis brindille au bout d'une longue phrase sans rapport")).unwrap();
+    set_updated(&core, best.id, "2026-12-01T09:00:00Z");
+    set_updated(&core, other.id, "2026-12-02T09:00:00Z");
+    set_updated(&core, third.id, "2026-12-03T09:00:00Z");
+    let ranked = |f: MemoFilter| core.list_memo_summaries(&MemoFilter { ranked: true, ..f }).unwrap();
+    let page = ranked(MemoFilter { query: Some("brindille".into()), ..Default::default() });
+    assert_eq!(page.memos.first().map(|m| m.id), Some(best.id), "the oldest is the best match");
+    assert_eq!((page.memos.len(), page.total, page.next), (3, 3, None));
+    // Not ranked: most recently changed first.
+    let recent = core.list_memo_summaries(&MemoFilter { query: Some("brindille".into()), ..Default::default() }).unwrap();
+    assert_eq!(recent.memos.iter().map(|m| m.id).collect::<Vec<_>>(), [third.id, other.id, best.id]);
+
+    for n in 0..247 {
+        core.create_memo(input(&format!("Copeau {n}"), "brindille")).unwrap();
+    }
+    let page = ranked(MemoFilter { query: Some("brindille".into()), limit: Some(50), ..Default::default() });
+    assert_eq!((page.memos.len(), page.total, page.next), (200, 250, None));
+}
+
+/// A ranked search runs one full-text match for its page and its total (#1111): it gives exactly
+/// what the page query and the count gave, order, summaries and total, with every filter, broad
+/// prefixes, confidential notes and projects included.
+#[test]
+fn a_ranked_search_gives_the_page_and_total_of_two_queries() {
+    let core = core();
+    let open = project(&core, "Hublot", false);
+    let secret = project(&core, "Cygne", true);
+    let words = ["brindille", "nouvelle", "notre", "noyau", "budget", "recette", "nombre", "atelier"];
+    for n in 0..300usize {
+        let body = format!(
+            "Point {n} : {} {} {}\nsuite {}",
+            words[n % words.len()],
+            words[(n * 3) % words.len()],
+            words[(n * 5 + 1) % words.len()],
+            words[(n * 7 + 2) % words.len()].repeat(1 + n % 3)
+        );
+        let project_id = match n % 5 {
+            0 => Some(open),
+            1 => Some(secret),
+            _ => None,
+        };
+        let title = if n % 4 == 0 { String::new() } else { format!("Note {n}") };
+        let memo =
+            core.create_memo(MemoInput { project_id: Some(project_id), confidential: Some(n % 7 == 0), ..input(&title, &body) }).unwrap();
+        if n % 3 == 0 {
+            core.set_memo_tags(memo.id, &["suivi".into()]).unwrap();
+        }
+        // Equal updated_at for some, so ties are broken by id as well.
+        set_updated(&core, memo.id, &format!("2026-12-{:02}T09:00:00Z", 1 + n % 20));
+    }
+    let filters = [
+        MemoFilter::default(),
+        MemoFilter { project_id: Some(open), ..Default::default() },
+        MemoFilter { no_project: true, ..Default::default() },
+        MemoFilter { public_only: true, ..Default::default() },
+        MemoFilter { tag: Some("Suivi".into()), ..Default::default() },
+        MemoFilter { created_from: Some("2000-01-01T00:00:00Z".into()), ..Default::default() },
+    ];
+    for q in ["n", "no", "brindille", "point 4", "budget recette", "zzz", "!!"] {
+        for f in &filters {
+            let f = MemoFilter { query: Some(q.into()), ranked: true, ..f.clone() };
+            let page = core.list_memo_summaries(&f).unwrap();
+            let expected = core.db().list_memo_summaries(&MemoFilter { limit: Some(200), ..f.clone() }).unwrap();
+            assert_eq!(page.memos, expected, "{q} {f:?}");
+            assert_eq!(page.total, core.db().count_memos(&f).unwrap(), "{q} {f:?}");
+            assert_eq!(page.next, None);
+        }
+    }
+    let broad = core.list_memo_summaries(&MemoFilter { query: Some("n".into()), ranked: true, ..Default::default() }).unwrap();
+    assert_eq!((broad.memos.len(), broad.total), (200, 300));
+}
+
+#[test]
+fn an_invalid_created_from_is_refused() {
+    let core = core();
+    let err = core.list_memo_summaries(&MemoFilter { created_from: Some("hier".into()), ..Default::default() }).unwrap_err().to_string();
+    assert!(err.contains("createdFrom"), "{err}");
+    assert_eq!(crate::i18n_messages::localize("en", &err), "invalid argument “createdFrom”: RFC 3339 date expected");
+    assert!(core.list_memo_summaries(&MemoFilter { created_from: Some("2026-12-17T00:00:00+01:00".into()), ..Default::default() }).is_ok());
+}
+
+/// The `steno://memos` payloads sent since the last call.
+fn memo_events(rx: &mut tokio::sync::broadcast::Receiver<CoreEvent>) -> Vec<MemosChanged> {
+    std::iter::from_fn(|| rx.try_recv().ok())
+        .filter_map(|e| match e {
+            CoreEvent::Memos(c) => Some(c),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn each_write_says_what_changed() {
+    let core = core();
+    let mut rx = core.subscribe();
+    let m = core.create_memo(input("Idée Hublot", "Trois écrans")).unwrap();
+    let events = memo_events(&mut rx);
+    assert_eq!(events.len(), 1, "create: {events:?}");
+    assert_eq!((events[0].id, events[0].change), (Some(m.id), MemoChangeKind::Body));
+    let created = events[0].memo.clone().unwrap();
+    assert_eq!((created.id, created.first_line.as_str()), (m.id, "Trois écrans"));
+
+    let up = core.update_memo(m.id, MemoInput { title: Some("Idée Nova".into()), ..Default::default() }).unwrap();
+    let events = memo_events(&mut rx);
+    assert_eq!(events, [MemosChanged::one(up.clone(), MemoChangeKind::Meta)], "title only");
+    assert_eq!(up.title, "Idée Nova");
+
+    let up = core.update_memo(m.id, MemoInput { body: Some("Deux salles".into()), ..Default::default() }).unwrap();
+    assert_eq!(memo_events(&mut rx), [MemosChanged::one(up.clone(), MemoChangeKind::Body)], "body");
+    assert_eq!(up.first_line, "Deux salles");
+
+    core.set_memo_tags(m.id, &["Budget".to_string()]).unwrap();
+    let events = memo_events(&mut rx);
+    assert_eq!(events.len(), 1, "tags: {events:?}");
+    assert_eq!(events[0].change, MemoChangeKind::Meta);
+    assert_eq!(events[0].memo.as_ref().map(|s| s.tags.clone()), Some(vec!["Budget".to_string()]));
+
+    // An update that changes nothing says nothing.
+    core.update_memo(m.id, MemoInput { title: Some("Idée Nova".into()), body: Some("Deux salles".into()), ..Default::default() }).unwrap();
+    core.update_memo(m.id, MemoInput::default()).unwrap();
+    assert!(memo_events(&mut rx).is_empty(), "no-op update");
+
+    core.delete_memo(m.id).unwrap();
+    assert_eq!(memo_events(&mut rx), [MemosChanged { id: Some(m.id), change: MemoChangeKind::Deleted, memo: None }]);
+}
+
+#[test]
+fn a_save_that_flags_other_notes_also_says_many() {
+    let core = core();
+    let secret = core.create_memo(MemoInput { confidential: Some(true), ..input("Salaires", "Grille 2027") }).unwrap();
+    let b = core.create_memo(input("Plan", "Trois écrans")).unwrap();
+    let a = core.create_memo(input("Suivi", &format!("Voir [Plan](steno:note/{})", b.id))).unwrap();
+    assert!(!core.memo(a.id).unwrap().confidential);
+    let mut rx = core.subscribe();
+    let up = core
+        .update_memo(b.id, MemoInput { body: Some(format!("Voir [Salaires](steno:note/{})", secret.id)), ..Default::default() })
+        .unwrap();
+    assert!(up.confidential && core.memo(a.id).unwrap().confidential);
+    assert_eq!(memo_events(&mut rx), [MemosChanged::one(up, MemoChangeKind::Body), MemosChanged::many()]);
+}
+
+#[test]
+fn a_new_note_that_flags_other_notes_also_says_many() {
+    let core = core();
+    // A note that cites the id the note after it will get (typed ahead).
+    let first = core.create_memo(input("Brouillon", "x")).unwrap().id;
+    let next = first + 2;
+    let citer = core.create_memo(input("Suivi", &format!("Voir [Plan](steno:note/{next})"))).unwrap();
+    assert_eq!(citer.id, first + 1);
+    let mut rx = core.subscribe();
+    let secret = core.create_memo(MemoInput { confidential: Some(true), ..input("Salaires", "Grille 2027") }).unwrap();
+    assert_eq!(secret.id, next);
+    assert!(core.memo(citer.id).unwrap().confidential);
+    let events = memo_events(&mut rx);
+    assert_eq!(events.len(), 2, "{events:?}");
+    assert_eq!((events[0].id, events[0].change), (Some(secret.id), MemoChangeKind::Body));
+    assert_eq!(events[1], MemosChanged::many());
+}
+
+/// A meeting or a project created already confidential flags the notes that cited its id ahead
+/// (`links::spread`): the lists are told, as for any change to several notes. Nothing is said when
+/// no note was flagged.
+#[test]
+fn creating_a_confidential_meeting_that_flags_notes_says_many() {
+    let core = core();
+    let mut s = core.settings();
+    s.privacy.excluded_titles = vec!["salaires".into()];
+    core.save_settings(s).unwrap();
+    // The id a planned meeting gets: its local start, then its title.
+    let at = "2027-01-04T09:00:00Z";
+    let local = at.parse::<jiff::Timestamp>().unwrap().to_zoned_datetime(jiff::tz::TimeZone::system());
+    let meeting = format!("{}-salaires-2027", local.strftime("%Y-%m-%d-%H%M"));
+    let citer = core.create_memo(input("Suivi", &format!("Voir [la grille](steno:action/{meeting}/1)"))).unwrap();
+    let mut rx = core.subscribe();
+    let planned = core.plan_meeting("Salaires 2027", at, None).unwrap();
+    assert_eq!((planned.id.as_str(), planned.confidential), (meeting.as_str(), true));
+    assert!(core.memo(citer.id).unwrap().confidential);
+    assert_eq!(memo_events(&mut rx), [MemosChanged::many()], "a confidential meeting that flags a note");
+    core.plan_meeting("Salaires 2028", "2028-01-04T09:00:00Z", None).unwrap();
+    assert!(memo_events(&mut rx).is_empty(), "a confidential meeting no note cites");
+
+    // A project: a note cites the id the next one will get.
+    let next = project(&core, "Hublot", false) + 1;
+    let citer = core.create_memo(input("Plan", &format!("Voir [Cygne](steno:project/{next})"))).unwrap();
+    memo_events(&mut rx);
+    let cygne = core.import_project("name = \"Cygne\"\nconfidential = true\n").unwrap().project;
+    assert_eq!((cygne.id, cygne.confidential), (next, true));
+    assert!(core.memo(citer.id).unwrap().confidential);
+    assert_eq!(memo_events(&mut rx), [MemosChanged::many()], "a confidential project that flags a note");
+    core.import_project("name = \"Atlas\"\nconfidential = true\n").unwrap();
+    assert!(memo_events(&mut rx).is_empty(), "a confidential project no note cites");
 }

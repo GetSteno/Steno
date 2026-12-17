@@ -11,6 +11,7 @@ mod links;
 mod maintenance;
 mod meeting_audio;
 mod meetings;
+mod memo_lines;
 pub(crate) mod memos;
 mod merges;
 mod people;
@@ -89,6 +90,7 @@ pub(crate) const MIGRATIONS: &[&str] = &[
     include_str!("migrations/032_memos.sql"),
     include_str!("migrations/033_summary_sources.sql"),
     include_str!("migrations/034_memo_links.sql"),
+    include_str!("migrations/035_memo_bodies.sql"),
 ];
 
 fn migrations() -> Migrations<'static> {
@@ -108,6 +110,27 @@ impl std::fmt::Debug for Db {
     }
 }
 
+/// The SQL functions the core's queries call, on every connection it opens (written, read-only,
+/// in memory):
+/// - `steno_link_score(query, key)`: [`crate::core::LinkQuery::score`] of the normalized `key` for
+///   the typed `query` (`0` an exact match, `1` one typo, `NULL` no match or a `NULL` key; a `NULL`
+///   query is an empty one). The parsed query is kept for the whole statement (SQLite's auxiliary
+///   data on a constant argument), so a scan does not parse it again for each row.
+fn register_functions(conn: &Connection) -> Result<()> {
+    use rusqlite::functions::FunctionFlags;
+    conn.create_scalar_function(
+        "steno_link_score",
+        2,
+        FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC | FunctionFlags::SQLITE_INNOCUOUS,
+        |ctx| {
+            let query = ctx.get_or_create_aux(0, |q| q.as_str_or_null().map(|q| crate::core::LinkQuery::new(q.unwrap_or_default())))?;
+            let Some(key) = ctx.get_raw(1).as_str_or_null()? else { return Ok(None) };
+            Ok(query.score(key).map(i64::from))
+        },
+    )?;
+    Ok(())
+}
+
 fn configure(conn: &Connection) -> Result<()> {
     conn.pragma_update(None, "journal_mode", "WAL")?;
     conn.pragma_update(None, "foreign_keys", "ON")?;
@@ -125,6 +148,7 @@ impl Db {
         let existed = path.exists();
         let mut conn = Connection::open(path).with_context(|| format!("impossible d'ouvrir la base {}", path.display()))?;
         configure(&conn)?;
+        register_functions(&conn)?;
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -170,6 +194,7 @@ impl Db {
             .with_context(|| format!("impossible d'ouvrir la base {} en lecture", path.display()))?;
         conn.pragma_update(None, "busy_timeout", 5000)?;
         conn.pragma_update(None, "query_only", "ON")?;
+        register_functions(&conn)?;
         Ok(Db { conn: Arc::new(Mutex::new(conn)), path: Some(path.to_path_buf()) })
     }
 
@@ -182,6 +207,7 @@ impl Db {
     pub fn open_in_memory() -> Result<Db> {
         let mut conn = Connection::open_in_memory()?;
         conn.pragma_update(None, "foreign_keys", "ON")?;
+        register_functions(&conn)?;
         migrations().to_latest(&mut conn)?;
         Ok(Db { conn: Arc::new(Mutex::new(conn)), path: None })
     }

@@ -32,6 +32,7 @@ pub const COMMANDS: &[&str] = &[
     "tag_meetings",
     "list_tags",
     "list_memos",
+    "list_memo_summaries",
     "get_memo",
     "export_memo",
     "create_memo",
@@ -410,6 +411,13 @@ async fn run(core: &Core, cmd: &str, args: Value) -> Result<Value, ApiError> {
         }
         "list_tags" => ok(db.list_tags(true).map_err(e)?),
         "list_memos" => ok(core.list_memos(&a.opt::<MemoFilter>("filter")?.unwrap_or_default()).map_err(e)?),
+        "list_memo_summaries" => {
+            let filter = a.opt::<MemoFilter>("filter")?.unwrap_or_default();
+            if let Some(refusal) = crate::core::invalid_created_from(&filter) {
+                return Err(ApiError::InvalidArgument(refusal.into()));
+            }
+            ok(core.list_memo_summaries(&filter).map_err(e)?)
+        }
         "get_memo" => ok(core.memo(a.get("id")?).map_err(e)?),
         "export_memo" => ok(core.export_memo(a.get("id")?).map_err(e)?),
         "create_memo" => ok(core.create_memo(a.memo_input()?).map_err(e)?),
@@ -970,11 +978,41 @@ mod tests {
         let m = dispatch(&core, "create_memo", json!({ "title": "Idée", "projectId": project })).await.unwrap();
         assert_eq!(m["project_id"], project);
         let m = dispatch(&core, "update_memo", json!({ "id": m["id"], "body": "Trois écrans" })).await.unwrap();
-        assert_eq!((m["project_id"].clone(), m["body"].clone()), (json!(project), json!("Trois écrans")));
+        assert_eq!((m["project_id"].clone(), m["first_line"].clone()), (json!(project), json!("Trois écrans")));
         let m = dispatch(&core, "update_memo", json!({ "id": m["id"], "projectId": null })).await.unwrap();
         assert_eq!(m["project_id"], Value::Null);
         let listed = dispatch(&core, "list_memos", json!({ "filter": { "noProject": true } })).await.unwrap();
         assert_eq!(listed.as_array().map(Vec::len), Some(1));
+    }
+
+    /// `update_memo` answers with the note's summary: its first line, never its body.
+    #[tokio::test]
+    async fn update_memo_returns_a_summary_without_body() {
+        let core = Core::new(crate::Db::open_in_memory().unwrap(), Default::default()).unwrap();
+        let m = dispatch(&core, "create_memo", json!({ "title": "Idée", "body": "Trois écrans" })).await.unwrap();
+        let up = dispatch(&core, "update_memo", json!({ "id": m["id"], "body": "Deux salles\nUn tableau" })).await.unwrap();
+        assert!(up.get("body").is_none(), "{up}");
+        assert_eq!((up["first_line"].clone(), up["excerpt"].clone()), (json!("Deux salles"), json!("Un tableau")));
+        assert_eq!((up["id"].clone(), up["title"].clone()), (m["id"].clone(), json!("Idée")));
+    }
+
+    /// `list_memo_summaries` pages summaries: no body on the wire.
+    #[tokio::test]
+    async fn list_memo_summaries_sends_pages_without_bodies() {
+        let core = Core::new(crate::Db::open_in_memory().unwrap(), Default::default()).unwrap();
+        for title in ["Idée", "Budget"] {
+            dispatch(&core, "create_memo", json!({ "title": title, "body": "Trois écrans" })).await.unwrap();
+        }
+        let page = dispatch(&core, "list_memo_summaries", json!({ "filter": { "limit": 1 } })).await.unwrap();
+        let keys: Vec<&str> = page.as_object().unwrap().keys().map(String::as_str).collect();
+        assert_eq!(keys, ["memos", "next", "total"]);
+        assert_eq!(page["total"], 2);
+        assert!(page["memos"][0].get("body").is_none(), "{page}");
+        assert_eq!(page["memos"][0]["first_line"], "Trois écrans");
+        let next = dispatch(&core, "list_memo_summaries", json!({ "filter": { "limit": 1, "after": page["next"] } })).await.unwrap();
+        assert_ne!(next["memos"][0]["id"], page["memos"][0]["id"]);
+        assert_eq!(next["next"], Value::Null);
+        assert_eq!(dispatch(&core, "list_memo_summaries", json!({})).await.unwrap()["total"], 2);
     }
 
     /// `clearProject: true` takes a note out of its project like `projectId: null`; `false` leaves it.
@@ -1103,6 +1141,7 @@ mod tests {
             ("tag_meetings", json!({ "ids": too_many, "add": ["Revue"] })),
             ("delete_projects", json!({ "ids": [1, 0] })),
             ("delete_projects", json!({ "ids": ["1"] })),
+            ("list_memo_summaries", json!({ "filter": { "createdFrom": "hier" } })),
         ] {
             let err = dispatch(&core, cmd, args.clone()).await.unwrap_err();
             assert!(matches!(err, ApiError::InvalidArgument(_)), "{cmd} {args}: {err:?}");
@@ -1110,6 +1149,9 @@ mod tests {
         let err = dispatch(&core, "delete_meetings", json!({ "ids": ["m1", "../m2"] })).await.unwrap_err().to_string();
         assert_eq!(err, "argument « ids » invalide : identifiant invalide dans ids : « ../m2 »");
         assert!(core.db().get_meeting("m1").unwrap().is_some(), "nothing deleted");
+        let err =
+            dispatch(&core, "list_memo_summaries", json!({ "filter": { "createdFrom": "2026-12-16" } })).await.unwrap_err().to_string();
+        assert_eq!(err, "argument « createdFrom » invalide : date RFC 3339 attendue");
 
         let asked = json!({ "ids": ["m1", "live", "m2", "gone"] });
         let preview = dispatch(&core, "preview_delete_meetings", asked.clone()).await.unwrap();

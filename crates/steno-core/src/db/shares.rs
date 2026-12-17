@@ -125,8 +125,9 @@ pub(super) fn open_project(t: &Transaction<'_>, id: i64) -> Result<bool> {
 
 /// A new meeting with the file's content: done, titled by the user, in the chosen project (which
 /// must exist and not be archived), confidential if asked or if that project is. Its id is made
-/// as for a meeting listened to, from the local time of its start.
-fn create(t: &Transaction<'_>, m: &ImportedMeeting<'_>) -> Result<String> {
+/// as for a meeting listened to, from the local time of its start. Returns its id, and whether
+/// creating it confidential made notes confidential.
+fn create(t: &Transaction<'_>, m: &ImportedMeeting<'_>) -> Result<(String, bool)> {
     let project_confidential = match m.options.project_id {
         Some(p) => open_project(t, p)?,
         None => false,
@@ -138,6 +139,7 @@ fn create(t: &Transaction<'_>, m: &ImportedMeeting<'_>) -> Result<String> {
     if !crate::paths::valid_meeting_id(&id) {
         bail!("identifiant de réunion invalide");
     }
+    let confidential = m.confidential || project_confidential;
     t.execute(
         "INSERT INTO meetings (id, title, title_source, started_at, ended_at, status, confidential, correlation, call_app, project_id) \
          VALUES (?1,?2,'user',?3,?4,'done',?5,?6,?7,?8)",
@@ -146,7 +148,7 @@ fn create(t: &Transaction<'_>, m: &ImportedMeeting<'_>) -> Result<String> {
             title,
             steno_protocol::iso8601(&start),
             s.ended_at.as_deref().map(local_text),
-            (m.confidential || project_confidential) as i64,
+            confidential as i64,
             m.correlation,
             s.call_app,
             m.options.project_id
@@ -157,7 +159,9 @@ fn create(t: &Transaction<'_>, m: &ImportedMeeting<'_>) -> Result<String> {
         "INSERT INTO meeting_shares (meeting_id, share_id, imported_from, imported_at, exported_at) VALUES (?1,?2,?3,?4,?5)",
         params![id, s.share_id, m.manifest.sender, now_iso(), m.manifest.exported_at],
     )?;
-    Ok(id)
+    // A note may already cite an action or a decision of this id (`links::spread`).
+    let flagged = confidential && !super::links::spread(t)?.is_empty();
+    Ok((id, flagged))
 }
 
 /// The check an imported action keeps: the file's (its time in the local zone), unless the
@@ -351,12 +355,13 @@ impl Db {
     /// Imports a shared meeting, in one transaction. A share id already known (the user's own
     /// meeting, or one imported before) writes nothing, unless the file is a newer export of an
     /// imported meeting and `update` is asked: its content is then replaced (the recipient's
-    /// title, project and confidentiality stay). Otherwise a new meeting is created.
+    /// title, project and confidentiality stay). Otherwise a new meeting is created. Also returns
+    /// whether creating it confidential made notes confidential (`links::spread`).
     ///
     /// # Errors
     ///
     /// Fails, writing nothing, when the chosen project does not exist or is archived.
-    pub(crate) fn import_shared_meeting(&self, m: &ImportedMeeting<'_>) -> Result<ImportOutcome> {
+    pub(crate) fn import_shared_meeting(&self, m: &ImportedMeeting<'_>) -> Result<(ImportOutcome, bool)> {
         self.try_tx(|t| import_meeting(t, m))
     }
 
@@ -389,13 +394,19 @@ impl Db {
     /// # Errors
     ///
     /// Fails, writing nothing, when the existing project does not exist or is archived.
-    pub(crate) fn import_shared_project(&self, p: &ImportedProject<'_>) -> Result<ProjectImportOutcome> {
+    ///
+    /// Also returns whether creating the project or a meeting confidential made notes confidential
+    /// (`links::spread`).
+    pub(crate) fn import_shared_project(&self, p: &ImportedProject<'_>) -> Result<(ProjectImportOutcome, bool)> {
         self.try_tx(|t| {
-            let (project_id, project_created) = match &p.into {
-                ProjectInto::New(n) => (insert_project(t, n, &SettingsJson::new(n.settings)?)?, true),
+            let (project_id, project_created, mut flagged) = match &p.into {
+                ProjectInto::New(n) => {
+                    let (id, flagged) = insert_project(t, n, &SettingsJson::new(n.settings)?)?;
+                    (id, true, flagged)
+                }
                 ProjectInto::Existing(id) => {
                     open_project(t, *id)?;
-                    (*id, false)
+                    (*id, false, false)
                 }
             };
             // A project that already has a share id, or a share id another project already has:
@@ -408,7 +419,7 @@ impl Db {
             let mut meetings = vec![];
             for &(meeting, confidential) in &p.meetings {
                 let options = ImportOptions { project_id: Some(project_id), confidential, update: p.update };
-                meetings.push(import_meeting(
+                let (outcome, made_confidential) = import_meeting(
                     t,
                     &ImportedMeeting {
                         manifest: p.manifest,
@@ -418,24 +429,27 @@ impl Db {
                         fallback_title: p.fallback_title,
                         correlation: p.correlation,
                     },
-                )?);
+                )?;
+                flagged |= made_confidential;
+                meetings.push(outcome);
             }
-            Ok(ProjectImportOutcome { project_id, project_created, meetings })
+            Ok((ProjectImportOutcome { project_id, project_created, meetings }, flagged))
         })
     }
 }
 
 /// [`Db::import_shared_meeting`] within a transaction. A newer export of a file merged into one of
 /// the user's meetings, or of a meeting that took in a merged file, is merged again (its new content
-/// added: `crate::share::merge`) rather than replacing anything.
-fn import_meeting(t: &Transaction<'_>, m: &ImportedMeeting<'_>) -> Result<ImportOutcome> {
+/// added: `crate::share::merge`) rather than replacing anything. Also returns whether a meeting
+/// created confidential made notes confidential (an update keeps the meeting's confidentiality).
+fn import_meeting(t: &Transaction<'_>, m: &ImportedMeeting<'_>) -> Result<(ImportOutcome, bool)> {
     if let Some(row) = share_row(t, &m.meeting.share_id)? {
         if !(m.options.update && row.older_than(&m.manifest.exported_at)) {
-            return Ok(ImportOutcome { meeting_id: row.meeting_id, status: ImportStatus::Existing });
+            return Ok((ImportOutcome { meeting_id: row.meeting_id, status: ImportStatus::Existing }, false));
         }
         if row.merged {
             super::merges::merge_file(t, &row.meeting_id, m.manifest, m.meeting)?;
-            return Ok(ImportOutcome { meeting_id: row.meeting_id, status: ImportStatus::Updated });
+            return Ok((ImportOutcome { meeting_id: row.meeting_id, status: ImportStatus::Updated }, false));
         }
         if super::merges::has_merges(t, &row.meeting_id)? {
             // Its own file, newer: its labels are those of the meeting already.
@@ -447,7 +461,58 @@ fn import_meeting(t: &Transaction<'_>, m: &ImportedMeeting<'_>) -> Result<Import
             "UPDATE meeting_shares SET imported_from=?2, exported_at=?3 WHERE meeting_id=?1",
             params![row.meeting_id, m.manifest.sender, m.manifest.exported_at],
         )?;
-        return Ok(ImportOutcome { meeting_id: row.meeting_id, status: ImportStatus::Updated });
+        return Ok((ImportOutcome { meeting_id: row.meeting_id, status: ImportStatus::Updated }, false));
     }
-    Ok(ImportOutcome { meeting_id: create(t, m)?, status: ImportStatus::Created })
+    let (meeting_id, flagged) = create(t, m)?;
+    Ok((ImportOutcome { meeting_id, status: ImportStatus::Created }, flagged))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::db::memos::NewMemo;
+    use crate::model::ProjectTemplate;
+
+    /// Importing into an existing project a confidential meeting whose id a note already cites in
+    /// an action address makes that note confidential, and says so (`flagged`).
+    #[test]
+    fn a_project_import_into_an_existing_project_says_when_notes_became_confidential() {
+        let db = Db::open_in_memory().unwrap();
+        let project_id = db.insert_project("Cygne").unwrap();
+        let started_at = "2026-03-12T09:30:00Z";
+        let start = steno_protocol::parse_rfc3339(started_at).unwrap().timestamp().to_zoned_datetime(jiff::tz::TimeZone::system());
+        let meeting_id = db.new_meeting_id(&start, Some("Comité Cygne")).unwrap();
+        let body = format!("Voir [la relance](steno:action/{meeting_id}/1)");
+        let citer =
+            db.insert_memo(&NewMemo { title: "Suivi", body: &body, project_id: None, confidential: false, source: "typed" }).unwrap();
+        assert!(!citer.confidential);
+
+        let manifest: Manifest = serde_json::from_value(serde_json::json!({
+            "format": crate::share::FORMAT, "version": 1, "kind": crate::share::KIND_PROJECT,
+            "exported_at": "2026-03-12T12:00:00Z", "meetings": ["a3f1c2d4-0000-4000-8000-000000000001"],
+        }))
+        .unwrap();
+        let meeting: SharedMeeting = serde_json::from_value(serde_json::json!({
+            "share_id": "a3f1c2d4-0000-4000-8000-000000000001", "title": "Comité Cygne", "started_at": started_at,
+            "actions": [{ "text": "Relancer le fournisseur" }],
+        }))
+        .unwrap();
+        let project = SharedProject { share_id: "a3f1c2d4-0000-4000-8000-0000000000aa".into(), template: ProjectTemplate::default() };
+        let (outcome, flagged) = db
+            .import_shared_project(&ImportedProject {
+                manifest: &manifest,
+                project: &project,
+                meetings: vec![(&meeting, true)],
+                into: ProjectInto::Existing(project_id),
+                update: false,
+                fallback_title: "Réunion importée",
+                correlation: CorrelationMode::default(),
+            })
+            .unwrap();
+        assert!(!outcome.project_created);
+        assert_eq!(outcome.meetings[0].meeting_id, meeting_id);
+        assert_eq!(outcome.meetings[0].status, ImportStatus::Created);
+        assert!(flagged);
+        assert!(db.memo(citer.id).unwrap().unwrap().confidential);
+    }
 }

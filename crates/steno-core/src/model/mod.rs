@@ -995,6 +995,52 @@ pub struct MemoFilter {
     pub limit: Option<i64>,
     #[serde(default)]
     pub offset: Option<i64>,
+    /// Keyset paging ([`crate::Db::list_memo_summaries`]): only the notes after this one in the
+    /// list's order (`updated_at`, then `id`, both descending).
+    #[serde(default)]
+    pub after: Option<MemoCursor>,
+    /// Only the notes created at or after this instant (RFC 3339, any offset).
+    #[serde(default)]
+    pub created_from: Option<String>,
+    /// With `query`: best match first instead of most recently changed first.
+    #[serde(default)]
+    pub ranked: bool,
+}
+
+/// A note without its body: what lists show ([`crate::Db::list_memo_summaries`]).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MemoSummary {
+    pub id: i64,
+    /// As typed; may be empty.
+    pub title: String,
+    /// The first line of the body with text, references read as their labels, 200 characters at
+    /// most (no `…`).
+    pub first_line: String,
+    /// The next line with text, read the same way.
+    pub excerpt: String,
+    pub project_id: Option<i64>,
+    pub confidential: bool,
+    pub source: String,
+    pub tags: Vec<String>,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+/// Where a page of [`MemoSummary`] ends: the last note it holds.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MemoCursor {
+    pub updated_at: String,
+    pub id: i64,
+}
+
+/// A page of notes ([`crate::core::Core::list_memo_summaries`]).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct MemoPage {
+    pub memos: Vec<MemoSummary>,
+    /// The `after` of the next page; `None` on the last page and for a ranked search.
+    pub next: Option<MemoCursor>,
+    /// How many notes the filter keeps, all pages together.
+    pub total: i64,
 }
 
 /// What a `steno:` address in a note points to (`docs/contracts.md` §9, Note references).

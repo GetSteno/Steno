@@ -297,7 +297,8 @@ pub(crate) fn plan_meeting(inner: &Inner, title: &str, scheduled_at: &str, event
         call_app: None,
         project_id: None,
     };
-    inner.db.insert_meeting(&m)?;
+    let flagged = inner.db.insert_meeting(&m)?;
+    inner.notes_flagged(flagged);
     if let Some(ev) = &event {
         inner.db.set_meeting_event(&id, Some(&ev.id), ev.series.as_deref(), Some(&ev.title))?;
         inner.db.set_participants(&id, &participants_from_event(ev))?;

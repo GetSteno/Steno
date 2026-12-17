@@ -103,8 +103,9 @@ impl Core {
         crate::inbound::version::take_toml_version(&mut table, TEMPLATE_FORMAT)?;
         let t: ProjectTemplate = toml::Value::Table(table).try_into().context("TOML invalide")?;
         let project = self.narrowed_project(t)?;
-        let id = self.inner.db.insert_project_with(&project.new_project())?;
+        let (id, flagged) = self.inner.db.insert_project_with(&project.new_project())?;
         self.inner.emit(CoreEvent::MeetingsChanged);
+        self.inner.notes_flagged(flagged);
         self.project_detail(id)
     }
 

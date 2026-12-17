@@ -22,7 +22,7 @@ use steno_core::agents::{AgentInfo, Capabilities, ModelInfo, Support};
 use steno_core::context::{ContextFile, JobFailure, MeetingContext};
 use steno_core::core::{AgentCapabilities, BulkOutcome, SkipReason, Skipped};
 use steno_core::doctor::DoctorItem;
-use steno_core::events::{CallState, CoreEvent, IslandState, Levels, LiveState, Navigate, Notch};
+use steno_core::events::{CallState, CoreEvent, IslandState, Levels, LiveState, MemoChangeKind, MemosChanged, Navigate, Notch};
 use steno_core::local_model::{CatalogModel, Download, LocalModelEntry, LocalModelStatus, Machine, Quality};
 use steno_core::model::*;
 use steno_core::permissions::Permissions;
@@ -68,6 +68,25 @@ fn memo(full: bool) -> Memo {
         created_at: AT.into(),
         updated_at: AT.into(),
     }
+}
+
+fn memo_summary(full: bool) -> MemoSummary {
+    MemoSummary {
+        id: 1,
+        title: if full { "Idée Hublot".into() } else { String::new() },
+        first_line: if full { "Trois écrans, deux salles.".into() } else { String::new() },
+        excerpt: if full { "Relire le budget".into() } else { String::new() },
+        project_id: full.then_some(1),
+        confidential: full,
+        source: "typed".into(),
+        tags: if full { vec!["recrutement".into()] } else { vec![] },
+        created_at: AT.into(),
+        updated_at: AT.into(),
+    }
+}
+
+fn memo_cursor() -> MemoCursor {
+    MemoCursor { updated_at: AT.into(), id: 1 }
 }
 
 fn link_target(full: bool) -> LinkTarget {
@@ -1004,6 +1023,9 @@ fn nested_samples() -> Value {
         public_only: true,
         limit: Some(50),
         offset: Some(0),
+        after: Some(memo_cursor()),
+        created_from: some(AT),
+        ranked: true,
     };
     let action_filter = ActionFilter { status: some("open"), owner: some("Eux-2"), from: some(AT), to: some(AT), project_id: Some(1) };
     json!({
@@ -1040,6 +1062,14 @@ fn nested_samples() -> Value {
         "ActionFilter": json!([action_filter]),
         "Memo": pair(memo(true), memo(false)),
         "MemoFilter": json!([memo_filter]),
+        "MemoSummary": pair(memo_summary(true), memo_summary(false)),
+        "MemoCursor": json!([memo_cursor()]),
+        "MemoChangeKind": variants!(MemoChangeKind: Body, Meta, Deleted),
+        "MemosChanged": pair(MemosChanged::one(memo_summary(true), MemoChangeKind::Body), MemosChanged::many()),
+        "MemoPage": pair(
+            MemoPage { memos: vec![memo_summary(true)], next: Some(memo_cursor()), total: 2 },
+            MemoPage { memos: vec![], next: None, total: 0 },
+        ),
         "LinkKind": variants!(LinkKind: Note, Meeting, Extract, Person, Project, Action, Decision),
         "LinkRef": json!([LinkRef { kind: LinkKind::Action, target: "m1/7".into() }]),
         "LinkTarget": pair(link_target(true), link_target(false)),
@@ -1058,7 +1088,6 @@ fn event_samples() -> serde_json::Map<String, Value> {
         CoreEvent::Request(request(true)),
         CoreEvent::Report { meeting_id: "m1".into(), version: 2 },
         CoreEvent::MeetingsChanged,
-        CoreEvent::Memos,
         CoreEvent::StopPrompt,
         CoreEvent::Update(UpdateStatus { state: "checking".into(), ..update(false) }),
         CoreEvent::SettingsChanged(Box::new(settings(true))),
@@ -1067,8 +1096,12 @@ fn event_samples() -> serde_json::Map<String, Value> {
         CoreEvent::Notes { meeting_id: "m1".into() },
     ];
     let mut events: Vec<(&str, Value)> = core.iter().map(|e| e.to_wire().unwrap()).map(|(name, p)| (name, json!([p]))).collect();
+    // One note changed, one was deleted, several changed.
+    let memos = [MemosChanged::one(memo_summary(true), MemoChangeKind::Meta), MemosChanged::deleted(1), MemosChanged::many()];
+    let memos: Vec<Value> = memos.into_iter().map(|c| CoreEvent::Memos(c).to_wire().unwrap().1).collect();
     let island = |notch| IslandState { expanded: true, notch };
     events.extend([
+        ("steno://memos", Value::Array(memos)),
         ("steno://navigate", json!([Navigate { route: "/meetings".into() }])),
         ("steno://island", pair(island(Some(Notch { width: 180.0, height: 32.0 })), island(None))),
         // The app emits `()`.

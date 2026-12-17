@@ -647,9 +647,10 @@ async fn run(inner: &Arc<Inner>, job: &Job, spec: &crate::live::SidecarSpec, can
             .collect(),
         ..Default::default()
     };
-    let id = inner.db.insert_imported_recording(&record).map_err(Failure::Other)?;
+    let (id, flagged) = inner.db.insert_imported_recording(&record).map_err(Failure::Other)?;
     tracing::info!(id = job.id, meeting = id, "recording imported ({} sentences)", record.sentences.len());
     inner.emit(CoreEvent::MeetingsChanged);
+    inner.notes_flagged(flagged);
     Ok(id)
 }
 

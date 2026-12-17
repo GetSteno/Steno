@@ -289,6 +289,13 @@ fn apply_native_settings(app: &tauri::AppHandle, core: &Core) {
     app_icon::apply(app, profile.app_icon_shown());
 }
 
+/// The one window an event goes to, `None` for every window. `steno://memos` carries a note's
+/// summary (confidential ones included): only the main window, the one allowed the notes
+/// commands (`window_commands`), receives it.
+fn event_window(name: &str) -> Option<&'static str> {
+    (name == "steno://memos").then_some("main")
+}
+
 /// Relaie les événements du cœur vers la WebView, les notifications et l'icône.
 fn forward_events(app: tauri::AppHandle, core: Core) {
     let mut rx = core.subscribe();
@@ -326,7 +333,10 @@ fn forward_events(app: tauri::AppHandle, core: Core) {
                 if name == "steno://live" {
                     payload["pending_requests"] = core.db().count_active_requests().unwrap_or(0).into();
                 }
-                let _ = app.emit(name, payload);
+                let _ = match event_window(name) {
+                    Some(window) => app.emit_to(window, name, payload),
+                    None => app.emit(name, payload),
+                };
             }
         }
     });
@@ -574,6 +584,7 @@ pub fn run() {
             commands::rename_meeting,
             commands::set_meeting_tags,
             commands::list_memos,
+            commands::list_memo_summaries,
             commands::get_memo,
             commands::export_memo,
             commands::create_memo,
@@ -1013,6 +1024,17 @@ mod tests {
         }
         assert!(!super::needs_answers_refresh(&request("running")));
         assert!(!super::needs_answers_refresh(&CoreEvent::CommandDetected { played: true }));
+    }
+
+    /// `steno://memos` carries a note's summary: only the main window, the one window allowed the
+    /// notes commands (`window_commands`), receives it. The other events go to every window.
+    #[test]
+    fn note_events_go_to_the_main_window_only() {
+        assert_eq!(super::event_window("steno://memos"), Some("main"));
+        assert!(!crate::window_commands::allowed("tray", "list_memos") && !crate::window_commands::allowed("island", "list_memos"));
+        for name in ["steno://live", "steno://segment", "steno://meetings", "steno://settings"] {
+            assert_eq!(super::event_window(name), None, "{name}");
+        }
     }
 
     /// Confirmed during a meeting, quitting waits longer than the 5 s the core gives the sidecar

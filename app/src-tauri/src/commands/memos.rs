@@ -3,13 +3,19 @@
 use super::{R, er, main_window_only};
 use crate::AppState;
 use steno_core::core::MemoInput;
-use steno_core::model::{LinkKind, LinkRef, LinkTarget, Memo, MemoFilter, ResolvedLink};
+use steno_core::model::{LinkKind, LinkRef, LinkTarget, Memo, MemoFilter, MemoPage, MemoSummary, ResolvedLink};
 use tauri::State;
 
 #[tauri::command(async)]
 pub(crate) fn list_memos(window: tauri::WebviewWindow, st: State<'_, AppState>, filter: Option<MemoFilter>) -> R<Vec<Memo>> {
     main_window_only(&window)?;
     st.core.list_memos(&filter.unwrap_or_default()).map_err(er)
+}
+
+#[tauri::command(async)]
+pub(crate) fn list_memo_summaries(window: tauri::WebviewWindow, st: State<'_, AppState>, filter: Option<MemoFilter>) -> R<MemoPage> {
+    main_window_only(&window)?;
+    st.core.list_memo_summaries(&filter.unwrap_or_default()).map_err(er)
 }
 
 #[tauri::command(async)]
@@ -38,9 +44,10 @@ pub(crate) fn create_memo(
     st.core.create_memo(input).map_err(er)
 }
 
-/// A field left out stays as it is. Tauri reads an absent `projectId` and a `null` one alike
-/// (`None`), so taking the note out of its project is `clearProject: true` (the interface sends
-/// it together with `projectId: null`, which is what the HTTP dispatcher reads).
+/// A field left out stays as it is; returns the note's summary (no body). Tauri reads an absent
+/// `projectId` and a `null` one alike (`None`), so taking the note out of its project is
+/// `clearProject: true` (the interface sends it together with `projectId: null`, which is what
+/// the HTTP dispatcher reads).
 #[tauri::command(async)]
 #[expect(clippy::too_many_arguments, reason = "one parameter per argument of the command (docs/contracts.md §5)")]
 pub(crate) fn update_memo(
@@ -52,7 +59,7 @@ pub(crate) fn update_memo(
     project_id: Option<i64>,
     clear_project: Option<bool>,
     confidential: Option<bool>,
-) -> R<Memo> {
+) -> R<MemoSummary> {
     main_window_only(&window)?;
     let project_id = project_patch(project_id, clear_project);
     st.core.update_memo(id, MemoInput { title, body, project_id, confidential }).map_err(er)

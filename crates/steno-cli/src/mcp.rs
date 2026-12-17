@@ -166,7 +166,9 @@ fn project_arg(db: &Db, a: &Value) -> Result<Option<i64>> {
     }
 }
 
-/// Longest `first_line` of a `list_notes` item, in characters.
+/// Longest `first_line` of a `list_notes` item, in characters: what the core stores
+/// (`MemoSummary::first_line`). The tests check the two stay equal.
+#[cfg(test)]
 const FIRST_LINE_CHARS: usize = 200;
 
 /// The note `id` names, if it exists and may be read: [`Db::public_memo`], the rule
@@ -185,7 +187,7 @@ fn public_note(db: &Db, a: &Value) -> Result<steno_core::model::Memo> {
 
 /// The names of the projects the notes are filed in (public ones: see [`public_note`]), each
 /// project looked up once.
-fn note_projects(db: &Db, notes: &[steno_core::model::Memo]) -> Result<HashMap<i64, String>> {
+fn note_projects(db: &Db, notes: &[steno_core::model::MemoSummary]) -> Result<HashMap<i64, String>> {
     let mut names = HashMap::new();
     for p in notes.iter().filter_map(|m| m.project_id) {
         if let std::collections::hash_map::Entry::Vacant(e) = names.entry(p)
@@ -390,16 +392,16 @@ pub(crate) fn call_tool(db: &Db, name: &str, a: &Value) -> Result<Value> {
                 offset: Some(i64::try_from(offset)?),
                 ..Default::default()
             };
-            let mut page = db.list_memos(&filter)?;
+            // Summaries: no body is read. Their `first_line` is stored cut to `FIRST_LINE_CHARS`.
+            let mut page = db.list_memo_summaries(&filter)?;
             let next_offset = (page.len() > limit).then(|| offset.saturating_add(limit));
             page.truncate(limit);
             let projects = note_projects(db, &page)?;
             let mut notes = Vec::with_capacity(page.len());
             for m in page {
-                let first_line = steno_core::export::memo_first_line(&m.body).chars().take(FIRST_LINE_CHARS).collect::<String>();
                 let project = m.project_id.and_then(|p| projects.get(&p));
                 notes.push(json!({
-                    "id": m.id, "title": m.title, "first_line": first_line, "tags": m.tags, "project": project,
+                    "id": m.id, "title": m.title, "first_line": m.first_line, "tags": m.tags, "project": project,
                     "created_at": m.created_at, "updated_at": m.updated_at
                 }));
             }
@@ -809,6 +811,155 @@ mod tests {
         memo(&core, "Suivi", "\n  Voir [Paul Mercier](steno:person/paul%20mercier) demain\nsuite");
         let list = call_tool(&db, "list_notes", &json!({})).unwrap();
         assert_eq!(list["notes"][0]["first_line"], "Voir Paul Mercier demain");
+    }
+
+    /// `list_notes` reads the stored summaries: the same fields, the same first lines (cut to
+    /// 200 characters, references read as their labels), the same offset pages, and never a
+    /// confidential note.
+    #[test]
+    fn list_notes_on_summaries_keeps_fields_and_offsets() {
+        let db = Db::open_in_memory().unwrap();
+        let core = steno_core::core::Core::new(db.clone(), Default::default()).unwrap();
+        let long_body = format!("{} [Point](steno:meeting/m1) {}\nsuite", "a".repeat(120), "b".repeat(130));
+        let long = memo(&core, "Longue", &long_body);
+        for n in 0..4 {
+            memo(&core, &format!("Note {n}"), "x");
+        }
+        let secret = core
+            .create_memo(steno_core::core::MemoInput {
+                title: Some("Plan secret".into()),
+                body: Some("Brindille".into()),
+                confidential: Some(true),
+                ..Default::default()
+            })
+            .unwrap();
+        let all = call_tool(&db, "list_notes", &json!({})).unwrap();
+        let notes = all["notes"].as_array().unwrap();
+        assert_eq!(notes.len(), 5);
+        for n in notes {
+            let mut keys: Vec<&str> = n.as_object().unwrap().keys().map(String::as_str).collect();
+            keys.sort_unstable();
+            assert_eq!(keys, ["created_at", "first_line", "id", "project", "tags", "title", "updated_at"]);
+        }
+        assert!(!notes.iter().any(|n| n["id"] == secret.id));
+        let first_line = notes.iter().find(|n| n["id"] == long.id).unwrap()["first_line"].as_str().unwrap();
+        assert_eq!(first_line, steno_core::export::memo_first_line(&long_body).chars().take(FIRST_LINE_CHARS).collect::<String>());
+        assert!(first_line.contains("Point") && !first_line.contains("steno:"));
+        let page = call_tool(&db, "list_notes", &json!({"offset": 2, "limit": 2})).unwrap();
+        assert_eq!(page["next_offset"], 4);
+        let ids = |v: &Value| v["notes"].as_array().unwrap().iter().map(|n| n["id"].clone()).collect::<Vec<_>>();
+        assert_eq!(ids(&page), ids(&all)[2..4]);
+    }
+
+    /// The stored first line equals what `list_notes` cut from the whole body before (a stable
+    /// interface): blank lines, headings, long lines, emoji and combining characters at the
+    /// 200-character boundary.
+    #[test]
+    fn stored_first_lines_equal_the_ones_cut_from_bodies() {
+        let db = Db::open_in_memory().unwrap();
+        let core = steno_core::core::Core::new(db.clone(), Default::default()).unwrap();
+        let bodies = [
+            String::new(),
+            "  \n\t\n ".to_string(),
+            "\n\n  Après deux lignes vides  \nsuite".to_string(),
+            "# Titre de section\ntexte".to_string(),
+            "## [Comité](steno:meeting/m1) du mardi".to_string(),
+            "x".repeat(500),
+            format!("{}👍🏽 fin", "a".repeat(199)),
+            format!("{}e\u{301}e\u{301}", "b".repeat(199)),
+            format!("{}🧑‍🤝‍🧑", "c".repeat(198)),
+            "\r\nLigne Windows\r\nsuite".to_string(),
+            "```\ncode\n```".to_string(),
+        ];
+        for (n, body) in bodies.iter().enumerate() {
+            let m = memo(&core, &format!("Note {n}"), body);
+            let listed = call_tool(&db, "list_notes", &json!({"limit": 100})).unwrap();
+            let served = listed["notes"].as_array().unwrap().iter().find(|x| x["id"] == m.id).unwrap()["first_line"].clone();
+            // What `list_notes` sent before: cut from the body as saved.
+            let before = steno_core::export::memo_first_line(&m.body).chars().take(FIRST_LINE_CHARS).collect::<String>();
+            assert_eq!(served, json!(before), "{body:?}");
+        }
+    }
+
+    /// The migrations of the core up to `last` (excluded), applied to a new database file: the
+    /// schema a released version left behind.
+    fn database_before(path: &std::path::Path, last: &str) {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../steno-core/src/db/migrations");
+        let mut files: Vec<_> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().path()).collect();
+        files.sort();
+        let conn = rusqlite::Connection::open(path).unwrap();
+        let mut version = 0;
+        for f in files.iter().filter(|f| f.file_name().unwrap().to_str().unwrap() < last) {
+            conn.execute_batch(&std::fs::read_to_string(f).unwrap()).unwrap();
+            version += 1;
+        }
+        conn.pragma_update(None, "user_version", version).unwrap();
+    }
+
+    /// `steno mcp` opens the database read-only, without migrating it: on a database the app has
+    /// not opened since an update (schema 034, bodies still in `memos`), notes are listed and read,
+    /// references included, instead of failing on a missing table.
+    #[test]
+    fn notes_are_read_from_a_database_not_yet_moved_to_memo_bodies() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("steno.db");
+        database_before(&path, "035");
+        {
+            let conn = rusqlite::Connection::open(&path).unwrap();
+            let at = "2026-03-12T12:00:00Z";
+            for (id, title, body, search_body, confidential) in [
+                (1, "Préparation comité Cygne", "Relire le [budget](steno:note/2)", "Relire le budget", false),
+                (2, "", "\nPremière ligne\nDeuxième", "\nPremière ligne\nDeuxième", false),
+                (3, "Plan secret", "Brindille", "Brindille", true),
+            ] {
+                conn.execute(
+                    "INSERT INTO memos (id, title, body, search_body, confidential, created_at, updated_at) VALUES (?1,?2,?3,?4,?5,?6,?6)",
+                    rusqlite::params![id, title, body, search_body, confidential, at],
+                )
+                .unwrap();
+            }
+            conn.execute("INSERT INTO memo_tags (memo_id, tag, tag_key) VALUES (1, 'Cygne', 'cygne')", []).unwrap();
+        }
+        let db = Db::open_read_only(&path).unwrap();
+        let list = call_tool(&db, "list_notes", &json!({})).unwrap();
+        let notes = list["notes"].as_array().unwrap();
+        let line = |id: i64| notes.iter().find(|n| n["id"] == id).map(|n| n["first_line"].clone());
+        assert_eq!(notes.len(), 2, "{list}");
+        assert_eq!((line(1), line(2), line(3)), (Some(json!("Relire le budget")), Some(json!("Première ligne")), None));
+        assert_eq!(notes.iter().find(|n| n["id"] == 1).unwrap()["tags"], json!(["Cygne"]));
+        assert_eq!(call_tool(&db, "list_notes", &json!({"query": "premiere"})).unwrap()["notes"][0]["id"], 2);
+        assert_eq!(call_tool(&db, "list_notes", &json!({"offset": 1, "limit": 1})).unwrap()["notes"].as_array().unwrap().len(), 1);
+        let note = call_tool(&db, "get_note", &json!({"id": 1})).unwrap();
+        assert_eq!(note["body"], "Relire le [Première ligne](steno:note/2)");
+        assert_eq!(call_tool(&db, "get_note", &json!({"id": 2})).unwrap()["body"], "\nPremière ligne\nDeuxième");
+        assert_eq!(call_tool(&db, "get_note", &json!({"id": 3})).unwrap_err().to_string(), "note introuvable");
+    }
+
+    /// Between migration 035 and its one-time fill (the app stopped half-way), the stored first
+    /// lines are empty: `list_notes` reads them from the bodies instead of sending them empty.
+    #[test]
+    fn first_lines_are_read_from_bodies_until_the_summaries_are_filled() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("steno.db");
+        let (titled, untitled) = {
+            let db = Db::open(&path).unwrap();
+            let core = steno_core::core::Core::new(db.clone(), Default::default()).unwrap();
+            (memo(&core, "Comité", "\n  Point budget\nsuite"), memo(&core, "", "Appeler Inès\nmardi"))
+        };
+        {
+            let conn = rusqlite::Connection::open(&path).unwrap();
+            conn.execute_batch(
+                "UPDATE memos SET first_line = '', excerpt = '', title_key = '';
+                 DELETE FROM runtime WHERE key IN ('memo_summaries_indexed', 'memo_links_indexed');",
+            )
+            .unwrap();
+        }
+        let db = Db::open_read_only(&path).unwrap();
+        let list = call_tool(&db, "list_notes", &json!({})).unwrap();
+        let line = |id: i64| list["notes"].as_array().unwrap().iter().find(|n| n["id"] == id).unwrap()["first_line"].clone();
+        assert_eq!((line(titled.id), line(untitled.id)), (json!("Point budget"), json!("Appeler Inès")));
+        let note = call_tool(&db, "get_note", &json!({"id": untitled.id})).unwrap();
+        assert_eq!(note["body"], "Appeler Inès\nmardi");
     }
 
     #[test]

@@ -6,7 +6,7 @@
   import { onDestroy, onMount, tick, untrack } from 'svelte';
   import { api, onEvent } from '../../lib/api';
   import type { LinkRef, Memo } from '../../lib/types';
-  import { MemoAutosave, memoLabel, type MemoField } from '../../lib/memos';
+  import { MemoAutosave, memoLabel, type MemoField, type MemoMeta } from '../../lib/memos';
   import { confirmDialog, copyText, downloadText, slug, toast, toastError } from '../../lib/ui.svelte';
   import { navigate } from '../../lib/router.svelte';
   import { noteHost } from '../../lib/editor/noteHost';
@@ -31,7 +31,7 @@
   let title = $state('');
   let body = $state('');
   /** The note as last stored (tags, project, confidentiality); `null` before a new note exists. */
-  let memo = $state<Memo | null>(null);
+  let memo = $state<MemoMeta | null>(null);
   let missing = $state(false);
   // A new note's project and confidentiality, chosen before it exists: sent with its creation.
   // `project` (from `/notes/new?project=<id>`) counts only for an active project we know: a stale

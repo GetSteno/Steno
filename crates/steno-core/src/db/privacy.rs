@@ -327,17 +327,20 @@ const MAX_REFUSAL_LABEL_CHARS: usize = 80;
 /// Makes a memo confidential, or not. A memo of a confidential project stays so, and so does a
 /// memo that still cites confidential content: its references are checked against their targets
 /// of now first (a meeting made public again no longer blocks; a deleted one blocks as it was last
-/// seen), and the refusal names them. A memo citing itself is never blocked by it.
-pub(super) fn set_memo_confidential(t: &Transaction<'_>, memo_id: i64, on: bool) -> Result<()> {
+/// seen), and the refusal names them. A memo citing itself is never blocked by it. Returns whether
+/// that check changed the memo's references ([`super::links::LinkDiff::changed`]).
+pub(super) fn set_memo_confidential(t: &Transaction<'_>, memo_id: i64, on: bool) -> Result<bool> {
     let (project, _) = memo_membership(t, memo_id)?.context("note introuvable")?;
+    let mut links_changed = false;
     if !on {
         if let Some(p) = project
             && project_flags(t, p)?.is_none_or(|(secret, _)| secret)
         {
             bail!("le projet de cette note est confidentiel");
         }
-        let body: String = t.query_row("SELECT body FROM memos WHERE id=?1", [memo_id], |r| r.get(0))?;
-        reindex_memo(t, memo_id, &body)?;
+        let body: String =
+            t.query_row("SELECT body FROM memo_bodies WHERE memo_id=?1", [memo_id], |r| r.get(0)).optional()?.unwrap_or_default();
+        links_changed = reindex_memo(t, memo_id, &body)?.changed;
         let (labels, unnamed) = confidential_labels(t, memo_id, &body)?;
         if !labels.is_empty() || unnamed {
             let mut named: Vec<String> = labels
@@ -353,7 +356,7 @@ pub(super) fn set_memo_confidential(t: &Transaction<'_>, memo_id: i64, on: bool)
         }
     }
     t.execute("UPDATE memos SET confidential=?2 WHERE id=?1", params![memo_id, on])?;
-    Ok(())
+    Ok(links_changed)
 }
 
 fn delete_meeting(t: &Transaction<'_>, meeting_id: &str, w: &mut Withdrawn) -> rusqlite::Result<()> {
@@ -446,7 +449,7 @@ impl Db {
     /// AI run, queued job or derived data to withdraw: only the flag changes.
     #[cfg(test)]
     pub(crate) fn set_memo_confidential(&self, memo_id: i64, on: bool) -> Result<()> {
-        self.try_tx(|t| set_memo_confidential(t, memo_id, on))
+        self.try_tx(|t| set_memo_confidential(t, memo_id, on).map(|_| ()))
     }
 
     /// Attaches a meeting without a project to the project its calendar series is linked to, if

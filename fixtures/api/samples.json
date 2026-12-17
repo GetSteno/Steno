@@ -706,7 +706,34 @@
     null
   ],
   "EventMap['steno://memos']": [
-    null
+    {
+      "change": "meta",
+      "id": 1,
+      "memo": {
+        "confidential": true,
+        "created_at": "2026-03-02T09:00:00+01:00",
+        "excerpt": "Relire le budget",
+        "first_line": "Trois écrans, deux salles.",
+        "id": 1,
+        "project_id": 1,
+        "source": "typed",
+        "tags": [
+          "recrutement"
+        ],
+        "title": "Idée Hublot",
+        "updated_at": "2026-03-02T09:00:00+01:00"
+      }
+    },
+    {
+      "change": "deleted",
+      "id": 1,
+      "memo": null
+    },
+    {
+      "change": "meta",
+      "id": null,
+      "memo": null
+    }
   ],
   "EventMap['steno://navigate']": [
     {
@@ -1800,15 +1827,115 @@
       "updated_at": "2026-03-02T09:00:00+01:00"
     }
   ],
+  "MemoChangeKind": [
+    "body",
+    "meta",
+    "deleted"
+  ],
+  "MemoCursor": [
+    {
+      "id": 1,
+      "updated_at": "2026-03-02T09:00:00+01:00"
+    }
+  ],
   "MemoFilter": [
     {
+      "after": {
+        "id": 1,
+        "updated_at": "2026-03-02T09:00:00+01:00"
+      },
+      "createdFrom": "2026-03-02T09:00:00+01:00",
       "limit": 50,
       "noProject": true,
       "offset": 0,
       "projectId": 1,
       "publicOnly": true,
       "query": "budget",
+      "ranked": true,
       "tag": "recrutement"
+    }
+  ],
+  "MemoPage": [
+    {
+      "memos": [
+        {
+          "confidential": true,
+          "created_at": "2026-03-02T09:00:00+01:00",
+          "excerpt": "Relire le budget",
+          "first_line": "Trois écrans, deux salles.",
+          "id": 1,
+          "project_id": 1,
+          "source": "typed",
+          "tags": [
+            "recrutement"
+          ],
+          "title": "Idée Hublot",
+          "updated_at": "2026-03-02T09:00:00+01:00"
+        }
+      ],
+      "next": {
+        "id": 1,
+        "updated_at": "2026-03-02T09:00:00+01:00"
+      },
+      "total": 2
+    },
+    {
+      "memos": [],
+      "next": null,
+      "total": 0
+    }
+  ],
+  "MemoSummary": [
+    {
+      "confidential": true,
+      "created_at": "2026-03-02T09:00:00+01:00",
+      "excerpt": "Relire le budget",
+      "first_line": "Trois écrans, deux salles.",
+      "id": 1,
+      "project_id": 1,
+      "source": "typed",
+      "tags": [
+        "recrutement"
+      ],
+      "title": "Idée Hublot",
+      "updated_at": "2026-03-02T09:00:00+01:00"
+    },
+    {
+      "confidential": false,
+      "created_at": "2026-03-02T09:00:00+01:00",
+      "excerpt": "",
+      "first_line": "",
+      "id": 1,
+      "project_id": null,
+      "source": "typed",
+      "tags": [],
+      "title": "",
+      "updated_at": "2026-03-02T09:00:00+01:00"
+    }
+  ],
+  "MemosChanged": [
+    {
+      "change": "body",
+      "id": 1,
+      "memo": {
+        "confidential": true,
+        "created_at": "2026-03-02T09:00:00+01:00",
+        "excerpt": "Relire le budget",
+        "first_line": "Trois écrans, deux salles.",
+        "id": 1,
+        "project_id": 1,
+        "source": "typed",
+        "tags": [
+          "recrutement"
+        ],
+        "title": "Idée Hublot",
+        "updated_at": "2026-03-02T09:00:00+01:00"
+      }
+    },
+    {
+      "change": "meta",
+      "id": null,
+      "memo": null
     }
   ],
   "MergeCandidate": [

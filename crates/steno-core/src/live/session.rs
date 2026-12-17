@@ -271,7 +271,8 @@ impl Session {
             call_app,
             project_id,
         };
-        self.inner.db.insert_meeting(&m)?;
+        let flagged = self.inner.db.insert_meeting(&m)?;
+        self.inner.notes_flagged(flagged);
         // Read again: a confidential project makes it confidential.
         let m = self.inner.db.get_meeting(&m.id)?.context("réunion introuvable")?;
         self.begin_created(m, call_title).await

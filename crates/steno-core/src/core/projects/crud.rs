@@ -2,7 +2,7 @@
 
 use super::{Core, clean_name};
 use crate::core::meetings::decode_document;
-use crate::events::CoreEvent;
+use crate::events::{CoreEvent, MemosChanged};
 use crate::model::{JobKind, ProjectDetail, ProjectFile, ProjectJob, ProjectReport, ProjectSummary};
 use anyhow::{Context, Result, bail};
 
@@ -90,7 +90,7 @@ impl Core {
     pub fn delete_project(&self, id: i64, delete_meetings: bool) -> Result<()> {
         self.remove_project(id, delete_meetings)?;
         self.inner.emit(CoreEvent::MeetingsChanged);
-        self.inner.emit(CoreEvent::Memos);
+        self.inner.emit(CoreEvent::Memos(MemosChanged::many()));
         Ok(())
     }
 

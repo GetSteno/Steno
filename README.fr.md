@@ -357,7 +357,8 @@ propose un message à coller dans le chat de l'appel. Détails dans
   projet est supprimé, déplacé ou rendu public. La recherche, le filtre par étiquette et les
   pages de projet les trouvent, et « Exporter en Markdown » en enregistre une dans un fichier. La
   conservation ne supprime jamais les notes ; « Tout supprimer » si. Votre agent lit les notes non
-  confidentielles par `steno mcp` (`list_notes`, `get_note`).
+  confidentielles par `steno mcp` (`list_notes`, `get_note`). Enregistrer une note ne refait que ce
+  qui a changé, et le menu `[[` ne lit jamais le texte des notes.
   Une note peut citer d'autres contenus : tapez `[[` pour citer une note, ou `@` pour citer une
   réunion, un extrait, une personne, un projet, une action ou une décision, puis choisissez-la dans
   le menu (filtre par type avec Alt-← / Alt-→). La référence s'affiche en pastille avec le titre

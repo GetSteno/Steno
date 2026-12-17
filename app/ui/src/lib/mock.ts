@@ -5,7 +5,7 @@ import { checkShortcut, SHORTCUT_IDS, SHORTCUT_REFUSAL } from './shortcuts';
 import type { Backend, Unlisten } from './api';
 import type {
   Action, ActionFilter, DoctorItem, EventMap, EventName, LiveState, Meeting, MeetingAudio, MeetingDetail,
-  MeetingFilter, MeetingSummary, Memo, MemoFilter, Note, Repo, Request, SearchHit, Segment, Settings,
+  MeetingFilter, MeetingSummary, Memo, MemoFilter, MemoPage, MemoSummary, MemosChanged, Note, Repo, Request, SearchHit, Segment, Settings,
   PermissionKind, PermissionValue, VariantCheck, WakeCheck, WakeDetect,
   ContextFile, MeetingContext, ReportTemplate, SkillStatus, UpdateStatus, Participant, UpcomingEvent,
   ProjectDetail, ProjectFile, ProjectReport, ProjectSuggestion, ProjectSummary, LocalDownload, LocalModelStatus,
@@ -100,6 +100,9 @@ const BANNED_VARIANTS: Record<string, string> = {
   transcrire: 'Mot courant en français (liste intégrée).',
   décrit: 'Mot courant en français (liste intégrée).',
 };
+
+/** `steno://memos` when several notes changed at once (a project change): the lists read again. */
+const MANY_MEMOS: MemosChanged = { id: null, change: 'meta', memo: null };
 
 export function createMockBackend(): Backend {
   const listeners = new Map<string, Set<(p: unknown) => void>>();
@@ -385,7 +388,7 @@ export function createMockBackend(): Backend {
       for (const m of memos) if (out.deleted.includes(m.project_id ?? 0)) m.project_id = null;
       projects = projects.filter((p) => !out.deleted.includes(p.id));
       emit('steno://meetings', null);
-      emit('steno://memos', null);
+      emit('steno://memos', MANY_MEMOS);
       emitLive();
     }
     return out;
@@ -1467,6 +1470,37 @@ export function createMockBackend(): Backend {
     if (!m) throw 'Note introuvable.';
     return m;
   };
+  /** The lines of a body with text, references read as their labels, trimmed and cut to 200 characters (as the core). */
+  const memoTextLines = (body: string) =>
+    body
+      .split('\n')
+      .map((l) => [...l.replace(/\[((?:\\.|[^\]\\])*)\]\(steno:[a-z]+\/[^)\s]+\)/g, (_, label: string) => label.replace(/\\(.)/g, '$1')).trim()].slice(0, 200).join(''))
+      .filter(Boolean);
+  /** A note without its body, as `list_memo_summaries` gives it. */
+  const summaryOf = (m: Memo): MemoSummary => {
+    const [first_line = '', excerpt = ''] = memoTextLines(m.body);
+    const { body: _, ...rest } = m;
+    return { ...clone(rest), first_line, excerpt };
+  };
+  /** The notes a filter keeps, most recently changed first (paging aside); `null` for a query with no word. */
+  const filteredMemos = (f: MemoFilter): { list: Memo[]; words: string[] } | null => {
+    const words = fold(f.query ?? '').split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+    if (f.query !== undefined && !words.length) return null;
+    const from = f.createdFrom === undefined ? null : Date.parse(f.createdFrom);
+    const list = memos
+      .filter((m) => words.every((w) => fold(`${m.title} ${m.body}`).includes(w)))
+      .filter((m) => f.projectId === undefined || m.project_id === f.projectId)
+      .filter((m) => !f.noProject || m.project_id === null)
+      .filter((m) => !f.tag || m.tags.some((t) => tagKey(t) === tagKey(f.tag!)))
+      .filter((m) => from === null || Date.parse(m.created_at) >= from)
+      // As the core: neither a confidential note nor one filed in a confidential project.
+      .filter((m) => !f.publicOnly || (!m.confidential && !projects.find((p) => p.id === m.project_id)?.confidential))
+      .sort((x, y) => y.updated_at.localeCompare(x.updated_at) || y.id - x.id);
+    return { list, words };
+  };
+  /** Keyset paging: the notes after `after` in the list's order. */
+  const afterCursor = (list: Memo[], after: MemoFilter['after']) =>
+    after ? list.filter((m) => m.updated_at < after.updated_at || (m.updated_at === after.updated_at && m.id < after.id)) : list;
   /** The tags of notes join the tags of meetings: one spelling everywhere. */
   const memoSpelled = (tag: string) =>
     [...meetings.flatMap((m) => m.tags ?? []), ...memos.flatMap((m) => m.tags)].find((t) => tagKey(t) === tagKey(tag)) ?? tag;
@@ -1628,17 +1662,31 @@ export function createMockBackend(): Backend {
   const handlers: Record<string, (a: Args) => unknown> = {
     list_memos: (a) => {
       const f = (a.filter ?? {}) as MemoFilter;
-      const words = fold(f.query ?? '').split(/[^\p{L}\p{N}]+/u).filter(Boolean);
-      if (f.query !== undefined && !words.length) return [];
-      const out = memos
-        .filter((m) => words.every((w) => fold(`${m.title} ${m.body}`).includes(w)))
-        .filter((m) => f.projectId === undefined || m.project_id === f.projectId)
-        .filter((m) => !f.noProject || m.project_id === null)
-        .filter((m) => !f.tag || m.tags.some((t) => tagKey(t) === tagKey(f.tag!)))
-        // As the core: neither a confidential note nor one filed in a confidential project.
-        .filter((m) => !f.publicOnly || (!m.confidential && !projects.find((p) => p.id === m.project_id)?.confidential))
-        .sort((x, y) => y.updated_at.localeCompare(x.updated_at) || y.id - x.id);
+      const found = filteredMemos(f);
+      if (!found) return [];
+      const out = afterCursor(found.list, f.after);
       return clone(out.slice(f.offset ?? 0, f.limit === undefined ? undefined : (f.offset ?? 0) + f.limit));
+    },
+    list_memo_summaries: (a): MemoPage => {
+      const f = (a.filter ?? {}) as MemoFilter;
+      if (f.createdFrom !== undefined && Number.isNaN(Date.parse(f.createdFrom))) {
+        throw 'Argument « createdFrom » invalide : date RFC 3339 attendue.';
+      }
+      const found = filteredMemos(f);
+      if (!found) return { memos: [], next: null, total: 0 };
+      const total = found.list.length;
+      if (f.ranked && f.query !== undefined) {
+        // Best match first: how often the words come back in the title and the body, then the most recent.
+        const score = (m: Memo) => found.words.reduce((n, w) => n + fold(`${m.title} ${m.body}`).split(w).length - 1, 0);
+        const ranked = [...found.list].sort((x, y) => score(y) - score(x));
+        return { memos: ranked.slice(0, 200).map(summaryOf), next: null, total };
+      }
+      const limit = Math.min(Math.max(f.limit ?? 50, 1), 200);
+      const rest = afterCursor(found.list, f.after).slice(f.offset ?? 0);
+      const page = rest.slice(0, limit);
+      const last = page[page.length - 1];
+      const next = rest.length > limit && last ? { updated_at: last.updated_at, id: last.id } : null;
+      return { memos: page.map(summaryOf), next, total };
     },
     get_memo: (a) => clone(findMemo(a.id)),
     create_memo: (a) => {
@@ -1655,7 +1703,7 @@ export function createMockBackend(): Backend {
         created_at: now, updated_at: now,
       };
       memos.push(m);
-      emit('steno://memos', null);
+      emit('steno://memos', { id: m.id, change: 'body', memo: summaryOf(m) });
       return clone(m);
     },
     update_memo: (a) => {
@@ -1676,15 +1724,16 @@ export function createMockBackend(): Backend {
         confidential = true;
       }
       if (title !== m.title || body !== m.body || project_id !== m.project_id || confidential !== m.confidential) {
+        const change = body !== m.body ? 'body' : 'meta';
         Object.assign(m, { title, body, project_id, confidential, updated_at: iso(new Date()) });
-        emit('steno://memos', null);
+        emit('steno://memos', { id: m.id, change, memo: summaryOf(m) });
       }
-      return clone(m);
+      return summaryOf(m);
     },
     delete_memo: (a) => {
       const m = findMemo(a.id);
       memos = memos.filter((x) => x !== m);
-      emit('steno://memos', null);
+      emit('steno://memos', { id: m.id, change: 'deleted', memo: null });
       return null;
     },
     set_memo_tags: (a) => {
@@ -1693,7 +1742,7 @@ export function createMockBackend(): Backend {
       if (tags.length > 30) throw 'Trop d’étiquettes sur une note (plus de 30).';
       m.tags = tags.map(memoSpelled);
       m.updated_at = iso(new Date());
-      emit('steno://memos', null);
+      emit('steno://memos', { id: m.id, change: 'meta', memo: summaryOf(m) });
       return sortTags(m.tags);
     },
     find_link_targets: (a) => clone(findLinkTargets(a)),
@@ -2692,7 +2741,7 @@ export function createMockBackend(): Backend {
         forgetStatus(p.id);
       }
       emit('steno://meetings', null);
-      emit('steno://memos', null);
+      emit('steno://memos', MANY_MEMOS);
       return clone(p);
     },
     export_project: (a) => {
@@ -2734,7 +2783,7 @@ export function createMockBackend(): Backend {
       }
       projects = projects.filter((x) => x.id !== src.id);
       emit('steno://meetings', null);
-      emit('steno://memos', null);
+      emit('steno://memos', MANY_MEMOS);
       return clone(dst);
     },
     export_project_markdown: (a) => {
@@ -2865,7 +2914,7 @@ export function createMockBackend(): Backend {
       for (const m of memos) if (m.project_id === p.id) m.project_id = null;
       projects = projects.filter((x) => x.id !== p.id);
       emit('steno://meetings', null);
-      emit('steno://memos', null);
+      emit('steno://memos', MANY_MEMOS);
       emitLive();
       return null;
     },

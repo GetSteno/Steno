@@ -7,7 +7,7 @@
 
 use super::Inner;
 use crate::db::Withdrawn;
-use crate::events::CoreEvent;
+use crate::events::{CoreEvent, MemosChanged};
 use anyhow::Result;
 use std::collections::HashMap;
 use std::fmt;
@@ -202,7 +202,7 @@ impl Inner {
         self.remove_auto_exports(w.confidential.iter().chain(&w.deleted));
         // Notes citing what was withdrawn became confidential.
         if !w.memos.is_empty() {
-            self.emit(CoreEvent::Memos);
+            self.emit(CoreEvent::Memos(MemosChanged::many()));
         }
     }
 

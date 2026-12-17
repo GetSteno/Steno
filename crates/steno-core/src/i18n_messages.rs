@@ -676,6 +676,7 @@ static TABLE: &[(&str, &str)] = &[
     // ------------------------------------------------------------ api.rs, commands/
     ("argument « {} » invalide : {}", "invalid argument “{}”: {}"),
     ("texte attendu", "text expected"),
+    ("date RFC 3339 attendue", "RFC 3339 date expected"),
     ("version introuvable", "version not found"),
     ("statut inconnu", "unknown status"),
     ("dossier introuvable : {}", "folder not found: {}"),

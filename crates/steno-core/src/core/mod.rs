@@ -51,8 +51,10 @@ pub(crate) use bulk::{checked_meeting_ids, checked_project_ids};
 pub(crate) use capabilities::LOCAL_ONLY;
 pub use capabilities::{AgentCapabilities, LocalOnly};
 pub use extracts::{EXTRACT_FORMATS, MARK_AFTER_S, MARK_BEFORE_S};
-pub(crate) use links::MAX_TITLE_CHARS;
+pub(crate) use link_match::LinkQuery;
+pub(crate) use links::{MAX_TITLE_CHARS, NOTE_CANDIDATES};
 pub use memos::MemoInput;
+pub(crate) use memos::invalid_created_from;
 pub(crate) use projects::{MAX_NAME_CHARS as MAX_PROJECT_NAME_CHARS, join_series_project};
 pub(crate) use requests::{create_request, run_control};
 #[cfg(test)]
@@ -154,6 +156,15 @@ impl Inner {
             e => e,
         };
         let _ = self.events.send(e);
+    }
+
+    /// Tells the lists of notes to read again ([`crate::events::MemosChanged::many`]) when a write
+    /// made notes confidential: a meeting or a project created already confidential that notes
+    /// cited ahead (`db::links::spread`). Nothing when none was.
+    pub(crate) fn notes_flagged(&self, flagged: bool) {
+        if flagged {
+            self.emit(CoreEvent::Memos(crate::events::MemosChanged::many()));
+        }
     }
 
     pub(crate) fn settings(&self) -> Settings {

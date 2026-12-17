@@ -277,7 +277,8 @@ impl Core {
             participants: t.participants.clone(),
             origin: Some(crate::db::Origin { kind: origin_kind(t).into(), name: name.to_string(), external_id: t.external_id.clone() }),
         };
-        let meeting_id = self.inner.db.insert_imported_recording(&record)?;
+        let (meeting_id, flagged) = self.inner.db.insert_imported_recording(&record)?;
+        self.inner.notes_flagged(flagged);
         Ok(TranscriptImported { meeting_id, created: true })
     }
 }

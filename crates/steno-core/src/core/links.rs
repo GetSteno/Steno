@@ -20,6 +20,9 @@ const DEFAULT_LIMIT: usize = 20;
 const MAX_LIMIT: usize = 50;
 /// Most recent candidates read per kind.
 const MAX_CANDIDATES_PER_KIND: usize = 5_000;
+/// Most note candidates read: the notes are filtered and ranked by the database
+/// (`db::links`), so the best 200 are enough to give the 50 best.
+pub(crate) const NOTE_CANDIDATES: usize = 200;
 /// Characters of a note's title (and of an extract's first sentence, `db::links`).
 pub(crate) const MAX_TITLE_CHARS: usize = 120;
 
@@ -65,7 +68,8 @@ impl Core {
         project_id: Option<i64>,
         limit: Option<usize>,
     ) -> Result<Vec<LinkTarget>> {
-        let query = LinkQuery::new(&crate::inbound::text::checked_line("query", query, MAX_QUERY_CHARS)?);
+        let typed = crate::inbound::text::checked_line("query", query, MAX_QUERY_CHARS)?;
+        let query = LinkQuery::new(&typed);
         let kinds: Vec<LinkKind> = LinkKind::ALL.into_iter().filter(|k| kinds.is_none_or(|ks| ks.contains(k))).collect();
         let limit = limit.unwrap_or(DEFAULT_LIMIT).clamp(1, MAX_LIMIT);
         let lang = self.inner.lang();
@@ -75,17 +79,12 @@ impl Core {
             project_id.is_some_and(|p| c.project_id == Some(p) || (c.kind == LinkKind::Project && c.target == p.to_string()))
         };
         let mut hits: Vec<Hit> = Vec::new();
-        for c in db.link_candidates(&kinds, MAX_CANDIDATES_PER_KIND)? {
+        for c in db.link_candidates(&kinds, MAX_CANDIDATES_PER_KIND, &typed, project_id)? {
             let title = match c.kind {
                 LinkKind::Note => {
-                    let title = match &c.title {
-                        Some(t) => t.clone(),
-                        // Neither a title nor any text: « Note du <date> ».
-                        None => match c.target.parse().ok().map(|id| db.memo(id)).transpose()?.flatten() {
-                            Some(m) => crate::export::memo_title(&m, lang),
-                            None => continue,
-                        },
-                    };
+                    // Neither a title nor any text: « Note du <date> ».
+                    let title =
+                        c.title.clone().unwrap_or_else(|| crate::export::dated_note_title(c.created_at.as_deref().unwrap_or(""), lang));
                     truncate(&title, MAX_TITLE_CHARS)
                 }
                 LinkKind::Meeting => crate::report::meeting_title_of(c.title.as_deref(), lang),
@@ -93,7 +92,9 @@ impl Core {
                 _ => c.title.clone().unwrap_or_default(),
             };
             let key = normalize(&title);
-            let Some(typos) = query.score(&key) else { continue };
+            // A note was matched by the database, on its stored title key.
+            let typos = if c.kind == LinkKind::Note { c.score } else { query.score(&key) };
+            let Some(typos) = typos else { continue };
             hits.push(Hit { first: (!in_project(&c), typos), date: timestamp(c.date.as_deref()), key, title, candidate: c });
         }
         if kinds.contains(&LinkKind::Person) {
@@ -157,6 +158,8 @@ impl Core {
                         meeting: None,
                         project_id: None,
                         confidential: false,
+                        created_at: None,
+                        score: None,
                     },
                 }
             })

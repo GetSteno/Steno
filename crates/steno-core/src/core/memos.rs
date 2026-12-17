@@ -1,19 +1,24 @@
 //! Notes outside meetings ("memos", issue #1081): typed by the user, filed in a project or not,
 //! tagged, confidential or not. Every write goes through here and tells the lists with
-//! `steno://memos`. Nothing here calls an agent.
+//! `steno://memos` ([`MemosChanged`]: which note, what changed, its summary). Nothing here calls
+//! an agent.
 
 use super::Core;
 use crate::db::memos::{MemoChange, NewMemo};
-use crate::events::CoreEvent;
+use crate::events::{CoreEvent, MemoChangeKind, MemosChanged};
 use crate::inbound;
 use crate::inbound::text::{Max, checked_block, checked_line};
-use crate::model::{Memo, MemoFilter};
+use crate::model::{Memo, MemoCursor, MemoFilter, MemoPage, MemoSummary};
 use anyhow::{Result, anyhow, bail};
 
 /// Characters of a memo's title.
 const MAX_TITLE_CHARS: usize = 500;
 /// Bytes of a memo's body (1 MiB).
 const MAX_BODY_BYTES: usize = 1_048_576;
+/// Summaries of a page of [`Core::list_memo_summaries`] when `limit` is not given.
+const PAGE_DEFAULT: i64 = 50;
+/// Most summaries of a page, and of a ranked search (which has no next page).
+const PAGE_MAX: i64 = 200;
 
 /// What a memo is made of, as the user gives it. An absent field is left as it is when updating,
 /// and is empty / not filed / not confidential when creating.
@@ -26,6 +31,17 @@ pub struct MemoInput {
     pub confidential: Option<bool>,
 }
 
+/// The refusal of a `createdFrom` that is not an RFC 3339 date, `None` when `filter` has a valid
+/// one or none. Checked by [`Core::list_memo_summaries`] and, before it, by the API, which gives it
+/// as an invalid argument.
+pub(crate) fn invalid_created_from(filter: &MemoFilter) -> Option<&'static str> {
+    filter
+        .created_from
+        .as_deref()
+        .is_some_and(|d| steno_protocol::parse_rfc3339(d).is_none())
+        .then_some("argument « createdFrom » invalide : date RFC 3339 attendue")
+}
+
 fn checked_title(title: &str) -> Result<String> {
     checked_line("titre de la note", title, MAX_TITLE_CHARS)
 }
@@ -36,6 +52,8 @@ fn checked_body(body: &str) -> Result<String> {
 
 impl Core {
     /// Writes a new note (source `typed`). A note in a confidential project is confidential.
+    /// Tells the lists: the note, with [`MemoChangeKind::Body`], then [`MemosChanged::many`] when
+    /// its references made other notes confidential.
     ///
     /// # Errors
     ///
@@ -48,34 +66,57 @@ impl Core {
         if title.is_empty() && body.trim().is_empty() {
             bail!("la note est vide");
         }
-        let memo = self.inner.db.insert_memo(&NewMemo {
+        let (memo, flagged_others) = self.inner.db.insert_memo_flagging(&NewMemo {
             title: &title,
             body: &body,
             project_id: input.project_id.flatten(),
             confidential: input.confidential.unwrap_or(false),
             source: "typed",
         })?;
-        self.inner.emit(CoreEvent::Memos);
+        self.emit_memo(memo.id, MemoChangeKind::Body);
+        if flagged_others {
+            self.inner.emit(CoreEvent::Memos(MemosChanged::many()));
+        }
         Ok(memo)
     }
 
-    /// Changes a note, all or nothing; a field left out stays as it is. Tells the lists only when
-    /// something changed.
+    /// Tells the lists that the note `id` changed (`steno://memos`), with its summary as stored
+    /// now; that several notes did if it cannot be read (deleted meanwhile).
+    fn emit_memo(&self, id: i64, change: MemoChangeKind) {
+        let changed = match self.inner.db.memo_summary(id) {
+            Ok(Some(memo)) => MemosChanged::one(memo, change),
+            Ok(None) => MemosChanged::many(),
+            Err(e) => {
+                tracing::warn!("cannot read note {id} for steno://memos: {e:#}");
+                MemosChanged::many()
+            }
+        };
+        self.inner.emit(CoreEvent::Memos(changed));
+    }
+
+    /// Changes a note, all or nothing; a field left out stays as it is. Returns its summary (no
+    /// body: the editor has it). Tells the lists only when something changed: the note, with
+    /// [`MemoChangeKind::Body`] when its body did and [`MemoChangeKind::Meta`] otherwise, then
+    /// [`MemosChanged::many`] when the change made other notes confidential.
     ///
     /// # Errors
     ///
     /// Refused as for [`Core::create_memo`] (a note may be emptied), for an unknown note, and
     /// when a note of a confidential project is made public.
-    pub fn update_memo(&self, id: i64, input: MemoInput) -> Result<Memo> {
+    pub fn update_memo(&self, id: i64, input: MemoInput) -> Result<MemoSummary> {
         let title = input.title.as_deref().map(checked_title).transpose()?;
         let body = input.body.as_deref().map(checked_body).transpose()?;
         let change =
             MemoChange { title: title.as_deref(), body: body.as_deref(), project_id: input.project_id, confidential: input.confidential };
-        let (memo, changed) = self.inner.db.update_memo(id, &change)?;
-        if changed {
-            self.inner.emit(CoreEvent::Memos);
+        let (summary, write) = self.inner.db.update_memo(id, &change)?;
+        if write.changed {
+            let kind = if write.body_changed { MemoChangeKind::Body } else { MemoChangeKind::Meta };
+            self.inner.emit(CoreEvent::Memos(MemosChanged::one(summary.clone(), kind)));
         }
-        Ok(memo)
+        if write.flagged_others {
+            self.inner.emit(CoreEvent::Memos(MemosChanged::many()));
+        }
+        Ok(summary)
     }
 
     /// Deletes a note and its tags.
@@ -87,7 +128,7 @@ impl Core {
         if !self.inner.db.delete_memo(id)? {
             bail!("note introuvable");
         }
-        self.inner.emit(CoreEvent::Memos);
+        self.inner.emit(CoreEvent::Memos(MemosChanged::deleted(id)));
         Ok(())
     }
 
@@ -100,7 +141,7 @@ impl Core {
     pub fn set_memo_tags(&self, id: i64, tags: &[String]) -> Result<Vec<String>> {
         let tags = inbound::tags::checked_memo(tags)?;
         let saved = self.inner.db.set_memo_tags(id, &tags)?;
-        self.inner.emit(CoreEvent::Memos);
+        self.emit_memo(id, MemoChangeKind::Meta);
         Ok(saved)
     }
 
@@ -108,6 +149,35 @@ impl Core {
     /// ones included.
     pub fn list_memos(&self, filter: &MemoFilter) -> Result<Vec<Memo>> {
         self.inner.db.list_memos(filter)
+    }
+
+    /// A page of note summaries (no body), confidential ones included (the user's own list):
+    /// most recently changed first, `limit` of them (50 by default, between 1 and 200), with the
+    /// `after` of the next page when there is one. A ranked search (`ranked` and `query`) gives
+    /// the 200 best matches, best first, and no next page: `limit`, `after` and `offset` are not
+    /// used. `total`: how many notes the filter keeps, all pages together.
+    ///
+    /// # Errors
+    ///
+    /// « argument « createdFrom » invalide » for a `createdFrom` that is not an RFC 3339 date.
+    pub fn list_memo_summaries(&self, filter: &MemoFilter) -> Result<MemoPage> {
+        if let Some(refusal) = invalid_created_from(filter) {
+            bail!("{refusal}");
+        }
+        let db = &self.inner.db;
+        if filter.ranked && filter.query.is_some() {
+            // One full-text match for the page and the total (#1111).
+            let (memos, total) = db.ranked_memo_summaries(filter, PAGE_MAX)?;
+            return Ok(MemoPage { memos, next: None, total });
+        }
+        let total = db.count_memos(filter)?;
+        let limit = filter.limit.unwrap_or(PAGE_DEFAULT).clamp(1, PAGE_MAX);
+        // One more than the page: whether a next page exists.
+        let mut memos = db.list_memo_summaries(&MemoFilter { limit: Some(limit + 1), ..filter.clone() })?;
+        let more = memos.len() > usize::try_from(limit)?;
+        memos.truncate(usize::try_from(limit)?);
+        let next = memos.last().filter(|_| more).map(|m| MemoCursor { updated_at: m.updated_at.clone(), id: m.id });
+        Ok(MemoPage { memos, next, total })
     }
 
     /// A note.
