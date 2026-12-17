@@ -188,6 +188,16 @@ describe('ShortcutRecorder', () => {
     expect(target.textContent).not.toContain('Fn deux fois');
   });
 
+  it('shows the shortcut in macOS notation, as « En direct » does', async () => {
+    await render('Ctrl+Alt+S');
+    expect(target.querySelector('.val')?.textContent?.trim()).toBe('⌃⌥S');
+  });
+
+  it('shows a double press as the symbol twice on a Mac', async () => {
+    await render('Alt+Alt');
+    expect(target.querySelector('.val')?.textContent?.trim()).toBe('⌥ ⌥');
+  });
+
   it('shows Désactivé for an empty value', async () => {
     await render('');
     expect(target.textContent).toContain('Désactivé');

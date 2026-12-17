@@ -46,3 +46,14 @@ describe('Fn note on Linux', () => {
     expect(text).not.toContain('Sous Windows');
   });
 });
+
+describe('shortcut label on Linux', () => {
+  it('keeps the key names, not the macOS symbols', async () => {
+    await render('Ctrl+Alt+S');
+    expect(target.querySelector('.val')?.textContent?.trim()).toBe('Ctrl+Alt+S');
+    if (component) await unmount(component);
+    target.remove();
+    await render('Alt+Alt');
+    expect(target.querySelector('.val')?.textContent?.trim()).toBe('Alt Alt');
+  });
+});
