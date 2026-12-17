@@ -22,7 +22,7 @@ use crate::agents::{JsonOutput, RunResult};
 use crate::core::{AgentCall, Inner};
 use crate::model::{Meeting, Note, Request, Tier};
 use crate::prompts::{ReportContext, fenced, sanitize_inline};
-use crate::report::{ActionJson, ReportJson, split_json};
+use crate::report::{ActionJson, ItemRef, ReportJson, split_json};
 use anyhow::Result;
 use serde::Deserialize;
 use std::collections::HashSet;
@@ -207,7 +207,27 @@ pub(crate) fn with_block(answer: &str) -> String {
             .collect();
         obj.insert("actions".into(), serde_json::Value::Array(acts));
     }
+    // The moments' `item` named positions in the block's lists, not in the Markdown's.
+    forget_items(&mut block, true, true);
     format!("{md}\n\n```json\n{block}\n```")
+}
+
+/// Removes `item` from the block's moments that name a decision (when `decisions`) or an action
+/// (when `actions`) ([`ItemRef::read`]): their positions point into lists that were
+/// rewritten, and a source on another item would be wrong. The moments stay, as suggestions.
+fn forget_items(block: &mut serde_json::Value, decisions: bool, actions: bool) {
+    let Some(moments) = block.get_mut("moments").and_then(serde_json::Value::as_array_mut) else { return };
+    for moment in moments.iter_mut().filter_map(serde_json::Value::as_object_mut) {
+        let Some(item) = moment.get("item") else { continue };
+        let forget = match ItemRef::read(item) {
+            Some(ItemRef::Decision(_)) => decisions,
+            Some(ItemRef::Action(_)) => actions,
+            None => false,
+        };
+        if forget {
+            moment.remove("item");
+        }
+    }
 }
 
 /// Splits the transcript into parts of at most `max` characters, on line boundaries.
@@ -572,6 +592,7 @@ pub(crate) fn verify(answer: &str, evidence: &str, people: &[String], check: Opt
         items.iter().find(|c| c.id.trim().eq_ignore_ascii_case(&id)).map(|c| (c.keep, c.owner_ok, c.due_ok))
     };
     let mut changed = false;
+    let (decisions_before, actions_before) = (parsed.decisions.len(), parsed.actions.len());
     if let Some(c) = check {
         let before = parsed.decisions.len();
         let mut i = 0;
@@ -650,6 +671,8 @@ pub(crate) fn verify(answer: &str, evidence: &str, people: &[String], check: Opt
             .collect();
         obj.insert("actions".into(), serde_json::Value::Array(acts));
     }
+    // An item removed: the positions the moments name no longer match that list.
+    forget_items(&mut block, parsed.decisions.len() != decisions_before, parsed.actions.len() != actions_before);
     format!("{md}\n\n```json\n{block}\n```")
 }
 
@@ -877,6 +900,54 @@ mod tests {
         assert_eq!(with_block(ANSWER), ANSWER, "a usable block is kept");
         let usable_empty = format!("{empty}\n\n```json\n{{\"decisions\":[],\"actions\":[]}}\n```");
         assert_eq!(with_block(&usable_empty), usable_empty);
+    }
+
+    /// The moments of `out`'s block, as written.
+    fn block_moments(out: &str) -> Vec<serde_json::Value> {
+        let (_, json) = split_json(out);
+        json.and_then(|j| j.get("moments").and_then(serde_json::Value::as_array).cloned()).unwrap_or_default()
+    }
+
+    /// The `item` of each moment of `out`'s block (`None` when it has none).
+    fn moment_items(out: &str) -> Vec<Option<String>> {
+        block_moments(out).iter().map(|m| m.get("item").and_then(serde_json::Value::as_str).map(String::from)).collect()
+    }
+
+    const MOMENTS: &str = r#""moments":[{"from":"00:10","title":"Verrou","item":"d1"},{"from":"00:20","title":"Correctif","item":"a1"},{"from":"00:25","title":"Relecture","item":"d2"}]"#;
+
+    /// Review Focus 2: lists read from the Markdown are not the ones the moments' `item` named.
+    #[test]
+    fn rebuilt_lists_forget_the_moments_items() {
+        let md = ANSWER.split("\n\n```json").next().unwrap();
+        let answer = format!("{md}\n\n```json\n{{\"replaces\":[],\"speakers\":[],\"drafts\":[],{MOMENTS}}}\n```");
+        let out = with_block(&answer);
+        let r = ReportJson::read(split_json(&out).1).unwrap();
+        assert_eq!(r.decisions, ["Garder le verrou", "Passer à Kafka"], "rebuilt from the Markdown");
+        let moments = block_moments(&out);
+        assert_eq!(moments.len(), 3, "the moments stay, as suggestions");
+        assert!(moments.iter().all(|m| m.get("item").is_none()), "{moments:?}");
+        // A usable block keeps its items.
+        let kept = ANSWER.replace("\"drafts\":[]}", &format!("\"drafts\":[],{MOMENTS}}}"));
+        assert_eq!(with_block(&kept), kept);
+    }
+
+    /// Review Focus 2: the check removed a decision, so the decisions' positions no longer match;
+    /// the actions' still do.
+    #[test]
+    fn a_removed_decision_forgets_the_decision_items_only() {
+        let answer = ANSWER.replace("\"drafts\":[]}", &format!("\"drafts\":[],{MOMENTS}}}"));
+        let check: Check =
+            serde_json::from_value(serde_json::json!({ "decisions": [{ "id": "D1", "keep": false }], "actions": [] })).unwrap();
+        let out = verify(&answer, TRANSCRIPT, &["Moi".to_string()], Some(&check));
+        let r = ReportJson::read(split_json(&out).1).unwrap();
+        assert_eq!(r.decisions, ["Passer à Kafka"]);
+        assert_eq!(r.actions.len(), 2);
+        assert_eq!(moment_items(&out), [None, Some("a1".to_string()), None]);
+        // A removed action forgets the actions' items only.
+        let check: Check =
+            serde_json::from_value(serde_json::json!({ "decisions": [], "actions": [{ "id": "A2", "keep": false }] })).unwrap();
+        let out = verify(&answer, TRANSCRIPT, &["Moi".to_string()], Some(&check));
+        assert_eq!(moment_items(&out), [Some("d1".to_string()), None, Some("d2".to_string())]);
     }
 
     /// Fences hidden in `speakers` keys (which the old schema could not keep backticks out of)

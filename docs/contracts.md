@@ -2727,7 +2727,7 @@ count, the first items are kept and the others dropped; a longer text is cut.
 | `speakers` | names proposed for the meeting's first 100 speakers `Eux…` the user did not name | `name` 120 characters, single line |
 | `drafts` | 20 | `kind` 60 characters and `target` 200, single lines; `body` 20,000 characters, multi-line |
 | `topics` | 30 (12 in the local AI's schema) | `at` 20 characters, `title` 120, single lines; a topic without a title is dropped |
-| `moments` | 20 | `from` and `to` 20 characters, `title` 200, single lines; an empty `to` is none; a moment without a title is dropped |
+| `moments` | 20 | `from` and `to` 20 characters, `title` 200, single lines; an empty `to` is none; a moment without a title is dropped; `item` optional: `d<n>` / `a<n>` |
 
 Single-line texts cut to their limit end with `…`; a draft's body is cut as a multi-line text. A
 proposed name is saved followed by « ? », for a label the meeting has.
@@ -2745,6 +2745,20 @@ comes before `from`, when the passage holds more than 200 sentences, or when it 
 sentences as an earlier one. A confidential meeting's summary saves no moment, whatever its answer
 holds. When the sentences are saved, those that became an aside or an echo meanwhile, or that are
 gone, are left out (`db/chapters.rs`).
+
+A moment's `item` (#1099) names the decision or action it supports: `d<n>` for the n-th item of the
+block's `decisions`, `a<n>` for the n-th of its `actions` (1-based, counted in the block's lists
+before anything is dropped, a continued or empty action included), a string of the letter in either
+case and 1 to 3 digits, white space around ignored. A moment without `item` (older agents, other
+playbooks) is still a suggestion, just not a source. An `item` of another shape (a number, an
+object, `d0`, `décision 1`…) or past the end of its list is ignored, without dropping the moment.
+The positions are forgotten (the moments stay suggestions) when the lists do not come from the
+block: when they are read from the Markdown (`report::read_answer`, or `local_summary::with_block`
+for the local AI), and, for the decisions or the actions, when the local AI's self-check removed
+one of them (`local_summary::verify`). Each named item gets the sentences of its moments, anchored
+as suggestions are (a moment whose times point nowhere, run backwards or span more than 200
+sentences adds nothing), in the transcript's order, each once. Unlike suggestions, sources are saved
+for a confidential meeting too: they point inside the meeting and never leave it.
 
 ### Correlation references
 
