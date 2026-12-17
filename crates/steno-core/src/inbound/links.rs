@@ -502,11 +502,19 @@ mod tests {
         body.push_str(&"y".repeat((1 << 20) - body.len()));
         assert!(references(&body).is_empty());
         assert_eq!(search_text(&body), body);
+        // A quadratic scan of 1 MiB takes minutes: the budget only has to tell that apart from a
+        // slow debug build on a CI runner.
+        assert!(started.elapsed() < std::time::Duration::from_secs(10), "{:?}", started.elapsed());
+    }
+
+    #[test]
+    fn nested_labels_stay_fast() {
+        let started = std::time::Instant::now();
         // Nested labels, each holding the inner reference at its end: every level scans its label.
         let block = "[".repeat(31) + &"x".repeat(500) + "[a](steno:note/1)" + &"](steno:note/1)".repeat(31);
         let body = block.repeat((1 << 20) / block.len());
         assert_eq!(references(&body).len(), (1 << 20) / block.len());
-        assert!(started.elapsed() < std::time::Duration::from_secs(2), "{:?}", started.elapsed());
+        assert!(started.elapsed() < std::time::Duration::from_secs(10), "{:?}", started.elapsed());
     }
 
     #[test]
