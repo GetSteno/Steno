@@ -1472,7 +1472,7 @@ fn item_sources_migration() {
     use rusqlite_migration::{M, Migrations};
     let mut conn = Connection::open_in_memory().unwrap();
     conn.pragma_update(None, "foreign_keys", "ON").unwrap();
-    // Every migration before `034_summary_sources.sql`, the last one.
+    // Every migration before `033_summary_sources.sql`, the last one.
     Migrations::new(MIGRATIONS[..MIGRATIONS.len() - 1].iter().map(|sql| M::up(sql)).collect()).to_latest(&mut conn).unwrap();
     conn.execute_batch(
         "INSERT INTO meetings (id, title, started_at, status, confidential) VALUES ('m', 'Daily', '2026-11-02T09:30:00+01:00', 'done', 0);

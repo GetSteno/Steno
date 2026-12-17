@@ -1,5 +1,5 @@
 //! The transcript sentences a decision or an action comes from (`decision_sources`,
-//! `action_sources`, migration 034). Written here for the summary job (`Db::save_summary`), read with
+//! `action_sources`, migration 033). Written here for the summary job (`Db::save_summary`), read with
 //! the item.
 
 use crate::model::ItemSource;

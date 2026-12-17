@@ -89,7 +89,7 @@ fn an_unmigrated_read_only_database_still_lists() {
     {
         let mut conn = rusqlite::Connection::open(&path).unwrap();
         conn.pragma_update(None, "foreign_keys", "ON").unwrap();
-        // Every migration before `034_summary_sources.sql`, the last one, as the database of an app not restarted yet.
+        // Every migration before `033_summary_sources.sql`, the last one, as the database of an app not restarted yet.
         Migrations::new(crate::db::MIGRATIONS[..crate::db::MIGRATIONS.len() - 1].iter().map(|sql| M::up(sql)).collect())
             .to_latest(&mut conn)
             .unwrap();
