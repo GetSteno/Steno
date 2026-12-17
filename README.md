@@ -325,11 +325,10 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
   never deletes notes; "Delete everything" does. Your agent reads the non-confidential ones
   through `steno mcp` (`list_notes`, `get_note`). Saving a note only redoes what changed, and the
   `[[` menu never reads note texts. The Notes list loads 50 notes at a time and a project's page
-  100, with "Show older notes"; a search shows the 200 best matches, and the result count gives
-  the total. A note is saved 400 ms after the last key; past 100,000 characters the wait grows,
-  up to 1.5 s from 500,000. Leaving the note still saves it at once. In a very large note,
-  formatting past about 20,000 characters of one paragraph shows as plain text, while references
-  still show as chips.
+  100, with "Show older notes"; a search shows the 200 best matches. A note is saved 400 ms after
+  the last key; past 100,000 characters the wait grows, up to 1.5 s from 500,000. Leaving the note
+  still saves it at once. In a very large note, formatting past about 20,000 characters of one
+  paragraph shows as plain text, while references still show as chips.
   A note can cite other content: type `[[` to cite a note, or `@` to cite a meeting, an extract, a
   person, a project, an action or a decision, and pick it from the menu (filter by kind with
   Alt-← / Alt-→). The reference shows as a chip with the target's current title, and a click opens
