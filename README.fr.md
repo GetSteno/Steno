@@ -25,7 +25,9 @@ ne sortent jamais de votre ordinateur, et **Sténo ne publie jamais rien** : il 
 
 https://github.com/user-attachments/assets/105980e3-199a-4d61-aa63-8473f7afd498
 
-![Compte rendu](docs/screenshots/detail-compte-rendu-clair.png)
+![Aujourd’hui, l’écran d’accueil](docs/screenshots/aujourdhui-clair.png)
+
+![La page d’une réunion et son compte rendu](docs/screenshots/detail-compte-rendu-clair.png)
 
 ## Où vont mes données ?
 

@@ -1,6 +1,6 @@
 // Captures de docs/screenshots : 1440×900 (×2), en clair et en sombre, contre le cœur réel
 // (`steno serve`, base neuve, faux CLI `claude`, simulateur audio). `npm run captures`.
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -26,6 +26,14 @@ async function shot(page: Page, name: string) {
     await page.screenshot({ path: path.join(OUT, `${name}-${suffix}.png`), animations: 'disabled' });
   }
   await page.emulateMedia({ colorScheme: 'light' });
+}
+
+/** Scrolls the meeting document so that its « Compte rendu » heading sits at the top. */
+async function scrollToSummary(detail: Locator) {
+  await detail.locator('#report-title').evaluate((el) => {
+    const doc = el.closest('.doc') as HTMLElement;
+    doc.scrollTop += el.getBoundingClientRect().top - doc.getBoundingClientRect().top - 24;
+  });
 }
 
 test('captures', async ({ page, browser }) => {
@@ -75,8 +83,11 @@ test('captures', async ({ page, browser }) => {
   await expect(detail.locator('article.report')).toContainText('verrou de créneau', { timeout: 90_000 });
   await detail.getByRole('button', { name: 'Corréler' }).click();
   await expect(detail.getByLabel('Version du compte rendu')).toContainText('corrélée', { timeout: 90_000 });
+  // The document scrolled to its summary: decisions and actions, each pointing at its sentences.
+  await scrollToSummary(detail);
   await page.waitForTimeout(500);
   await shot(page, 'detail-compte-rendu');
+  await detail.locator('#report-title').evaluate((el) => { (el.closest('.doc') as HTMLElement).scrollTop = 0; });
 
   // Collapsed sidebar (⌘\): the icon rail, then expanded again.
   await page.mouse.move(900, 500);
@@ -96,15 +107,51 @@ test('captures', async ({ page, browser }) => {
   await page.keyboard.press('Escape');
   await expect(palette).toBeHidden();
 
+  // Transcript side panel, with the sidebar as a rail to leave the document its width.
+  await page.mouse.move(900, 500);
+  await page.keyboard.press('ControlOrMeta+Backslash');
+  await expect(page.getByRole('button', { name: 'Afficher la barre latérale' })).toBeVisible();
   await detail.getByRole('button', { name: 'Transcription', exact: true }).click();
   await expect(detail.locator('ol.segs li').first()).toBeVisible();
   await detail.getByText('Sténo, cherche les erreurs Datadog sur ms-booking depuis hier.').evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  await page.waitForTimeout(400);
   await shot(page, 'detail-transcription');
+  await page.getByRole('button', { name: 'Afficher la barre latérale' }).click();
+  await expect(page.getByRole('button', { name: 'Replier la barre latérale' })).toBeVisible();
 
   await detail.getByRole('button', { name: 'Fermer la transcription' }).click();
   await detail.locator('#requests-title').evaluate((el) => el.scrollIntoView({ block: 'start' }));
   await expect(detail.locator('article.req').first()).toBeVisible();
   await shot(page, 'detail-demandes');
+
+  // Home « Aujourd’hui »: the meeting above, a few made-up notes and a meeting planned later today.
+  const invoke = async (cmd: string, data: Record<string, unknown>) => {
+    const r = await page.request.post(`/api/invoke/${cmd}`, { data });
+    expect(r.ok(), `${cmd}: ${await r.text()}`).toBe(true);
+    return r.json();
+  };
+  await invoke('create_memo', {
+    title: 'Idées pour la v2 du verrou de créneau',
+    body: '- Relâcher le verrou dans la compensation de la saga\n- Expiration au bout de 5 minutes\n- En reparler avec Marie au prochain daily',
+  });
+  await invoke('create_memo', {
+    title: 'Préparer la revue de sprint',
+    body: 'Démo du nouvel écran de réservation, chiffres de la semaine, points bloquants côté ms-booking.',
+  });
+  await invoke('create_memo', { body: 'Réserver la salle Pléiade pour l’atelier de jeudi avec l’équipe flotte.' });
+  const later = new Date(Date.now() + 90 * 60_000);
+  later.setMinutes(later.getMinutes() < 30 ? 30 : 60, 0, 0);
+  if (later.toDateString() === new Date().toDateString()) {
+    await invoke('plan_meeting', { title: 'Revue de sprint CYGNE', scheduledAt: later.toISOString() });
+  }
+  await nav(page).getByRole('link', { name: 'Aujourd’hui', exact: true }).click();
+  const today = main(page);
+  await expect(today.getByRole('heading', { name: 'Aujourd’hui', exact: true })).toBeVisible();
+  await expect(today.getByRole('list', { name: 'La journée' }).getByText('Daily CYGNE')).toBeVisible();
+  await expect(today.locator('li.nt')).toHaveCount(3);
+  await expect(today.locator('li.act')).toHaveCount(2);
+  await page.waitForTimeout(400);
+  await shot(page, 'aujourdhui');
 
   // Search has no sidebar link any more (⌘K and the search field lead to it).
   await page.evaluate(() => { location.hash = '#/search'; });
@@ -189,4 +236,35 @@ test('captures', async ({ page, browser }) => {
   await expect(detail3.getByRole('group', { name: 'Vérification de l’agent' })).toHaveCount(2);
   await shot(proj, 'projet-actions');
   await ctx3.close();
+
+  // English interface, light only, for README.md (docs/screenshots/en/): the same made-up data,
+  // with the action ticked for « actions » open again.
+  for (const a of await invoke('list_actions', { filter: { status: 'done' } })) {
+    await invoke('set_action_status', { id: a.id, status: 'open' });
+  }
+  const settings = await (await page.request.post('/api/invoke/get_settings', { data: {} })).json();
+  settings.profile = { ...(settings.profile ?? {}), language: 'en' };
+  expect((await page.request.post('/api/invoke/save_settings', { data: { settings } })).ok()).toBe(true);
+  fs.mkdirSync(path.join(OUT, 'en'), { recursive: true });
+  const shotEn = async (name: string) => {
+    await expect(page.locator('.toast')).toHaveCount(0, { timeout: 10_000 });
+    await page.emulateMedia({ colorScheme: 'light' });
+    await page.waitForTimeout(300);
+    await page.mouse.move(0, 899);
+    await page.screenshot({ path: path.join(OUT, 'en', `${name}-light.png`), animations: 'disabled' });
+  };
+  await go(page, '/today');
+  await page.reload();
+  const todayEn = main(page);
+  await expect(todayEn.getByRole('heading', { name: 'Today', exact: true })).toBeVisible();
+  await expect(todayEn.locator('li.nt')).toHaveCount(3);
+  await page.waitForTimeout(400);
+  await shotEn('today');
+
+  await todayEn.getByRole('list', { name: 'The day' }).getByRole('link', { name: /Daily CYGNE/ }).click();
+  const detailEn = page.getByRole('region', { name: 'Meeting details' });
+  await expect(detailEn.locator('#report-title')).toBeVisible();
+  await scrollToSummary(detailEn);
+  await page.waitForTimeout(400);
+  await shotEn('meeting-summary');
 });

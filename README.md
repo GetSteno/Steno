@@ -24,7 +24,9 @@ computer, and **Sténo never publishes anything**: it reads, you publish.
 
 https://github.com/user-attachments/assets/9541ed06-d9bd-410f-96b4-951504dd28b7
 
-![Meeting summary](docs/screenshots/en/meeting-summary-light.png)
+![Today, the home screen](docs/screenshots/en/today-light.png)
+
+![A meeting page and its summary](docs/screenshots/en/meeting-summary-light.png)
 
 ## Where does my data go?
 
