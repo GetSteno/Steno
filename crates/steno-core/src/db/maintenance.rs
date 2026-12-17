@@ -48,6 +48,7 @@ impl Db {
                 "meeting_merges",
                 "meeting_audio",
                 "meeting_tags",
+                "memo_links",
                 "memo_tags",
                 "memos",
                 "person_merges",

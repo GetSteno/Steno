@@ -1500,3 +1500,212 @@ fn item_sources_migration() {
     conn.execute("DELETE FROM actions WHERE id = 1", []).unwrap();
     assert_eq!((count("decision_sources"), count("action_sources")), (0, 0), "the item takes its rows with it");
 }
+
+/// Migration 033 in `MIGRATIONS`, found by content: renumbering it (after a migration merged
+/// first) keeps these tests pointed at it.
+fn memo_links_migration() -> usize {
+    MIGRATIONS.iter().position(|m| *m == include_str!("migrations/033_memo_links.sql")).unwrap()
+}
+
+/// A connection holding every migration before 033, foreign keys on (as `Db::open` runs them).
+fn before_memo_links() -> Connection {
+    use rusqlite_migration::{M, Migrations};
+    let mut conn = Connection::open_in_memory().unwrap();
+    conn.pragma_update(None, "foreign_keys", "ON").unwrap();
+    Migrations::new(MIGRATIONS[..memo_links_migration()].iter().map(|sql| M::up(sql)).collect()).to_latest(&mut conn).unwrap();
+    conn
+}
+
+/// The tables migration 033 rebuilds with `AUTOINCREMENT`.
+const REBUILT_BY_033: [&str; 4] = ["memos", "extracts", "actions", "decisions"];
+
+/// Every table with a foreign key to one of [`REBUILT_BY_033`] when 033 runs: their rows are saved
+/// and put back around the rebuild (`DROP TABLE` with foreign keys on deletes them). A new child
+/// table goes here and in the migration, or `every_child_of_a_rebuilt_table_is_kept_by_033` fails.
+const KEPT_BY_033: [&str; 2] = ["memo_tags", "extract_segments"];
+
+/// Upgrading to 033 rebuilds `memos`, `extracts`, `actions` and `decisions`: their rows, their
+/// ids and the rows of their children survive, and memos and extracts are still found by search.
+#[test]
+fn migration_033_keeps_child_rows_and_search() {
+    let mut conn = before_memo_links();
+    conn.execute_batch(
+        "INSERT INTO meetings (id, title, started_at, status, confidential) VALUES
+           ('2026-03-12-1000-point-budget-cygne', 'Point budget Cygne', '2026-03-12T10:00:00+01:00', 'done', 0);
+         INSERT INTO segments (id, meeting_id, seq, ts, t0, t1, channel, speaker, text) VALUES
+           (1, '2026-03-12-1000-point-budget-cygne', 1, '2026-03-12T10:00:05+01:00', 5, 8, 'them', 'Inès Garnier', 'Le budget est serré.'),
+           (2, '2026-03-12-1000-point-budget-cygne', 2, '2026-03-12T10:00:09+01:00', 9, 12, 'me', 'Paul Mercier', 'On peut décaler la recette.'),
+           (3, '2026-03-12-1000-point-budget-cygne', 3, '2026-03-12T10:00:13+01:00', 13, 15, 'them', 'Inès Garnier', 'Le client accepte.');
+         INSERT INTO extracts (id, meeting_id, t0, t1, title, created_at, updated_at) VALUES
+           (1, '2026-03-12-1000-point-budget-cygne', 9, 15, 'Le client valide', '2026-03-12T11:00:00Z', '2026-03-12T11:00:00Z');
+         INSERT INTO extract_segments (extract_id, segment_id) VALUES (1, 2), (1, 3);
+         INSERT INTO memos (id, title, body, created_at, updated_at) VALUES
+           (1, 'Préparation comité Cygne', 'Relire le budget', '2026-03-12T12:00:00Z', '2026-03-12T12:00:00Z');
+         INSERT INTO memo_tags (memo_id, tag, tag_key) VALUES (1, 'cygne', 'cygne'), (1, 'comité', 'comité');
+         INSERT INTO actions (id, meeting_id, owner, text, status) VALUES
+           (1, '2026-03-12-1000-point-budget-cygne', 'Paul Mercier', 'Envoyer le planning', 'open'),
+           (2, '2026-03-12-1000-point-budget-cygne', 'Inès Garnier', 'Relancer le client', 'open');
+         INSERT INTO decisions (id, meeting_id, text, created_at) VALUES
+           (1, '2026-03-12-1000-point-budget-cygne', 'Décaler la recette', '2026-03-12T10:30:00+01:00');",
+    )
+    .unwrap();
+    migrations().to_latest(&mut conn).unwrap();
+    let db = Db { conn: Arc::new(Mutex::new(conn)), path: None };
+    let ids = |table: &str| -> Vec<i64> {
+        db.with(|c| {
+            let mut st = c.prepare(&format!("SELECT id FROM {table} ORDER BY id"))?;
+            let rows = st.query_map([], |r| r.get(0))?;
+            rows.collect()
+        })
+        .unwrap()
+    };
+    let count = |table: &str| -> i64 { db.with(|c| c.query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |r| r.get(0))).unwrap() };
+    assert_eq!((ids("memos"), ids("extracts"), ids("actions"), ids("decisions")), (vec![1], vec![1], vec![1, 2], vec![1]));
+    assert_eq!((count("extract_segments"), count("memo_tags")), (2, 2), "child rows survive the rebuild");
+    assert_eq!(db.memo(1).unwrap().unwrap().tags.len(), 2);
+    let (body, search_body): (String, String) =
+        db.with(|c| c.query_row("SELECT body, search_body FROM memos WHERE id=1", [], |r| Ok((r.get(0)?, r.get(1)?)))).unwrap();
+    assert_eq!(search_body, body);
+    let found = db.list_memos(&MemoFilter { query: Some("budget".into()), ..Default::default() }).unwrap();
+    assert_eq!(found.iter().map(|m| m.id).collect::<Vec<_>>(), [1]);
+    let hits = db.search("valide", 20).unwrap();
+    assert!(hits.iter().any(|h| h.kind == "extract" && h.extract_id == Some(1)), "{hits:?}");
+    let broken: i64 = db.with(|c| c.query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |r| r.get(0))).unwrap();
+    assert_eq!(broken, 0);
+}
+
+/// Columns, indexes and foreign keys of one table, as SQLite reports them.
+fn table_shape(c: &Connection, table: &str) -> (Vec<String>, Vec<String>, Vec<String>) {
+    let strings = |sql: String| -> Vec<String> {
+        let mut st = c.prepare(&sql).unwrap();
+        st.query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect()
+    };
+    (
+        strings(format!(
+            "SELECT name || ' ' || type || ' notnull=' || \"notnull\" || ' default=' || coalesce(dflt_value, 'NULL') || ' pk=' || pk \
+             FROM pragma_table_info('{table}') ORDER BY cid"
+        )),
+        strings(format!("SELECT name || ' unique=' || \"unique\" || ' ' || origin FROM pragma_index_list('{table}') ORDER BY name")),
+        strings(format!(
+            "SELECT id || ' ' || seq || ' ' || \"table\" || ' ' || \"from\" || ' ' || coalesce(\"to\", '') || ' ' || on_update || ' ' || on_delete \
+             FROM pragma_foreign_key_list('{table}') ORDER BY id, seq"
+        )),
+    )
+}
+
+/// The rebuilt tables keep their columns (in order), indexes and foreign keys; `memos` only gains
+/// `search_body`, last.
+#[test]
+fn rebuilt_tables_keep_their_columns_indexes_and_keys() {
+    let mut conn = before_memo_links();
+    let before: Vec<_> = REBUILT_BY_033.iter().map(|t| table_shape(&conn, t)).collect();
+    migrations().to_latest(&mut conn).unwrap();
+    for (table, was) in REBUILT_BY_033.iter().zip(before) {
+        let mut now = table_shape(&conn, table);
+        if *table == "memos" {
+            assert_eq!(now.0.pop().as_deref(), Some("search_body TEXT notnull=1 default='' pk=0"));
+        }
+        assert_eq!(now, was, "{table}");
+        let sql: String = conn.query_row("SELECT sql FROM sqlite_master WHERE type='table' AND name=?1", [table], |r| r.get(0)).unwrap();
+        assert!(sql.contains("AUTOINCREMENT"), "{table}: {sql}");
+    }
+}
+
+/// Deleting the newest memo, extract, action or decision does not hand its id to the next one: a
+/// reference typed in a note never points at another row.
+#[test]
+fn ids_are_never_reused() {
+    let db = Db::open_in_memory().unwrap();
+    db.insert_meeting(&Meeting { status: "done".into(), ..meeting("m", "Point budget Cygne") }).unwrap();
+    db.with(|c| {
+        c.execute(
+            "INSERT INTO segments (meeting_id, seq, ts, channel, speaker, text) VALUES ('m', 1, '2026-03-12T10:00:00Z', 'me', 'Paul Mercier', 'Bonjour')",
+            [],
+        )
+    })
+    .unwrap();
+    for (table, insert) in [
+        ("memos", "INSERT INTO memos (title, created_at, updated_at) VALUES ('Idée', '2026-03-12T12:00:00Z', '2026-03-12T12:00:00Z')"),
+        (
+            "extracts",
+            "INSERT INTO extracts (meeting_id, created_at, updated_at) VALUES ('m', '2026-03-12T12:00:00Z', '2026-03-12T12:00:00Z')",
+        ),
+        ("actions", "INSERT INTO actions (meeting_id, text) VALUES ('m', 'Relancer le client')"),
+        ("decisions", "INSERT INTO decisions (meeting_id, text) VALUES ('m', 'Décaler la recette')"),
+    ] {
+        let (first, newest, next) = db
+            .with(|c| {
+                let add = || -> rusqlite::Result<i64> {
+                    c.execute(insert, [])?;
+                    Ok(c.last_insert_rowid())
+                };
+                let first = add()?;
+                let newest = add()?;
+                c.execute(&format!("DELETE FROM {table} WHERE id=?1"), [newest])?;
+                Ok((first, newest, add()?))
+            })
+            .unwrap();
+        assert!(first < newest && newest < next, "{table}: {first} {newest} {next}");
+    }
+}
+
+/// « Delete everything » empties `memo_links`.
+#[test]
+fn delete_everything_empties_memo_links() {
+    let db = Db::open_in_memory().unwrap();
+    let m =
+        db.insert_memo(&memos::NewMemo { title: "Idée", body: "Texte", project_id: None, confidential: false, source: "typed" }).unwrap();
+    db.with(|c| c.execute("INSERT INTO memo_links (memo_id, kind, target) VALUES (?1, 'meeting', 'm1')", [m.id])).unwrap();
+    db.delete_all().unwrap();
+    assert_eq!(db.with(|c| c.query_row("SELECT COUNT(*) FROM memo_links", [], |r| r.get::<_, i64>(0))).unwrap(), 0);
+}
+
+/// Every table that references a rebuilt table when 033 runs has its rows saved and put back by
+/// 033 (ruling R2: a child added by a migration merged before 033 must be kept too), and nothing
+/// else in the schema refers to the rebuilt tables (a trigger or view on another table, another
+/// FTS table reading them) that the rebuild would break.
+#[test]
+fn every_child_of_a_rebuilt_table_is_kept_by_033() {
+    let conn = before_memo_links();
+    let sql = include_str!("migrations/033_memo_links.sql");
+    let mut children: Vec<String> = conn
+        .prepare(
+            "SELECT DISTINCT m.name FROM sqlite_master m, pragma_foreign_key_list(m.name) f \
+             WHERE m.type = 'table' AND f.\"table\" IN ('memos', 'extracts', 'actions', 'decisions') ORDER BY m.name",
+        )
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    let mut kept: Vec<String> = KEPT_BY_033.iter().map(|t| t.to_string()).collect();
+    children.sort();
+    kept.sort();
+    assert_eq!(children, kept, "a table references a rebuilt table: save and restore it in 033, and list it in KEPT_BY_033");
+    for child in KEPT_BY_033 {
+        for step in [
+            format!("CREATE TEMP TABLE keep_{child} AS SELECT * FROM {child};"),
+            format!("DELETE FROM {child};"),
+            format!("INSERT INTO {child} SELECT * FROM keep_{child};"),
+            format!("DROP TABLE keep_{child};"),
+        ] {
+            assert!(sql.contains(&step), "033 lacks `{step}`");
+        }
+    }
+    // Any other object whose SQL names a rebuilt table, outside the rebuilt tables' own indexes and
+    // triggers and the two FTS tables 033 recreates or rebuilds.
+    let objects: Vec<(String, String, String)> = conn
+        .prepare("SELECT name, tbl_name, coalesce(sql, '') FROM sqlite_master")
+        .unwrap()
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    for (name, table, text) in objects {
+        let names_rebuilt = text.split(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '_')).any(|w| REBUILT_BY_033.contains(&w));
+        let handled = REBUILT_BY_033.contains(&table.as_str())
+            || KEPT_BY_033.contains(&name.as_str())
+            || ["memos_fts", "extracts_fts"].contains(&name.as_str());
+        assert!(!names_rebuilt || handled, "{name} refers to a table 033 rebuilds: {text}");
+    }
+}

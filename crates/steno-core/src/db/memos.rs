@@ -74,7 +74,8 @@ impl Db {
             };
             let confidential = m.confidential || in_secret_project;
             t.execute(
-                "INSERT INTO memos (title, body, project_id, confidential, source, created_at, updated_at) VALUES (?1,?2,?3,?4,?5,?6,?6)",
+                "INSERT INTO memos (title, body, search_body, project_id, confidential, source, created_at, updated_at) \
+                 VALUES (?1,?2,?2,?3,?4,?5,?6,?6)",
                 rusqlite::params![m.title, m.body, m.project_id, confidential, m.source, now],
             )?;
             Ok(t.last_insert_rowid())
@@ -114,7 +115,7 @@ impl Db {
             // would be updated for nothing.
             if change.title.is_some() || change.body.is_some() {
                 t.execute(
-                    "UPDATE memos SET title=coalesce(?2, title), body=coalesce(?3, body) WHERE id=?1",
+                    "UPDATE memos SET title=coalesce(?2, title), body=coalesce(?3, body), search_body=coalesce(?3, search_body) WHERE id=?1",
                     rusqlite::params![id, change.title, change.body],
                 )?;
             }
