@@ -11,6 +11,7 @@ mod links;
 mod maintenance;
 mod meeting_audio;
 mod meetings;
+mod memo_lines;
 pub(crate) mod memos;
 mod merges;
 mod people;
@@ -89,6 +90,7 @@ pub(crate) const MIGRATIONS: &[&str] = &[
     include_str!("migrations/032_memos.sql"),
     include_str!("migrations/033_summary_sources.sql"),
     include_str!("migrations/034_memo_links.sql"),
+    include_str!("migrations/035_memo_bodies.sql"),
 ];
 
 fn migrations() -> Migrations<'static> {

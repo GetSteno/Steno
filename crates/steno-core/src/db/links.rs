@@ -48,15 +48,15 @@ type Key = (String, String, bool);
 const MEMO_CONFIDENTIAL: &str =
     "(confidential <> 0 OR EXISTS (SELECT 1 FROM projects p WHERE p.id = memos.project_id AND p.confidential <> 0))";
 
-/// Brings the derived data of a memo in line with `body`: `search_body` (the body without the
-/// addresses; written only when it differs) and `memo_links` (one row per distinct
+/// Brings the derived data of a memo in line with `body`: `memo_bodies.search_body` (the body
+/// without the addresses; written only when it differs) and `memo_links` (one row per distinct
 /// `(kind, target, embed)` of the body; a row that did not change is not rewritten).
 ///
 /// A row's `confidential` is the target's flag when it exists. For a missing target it is the row's
 /// previous value, else the highest flag any note holds for it, else `0`: a reference to deleted
 /// content stays as confidential as it was. Always `0` for a person and for a note citing itself.
 pub(super) fn reindex_memo(t: &Transaction<'_>, memo_id: i64, body: &str) -> rusqlite::Result<()> {
-    t.prepare_cached("UPDATE memos SET search_body=?2 WHERE id=?1 AND search_body <> ?2")?
+    t.prepare_cached("UPDATE memo_bodies SET search_body=?2 WHERE memo_id=?1 AND search_body <> ?2")?
         .execute(rusqlite::params![memo_id, search_text(body)])?;
 
     let mut seen: HashSet<Key> = HashSet::new();
@@ -254,7 +254,8 @@ fn candidates_of(c: &Connection, kind: LinkKind, limit: i64) -> rusqlite::Result
         LinkKind::Note => {
             // The body is read only when the title is empty (a title is stored trimmed).
             let mut st = c.prepare(&format!(
-                "SELECT id, title, CASE WHEN title = '' THEN body END, updated_at, project_id, {MEMO_CONFIDENTIAL} \
+                "SELECT id, title, CASE WHEN title = '' THEN (SELECT body FROM memo_bodies WHERE memo_id = memos.id) END, \
+                   updated_at, project_id, {MEMO_CONFIDENTIAL} \
                  FROM memos ORDER BY updated_at DESC, id DESC LIMIT ?1"
             ))?;
             let rows = st.query_map([limit], |r| {
@@ -387,7 +388,8 @@ fn lookup(c: &Connection, refs: &[LinkRef]) -> rusqlite::Result<Vec<ResolvedLink
     if !notes.is_empty() {
         // The body is read only when the title is empty (a title is stored trimmed).
         let mut st = c.prepare(&format!(
-            "SELECT id, title, CASE WHEN title = '' THEN body END, updated_at, {MEMO_CONFIDENTIAL} \
+            "SELECT id, title, CASE WHEN title = '' THEN (SELECT body FROM memo_bodies WHERE memo_id = memos.id) END, \
+               updated_at, {MEMO_CONFIDENTIAL} \
              FROM memos WHERE id IN (SELECT value FROM json_each(?1))"
         ))?;
         let rows = st.query_map([json_of(&ids_of(&notes, false))?], |r| {
@@ -578,8 +580,13 @@ fn sentence_texts(c: &Connection, ids: &[i64]) -> rusqlite::Result<HashMap<i64, 
     rows.collect()
 }
 
-/// The `runtime` key that says every body has been indexed (`reindex_memos_once`).
-const INDEXED_KEY: &str = "memo_links_indexed";
+/// The `runtime` key that says every note has been indexed, its summary columns included
+/// (`reindex_memos_once`, migration 035).
+const INDEXED_KEY: &str = "memo_summaries_indexed";
+
+/// The `runtime` key of migration 034's pass (`search_body` and `memo_links` only): still written
+/// with [`INDEXED_KEY`], no longer read.
+const LINKS_INDEXED_KEY: &str = "memo_links_indexed";
 
 impl Db {
     /// What a note can cite, for each of `kinds` but person (planned meetings, archived projects
@@ -619,37 +626,49 @@ impl Db {
         self.with(|c| c.prepare("SELECT id, name FROM projects")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect())
     }
 
-    /// Reindexes every memo unless the marker says it was done, and sets the marker in the same
+    /// Reindexes every memo unless the marker says it was done, and sets the markers in the same
     /// transaction: a reindex that fails or is killed is redone at the next start (a database
     /// migrated to 034 whose bodies were not indexed would otherwise never count a confidential
-    /// reference). A new database has no memo and just gets the marker.
+    /// reference, and one migrated to 035 would list its notes without first lines). A new
+    /// database has no memo and just gets the markers.
     pub(crate) fn reindex_memos_once(&self) -> Result<()> {
         if self.get_runtime(INDEXED_KEY)?.is_some() {
             return Ok(());
         }
         self.tx(|t| {
             reindex_all(t)?;
-            // A body that already cites confidential content makes its note confidential now, not
-            // at the next save.
-            spread(t)?;
-            t.execute(
-                "INSERT INTO runtime (key, value, updated_at) VALUES (?1,'1',?2) ON CONFLICT(key) DO NOTHING",
-                rusqlite::params![INDEXED_KEY, crate::now_iso()],
-            )?;
+            for key in [INDEXED_KEY, LINKS_INDEXED_KEY] {
+                t.execute(
+                    "INSERT INTO runtime (key, value, updated_at) VALUES (?1,'1',?2) ON CONFLICT(key) DO NOTHING",
+                    rusqlite::params![key, crate::now_iso()],
+                )?;
+            }
             Ok(())
         })
     }
+
+    /// Rewrites what the core derives from every note, in one transaction: `search_body`,
+    /// `memo_links`, `first_line`, `excerpt` and `title_key`; then runs [`spread`] once.
+    pub fn reindex_all_memos(&self) -> Result<()> {
+        self.tx(reindex_all)
+    }
 }
 
-/// Runs [`reindex_memo`] on every memo.
+/// [`Db::reindex_all_memos`] in `t`. Only the ids are collected: the bodies are read and
+/// reindexed one at a time, so the pass never holds them all.
 fn reindex_all(t: &Transaction<'_>) -> rusqlite::Result<()> {
-    let memos: Vec<(i64, String)> = {
-        let mut st = t.prepare("SELECT id, body FROM memos")?;
-        st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?
-    };
-    for (id, body) in memos {
+    let ids: Vec<i64> = t.prepare("SELECT id FROM memos ORDER BY id")?.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+    let mut read = t.prepare(
+        "SELECT m.title, m.created_at, coalesce(b.body, '') FROM memos m LEFT JOIN memo_bodies b ON b.memo_id = m.id WHERE m.id=?1",
+    )?;
+    for id in ids {
+        let (title, created_at, body): (String, String, String) = read.query_row([id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
         reindex_memo(t, id, &body)?;
+        super::memos::write_summary(t, id, &title, &body, &created_at)?;
     }
+    // A body that already cites confidential content makes its note confidential now, not at the
+    // next save.
+    spread(t)?;
     Ok(())
 }
 
@@ -770,7 +789,7 @@ mod tests {
         }
         let db = Db::open(&path).unwrap();
         assert_eq!(rows(&db, 1), [row("note", "9", false)]);
-        let search: String = db.with(|c| c.query_row("SELECT search_body FROM memos WHERE id=1", [], |r| r.get(0))).unwrap();
+        let search: String = db.with(|c| c.query_row("SELECT search_body FROM memo_bodies WHERE memo_id=1", [], |r| r.get(0))).unwrap();
         assert_eq!(search, "voir x");
     }
 
@@ -854,8 +873,9 @@ mod tests {
             // As if the process was killed after the migration, before the reindex finished.
             db.with(|c| {
                 c.execute("DELETE FROM memo_links", [])?;
-                c.execute("UPDATE memos SET search_body = body", [])?;
-                c.execute("DELETE FROM runtime WHERE key='memo_links_indexed'", [])
+                c.execute("UPDATE memo_bodies SET search_body = body", [])?;
+                c.execute("UPDATE memos SET first_line = '', excerpt = '', title_key = ''", [])?;
+                c.execute("DELETE FROM runtime WHERE key IN ('memo_links_indexed', 'memo_summaries_indexed')", [])
             })
             .unwrap();
             assert!(rows(&db, 1).is_empty());
@@ -863,8 +883,12 @@ mod tests {
         let db = Db::open(&path).unwrap();
         assert_eq!(rows(&db, 1), [row("note", "9", false)]);
         assert!(db.get_runtime("memo_links_indexed").unwrap().is_some());
-        let search: String = db.with(|c| c.query_row("SELECT search_body FROM memos WHERE id=1", [], |r| r.get(0))).unwrap();
+        assert!(db.get_runtime("memo_summaries_indexed").unwrap().is_some());
+        let search: String = db.with(|c| c.query_row("SELECT search_body FROM memo_bodies WHERE memo_id=1", [], |r| r.get(0))).unwrap();
         assert_eq!(search, "voir x");
+        let summary: (String, String) =
+            db.with(|c| c.query_row("SELECT first_line, title_key FROM memos WHERE id=1", [], |r| Ok((r.get(0)?, r.get(1)?)))).unwrap();
+        assert_eq!(summary, ("voir x".to_string(), "note".to_string()));
     }
 
     #[test]

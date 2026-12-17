@@ -336,7 +336,8 @@ pub(super) fn set_memo_confidential(t: &Transaction<'_>, memo_id: i64, on: bool)
         {
             bail!("le projet de cette note est confidentiel");
         }
-        let body: String = t.query_row("SELECT body FROM memos WHERE id=?1", [memo_id], |r| r.get(0))?;
+        let body: String =
+            t.query_row("SELECT body FROM memo_bodies WHERE memo_id=?1", [memo_id], |r| r.get(0)).optional()?.unwrap_or_default();
         reindex_memo(t, memo_id, &body)?;
         let (labels, unnamed) = confidential_labels(t, memo_id, &body)?;
         if !labels.is_empty() || unnamed {

@@ -2,6 +2,7 @@
 
 use super::Db;
 use super::links::{reindex_memo, spread};
+use super::memo_lines::{memo_lines, memo_title_key};
 use super::privacy::{attach_memo, project_flags, set_memo_confidential};
 use super::search::fts_query;
 use super::tags::{TAGS_OF_MEMO, memo_has_tag, split};
@@ -10,12 +11,16 @@ use crate::inbound::tags::filter_key;
 use crate::model::*;
 use crate::now_iso;
 use anyhow::{Context, Result, anyhow, bail};
-use rusqlite::{OptionalExtension, Row, params_from_iter, types::Value};
+use rusqlite::{Connection, OptionalExtension, Row, params_from_iter, types::Value};
 
-/// The columns [`memo_row`] reads, tags included (one query, no lookup per memo).
+/// The columns [`memo_row`] reads, tags included (one query, no lookup per memo), from
+/// [`MEMO_FROM`].
 fn memo_cols() -> String {
-    format!("m.id, m.title, m.body, m.project_id, m.confidential, m.source, m.created_at, m.updated_at, {TAGS_OF_MEMO}")
+    format!("m.id, m.title, coalesce(b.body, ''), m.project_id, m.confidential, m.source, m.created_at, m.updated_at, {TAGS_OF_MEMO}")
 }
+
+/// A memo `m` with its body `b` (migration 035). A memo without a body row reads as an empty body.
+const MEMO_FROM: &str = "memos m LEFT JOIN memo_bodies b ON b.memo_id = m.id";
 
 /// The condition "the memo `m` may be read by a third-party tool (`steno mcp`)": not confidential,
 /// and filed in no project or in an existing project that is not confidential (a memo's flag
@@ -58,6 +63,20 @@ pub(crate) struct MemoChange<'a> {
     pub confidential: Option<bool>,
 }
 
+/// Writes the title of the memo `id` and its summary columns (`first_line`, `excerpt`,
+/// `title_key`) for `title` and `body`; nothing when none of them changes (the full-text index is
+/// not touched for a title written again either).
+pub(super) fn write_summary(t: &Connection, id: i64, title: &str, body: &str, created_at: &str) -> rusqlite::Result<()> {
+    let lines = memo_lines(body);
+    let title_key = memo_title_key(title, &lines.first_line, created_at);
+    t.prepare_cached(
+        "UPDATE memos SET title=?2, first_line=?3, excerpt=?4, title_key=?5 \
+         WHERE id=?1 AND NOT (title=?2 AND first_line=?3 AND excerpt=?4 AND title_key=?5)",
+    )?
+    .execute(rusqlite::params![id, title, lines.first_line, lines.excerpt, title_key])?;
+    Ok(())
+}
+
 impl Db {
     /// Inserts a memo. Refused for an unknown or archived project, as for a meeting; a memo filed
     /// in a confidential project is confidential from the start.
@@ -75,12 +94,18 @@ impl Db {
                 None => false,
             };
             let confidential = m.confidential || in_secret_project;
+            let lines = memo_lines(m.body);
+            let title_key = memo_title_key(m.title, &lines.first_line, &now);
             t.execute(
-                "INSERT INTO memos (title, body, search_body, project_id, confidential, source, created_at, updated_at) \
-                 VALUES (?1,?2,?7,?3,?4,?5,?6,?6)",
-                rusqlite::params![m.title, m.body, m.project_id, confidential, m.source, now, search_text(m.body)],
+                "INSERT INTO memos (title, project_id, confidential, source, created_at, updated_at, first_line, excerpt, title_key) \
+                 VALUES (?1,?2,?3,?4,?5,?5,?6,?7,?8)",
+                rusqlite::params![m.title, m.project_id, confidential, m.source, now, lines.first_line, lines.excerpt, title_key],
             )?;
             let id = t.last_insert_rowid();
+            t.execute(
+                "INSERT INTO memo_bodies (memo_id, body, search_body) VALUES (?1,?2,?3)",
+                rusqlite::params![id, m.body, search_text(m.body)],
+            )?;
             reindex_memo(t, id, m.body)?;
             // The notes this flags need no event of their own: every caller tells the lists
             // (`steno://memos`) for the new note, and that refreshes them too.
@@ -91,7 +116,7 @@ impl Db {
     }
 
     pub fn memo(&self, id: i64) -> Result<Option<Memo>> {
-        self.with(|c| c.query_row(&format!("SELECT {} FROM memos m WHERE m.id=?1", memo_cols()), [id], memo_row).optional())
+        self.with(|c| c.query_row(&format!("SELECT {} FROM {MEMO_FROM} WHERE m.id=?1", memo_cols()), [id], memo_row).optional())
     }
 
     /// The memo, if a third-party tool may read it: not confidential, and filed in no project or in
@@ -99,7 +124,7 @@ impl Db {
     /// unknown id as for a confidential memo, so that its existence is never revealed.
     pub fn public_memo(&self, id: i64) -> Result<Option<Memo>> {
         self.with(|c| {
-            c.query_row(&format!("SELECT {} FROM memos m WHERE m.id=?1 AND {PUBLIC_MEMO}", memo_cols()), [id], memo_row).optional()
+            c.query_row(&format!("SELECT {} FROM {MEMO_FROM} WHERE m.id=?1 AND {PUBLIC_MEMO}", memo_cols()), [id], memo_row).optional()
         })
     }
 
@@ -108,21 +133,24 @@ impl Db {
     /// `set_memo_confidential`). `updated_at` moves when something changed. Returns the memo and
     /// whether something changed. Fails with « note introuvable » for an unknown id.
     pub(crate) fn update_memo(&self, id: i64, change: &MemoChange<'_>) -> Result<(Memo, bool)> {
-        let read = format!("SELECT {} FROM memos m WHERE m.id=?1", memo_cols());
+        let read = format!("SELECT {} FROM {MEMO_FROM} WHERE m.id=?1", memo_cols());
         let changed = self.try_tx(|t| {
             let before = t.query_row(&read, [id], memo_row).optional()?;
             let before = before.context("note introuvable")?;
             // The body first: a note may drop its last confidential reference and go public in the
-            // same call. Not even rewritten with the same values when neither is given: the
+            // same call. Neither the body nor the title is rewritten with the same value: the
             // full-text index would be updated for nothing.
-            if change.title.is_some() || change.body.is_some() {
-                t.execute(
-                    "UPDATE memos SET title=coalesce(?2, title), body=coalesce(?3, body) WHERE id=?1",
-                    rusqlite::params![id, change.title, change.body],
-                )?;
-            }
             if let Some(body) = change.body {
+                t.execute(
+                    "INSERT INTO memo_bodies (memo_id, body) VALUES (?1, ?2) \
+                     ON CONFLICT(memo_id) DO UPDATE SET body=excluded.body WHERE body <> excluded.body",
+                    rusqlite::params![id, body],
+                )?;
                 reindex_memo(t, id, body)?;
+            }
+            // The summary columns follow the title and the body.
+            if change.title.is_some() || change.body.is_some() {
+                write_summary(t, id, change.title.unwrap_or(&before.title), change.body.unwrap_or(&before.body), &before.created_at)?;
             }
             if let Some(project) = change.project_id {
                 attach_memo(t, id, project)?;
@@ -181,7 +209,7 @@ impl Db {
 
     /// Memos, most recently updated first, with their tags (one query).
     pub fn list_memos(&self, f: &MemoFilter) -> Result<Vec<Memo>> {
-        let mut sql = format!("SELECT {} FROM memos m WHERE 1=1", memo_cols());
+        let mut sql = format!("SELECT {} FROM {MEMO_FROM} WHERE 1=1", memo_cols());
         let mut args: Vec<Value> = Vec::new();
         if let Some(q) = f.query.as_deref() {
             // A query with no word to look for matches nothing, not everything.
@@ -268,6 +296,58 @@ mod tests {
         let (moved, changed) = db.update_memo(m.id, &MemoChange { project_id: Some(Some(pid)), ..Default::default() }).unwrap();
         assert!(changed);
         assert_eq!((moved.title.as_str(), moved.body.as_str(), moved.project_id), ("Idée Hublot", "Trois écrans", Some(pid)));
+    }
+
+    /// The full-text index reads through `memo_search` (migration 035): it follows a title change,
+    /// a body change and a deletion, and stays in line with its content.
+    #[test]
+    fn the_index_follows_titles_bodies_and_deletions() {
+        let db = Db::open_in_memory().unwrap();
+        let a = db.insert_memo(&new("Idée Hublot", "Trois écrans")).unwrap();
+        let b = db.insert_memo(&new("", "Budget serré\nRelire")).unwrap();
+        let ids = |q: &str| {
+            db.list_memos(&MemoFilter { query: Some(q.into()), ..Default::default() })
+                .unwrap()
+                .into_iter()
+                .map(|m| m.id)
+                .collect::<Vec<_>>()
+        };
+        let check = || db.with(|c| c.execute("INSERT INTO memos_fts(memos_fts, rank) VALUES ('integrity-check', 1)", [])).unwrap();
+        check();
+        db.update_memo(a.id, &MemoChange { title: Some("Idée Fenêtre"), ..Default::default() }).unwrap();
+        assert!(ids("hublot").is_empty());
+        assert_eq!(ids("fenetre"), [a.id]);
+        check();
+        db.update_memo(a.id, &MemoChange { title: Some("Idée Porte"), body: Some("Deux salles"), ..Default::default() }).unwrap();
+        assert!(ids("ecrans").is_empty() && ids("fenetre").is_empty());
+        assert_eq!(ids("porte salles"), [a.id]);
+        check();
+        assert!(db.delete_memo(b.id).unwrap());
+        assert!(ids("budget").is_empty());
+        check();
+        let gone: i64 = db.with(|c| c.query_row("SELECT COUNT(*) FROM memo_bodies WHERE memo_id=?1", [b.id], |r| r.get(0))).unwrap();
+        assert_eq!(gone, 0, "the body goes with its memo");
+    }
+
+    /// The summary columns follow the title and the body (migration 035).
+    #[test]
+    fn summaries_follow_the_title_and_the_body() {
+        let db = Db::open_in_memory().unwrap();
+        let m = db.insert_memo(&new("", "\nPoint budget\nRelire le planning\nfin")).unwrap();
+        let summary = || -> (String, String, String) {
+            db.with(|c| {
+                c.query_row("SELECT first_line, excerpt, title_key FROM memos WHERE id=?1", [m.id], |r| {
+                    Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+                })
+            })
+            .unwrap()
+        };
+        let s = |a: &str, b: &str, c: &str| (a.to_string(), b.to_string(), c.to_string());
+        assert_eq!(summary(), s("Point budget", "Relire le planning", "point budget"));
+        db.update_memo(m.id, &MemoChange { title: Some("Comité Cygne"), ..Default::default() }).unwrap();
+        assert_eq!(summary(), s("Point budget", "Relire le planning", "comite cygne"));
+        db.update_memo(m.id, &MemoChange { title: Some(""), body: Some("Seule ligne"), ..Default::default() }).unwrap();
+        assert_eq!(summary(), s("Seule ligne", "", "seule ligne"));
     }
 
     #[test]

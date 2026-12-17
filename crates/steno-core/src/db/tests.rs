@@ -1570,7 +1570,7 @@ fn memo_links_migration_keeps_child_rows_and_search() {
     assert_eq!((count("extract_segments"), count("memo_tags")), (2, 2), "child rows survive the rebuild");
     assert_eq!(db.memo(1).unwrap().unwrap().tags.len(), 2);
     let (body, search_body): (String, String) =
-        db.with(|c| c.query_row("SELECT body, search_body FROM memos WHERE id=1", [], |r| Ok((r.get(0)?, r.get(1)?)))).unwrap();
+        db.with(|c| c.query_row("SELECT body, search_body FROM memo_bodies WHERE memo_id=1", [], |r| Ok((r.get(0)?, r.get(1)?)))).unwrap();
     assert_eq!(search_body, body);
     let found = db.list_memos(&MemoFilter { query: Some("budget".into()), ..Default::default() }).unwrap();
     assert_eq!(found.iter().map(|m| m.id).collect::<Vec<_>>(), [1]);
@@ -1642,9 +1642,11 @@ fn rebuilt_tables_keep_their_columns_indexes_and_keys() {
             t.truncate(t.find(':').unwrap_or(t.len()));
         }
     };
+    use rusqlite_migration::{M, Migrations};
     let mut conn = before_memo_links();
     let before: Vec<_> = REBUILT_BY_MEMO_LINKS.iter().map(|t| table_shape(&conn, t)).collect();
-    migrations().to_latest(&mut conn).unwrap();
+    // Up to 034 only: 035 changes `memos` again.
+    Migrations::new(MIGRATIONS[..=memo_links_migration()].iter().map(|sql| M::up(sql)).collect()).to_latest(&mut conn).unwrap();
     for (table, mut was) in REBUILT_BY_MEMO_LINKS.iter().zip(before) {
         let mut now = table_shape(&conn, table);
         if *table == "memos" {
@@ -1770,4 +1772,78 @@ fn every_child_of_a_rebuilt_table_is_kept_by_memo_links() {
             || ["memos_fts", "extracts_fts"].contains(&name.as_str());
         assert!(!names_rebuilt || handled, "{name} refers to a table 034 rebuilds: {text}");
     }
+}
+
+/// Upgrading a 1.1 database (schema 034) to 035 moves every body out of `memos` and keeps every
+/// note, tag, link, id and search hit; the first open fills the summary columns before any list.
+#[test]
+fn upgrading_to_035_keeps_every_note_and_fills_its_summary() {
+    use rusqlite_migration::{M, Migrations};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("steno.db");
+    let at = "2026-03-12T12:00:00Z";
+    let notes = [
+        (1, "Préparation comité Cygne", "Relire le [budget](steno:meeting/m1)", "Relire le budget"),
+        (2, "", "\nPremière ligne\nDeuxième", "\nPremière ligne\nDeuxième"),
+        (3, "Brouillon", "À jeter", "À jeter"),
+    ];
+    {
+        let mut conn = Connection::open(&path).unwrap();
+        conn.pragma_update(None, "foreign_keys", "ON").unwrap();
+        Migrations::new(MIGRATIONS[..=memo_links_migration()].iter().map(|sql| M::up(sql)).collect()).to_latest(&mut conn).unwrap();
+        for (id, title, body, search_body) in notes {
+            conn.execute(
+                "INSERT INTO memos (id, title, body, search_body, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?5)",
+                rusqlite::params![id, title, body, search_body, at],
+            )
+            .unwrap();
+        }
+        conn.execute_batch(
+            "INSERT INTO memo_tags (memo_id, tag, tag_key) VALUES (1, 'Cygne', 'cygne');
+             INSERT INTO memo_links (memo_id, kind, target, embed, confidential) VALUES (1, 'meeting', 'm1', 0, 0);
+             INSERT INTO runtime (key, value, updated_at) VALUES ('memo_links_indexed', '1', '2026-03-12T12:00:00Z');
+             DELETE FROM memos WHERE id = 3;",
+        )
+        .unwrap();
+    }
+    let db = Db::open(&path).unwrap();
+
+    for (id, _, body, _) in &notes[..2] {
+        assert_eq!(db.memo(*id).unwrap().unwrap().body, *body, "memo {id}");
+    }
+    assert!(db.memo(3).unwrap().is_none());
+    assert_eq!(db.memo(1).unwrap().unwrap().tags, ["Cygne"]);
+    let links: Vec<(i64, String, String, bool, bool)> = db
+        .with(|c| {
+            let mut st = c.prepare("SELECT memo_id, kind, target, embed, confidential FROM memo_links ORDER BY memo_id")?;
+            let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))?;
+            rows.collect()
+        })
+        .unwrap();
+    assert_eq!(links, [(1, "meeting".to_string(), "m1".to_string(), false, false)]);
+
+    let columns: Vec<String> =
+        db.with(|c| c.prepare("SELECT name FROM pragma_table_info('memos')")?.query_map([], |r| r.get(0))?.collect()).unwrap();
+    assert!(!columns.iter().any(|c| c == "body" || c == "search_body"), "{columns:?}");
+
+    let found = |q: &str| -> Vec<i64> {
+        db.list_memos(&MemoFilter { query: Some(q.into()), ..Default::default() }).unwrap().into_iter().map(|m| m.id).collect()
+    };
+    assert_eq!(found("premiere"), [2]);
+    assert_eq!(found("budget"), [1]);
+    assert!(found("jeter").is_empty());
+
+    let summary = |id: i64| -> (String, String, String) {
+        db.with(|c| {
+            c.query_row("SELECT first_line, excerpt, title_key FROM memos WHERE id=?1", [id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+        })
+        .unwrap()
+    };
+    assert_eq!(summary(2), ("Première ligne".to_string(), "Deuxième".to_string(), "premiere ligne".to_string()));
+    assert_eq!(summary(1).2, "preparation comite cygne");
+
+    let new =
+        db.insert_memo(&memos::NewMemo { title: "Idée", body: "Texte", project_id: None, confidential: false, source: "typed" }).unwrap();
+    assert!(new.id > 3, "{}", new.id);
+    assert!(db.get_runtime("memo_summaries_indexed").unwrap().is_some());
 }
