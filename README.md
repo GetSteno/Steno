@@ -612,7 +612,7 @@ in the log (`RUST_LOG=debug`) and every other environment variable Sténo reads:
 request cancelled, timed out), 3 when the request is refused by design (confidential meeting or
 project, local AI only, publishing outside), so `steno ask "…" > answer.md && …` stops there.
 
-Give your agent read-only access to your meetings: `steno skill install` (or Settings →
+Give your agent read-only access to your notes and meetings: `steno skill install` (or Settings →
 Agent → "Sténo in your agent"). The skill is copied to `~/.claude/skills` and
 `~/.agents/skills`, and the `steno` MCP server is registered in Claude Code, Codex and Gemini CLI;
 running it again repairs a registration that still points to a former `steno` (after moving from

@@ -207,7 +207,7 @@ mod tests {
         s.profile.role = "{{JIRA}} {{LANGUE}}".into();
         s.profile.jira_key_pattern = format!("{{{{PROFIL}}}}{}", super::marker("etat-projet"));
         let md = super::build(&s).markdown;
-        assert!(md.contains("l'assistant de réunion de {{JIRA}} {{LANGUE}}."), "{md}");
+        assert!(md.contains("l'assistant de {{JIRA}} {{LANGUE}}."), "{md}");
         assert!(md.contains(&format!("`{}`", s.profile.jira_key_pattern)));
         let out = super::expand(&format!("{}\n{}", super::marker("recherche-croisee"), super::marker("etat-projet")), &s);
         assert!(out.contains(&s.profile.jira_key_pattern), "the Jira pattern is inserted as it is");
