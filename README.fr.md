@@ -344,7 +344,11 @@ propose un message à coller dans le chat de l'appel. Détails dans
   du temps les réunions, les notes et les événements du calendrier du jour, avec une ligne
   « maintenant », un champ pour écrire une note tout de suite, les actions ouvertes et les notes
   récentes. « Nouvelle note » (⌘N) est en haut de la barre latérale, et « Récents » y mélange les
-  dernières notes et réunions. Rien ne démarre seul : l'écran n'écoute pas, n'appelle pas l'IA et
+  dernières notes et réunions. Ce que vous tapez dans le champ de note y reste en brouillon, sur cet
+  ordinateur seulement, même si la fenêtre se ferme ou si Sténo redémarre, jusqu'à ce qu'Entrée en
+  fasse une note ; Échap l'efface, et « Rétablir le brouillon » dans le message qui s'affiche le
+  ramène. Un brouillon n'est pas encore une note : il n'a pas d'interrupteur « Confidentielle ».
+  Rien ne démarre seul : l'écran n'écoute pas, n'appelle pas l'IA et
   ne demande pas l'accès au calendrier. Réduire la barre latérale (⌘\, Ctrl+\ sous Linux et
   Windows, ou le bouton) laisse un étroit rail d’icônes (recherche, nouvelle note, sections,
   écoute) au lieu de la masquer.
@@ -366,17 +370,20 @@ propose un message à coller dans le chat de l'appel. Détails dans
   projet 100, avec « Afficher les notes plus anciennes » ; une recherche montre les 200 notes qui
   correspondent le mieux. Les listes montrent le début de chaque note en texte simple, sans ses
   marques Markdown, la dernière modifiée en premier, même après un changement d'heure ou un
-  changement de fuseau horaire. Une note est enregistrée 400 ms après la dernière touche ; au-delà
-  de 100 000 caractères, l'attente s'allonge, jusqu'à 1,5 s à partir de 500 000. Quand on tape sans
-  pause, elle est tout de même enregistrée toutes les 5 secondes. Quitter la note l'enregistre
-  toujours aussitôt. Si un enregistrement échoue, la note le dit (« Pas enregistrée », avec
-  « Réessayer »), garde son texte et réessaie seule après 5 s, 15 s puis chaque minute ; la quitter à
-  ce moment demande d'abord confirmation. Le texte d'une note est limité à 1 Mo : au-delà de 90 %, la
-  note indique sa taille, et une note trop longue n'est pas enregistrée tant qu'elle n'est pas
-  raccourcie. Une note supprimée ailleurs pendant qu'elle est ouverte le dit aussitôt, n'enregistre
-  plus rien et peut être recréée avec le texte qu'elle affichait. Dans une très longue note, la mise
-  en forme au-delà d'environ 20 000 caractères d'un même paragraphe s'affiche en texte brut, mais
-  les références restent des pastilles.
+  changement de fuseau horaire. Une note confidentielle ne montre jamais son texte dans une liste
+  (Notes, notes d'un projet, Aujourd’hui, Récents) : seulement son titre, ou « Note confidentielle »
+  si elle n'en a pas ; la Recherche montre toujours le passage qui correspond à ce que vous avez
+  cherché. Une note est enregistrée 400 ms après la dernière touche ; au-delà de 100 000 caractères,
+  l'attente s'allonge, jusqu'à 1,5 s à partir de 500 000. Quand on tape sans pause, elle est tout de
+  même enregistrée toutes les 5 secondes. Quitter la note l'enregistre toujours aussitôt. Si un
+  enregistrement échoue, la note le dit (« Pas enregistrée », avec « Réessayer »), garde son texte
+  et réessaie seule après 5 s, 15 s puis chaque minute ; la quitter à ce moment demande d'abord
+  confirmation. Le texte d'une note est limité à 1 Mo : au-delà de 90 %, la note indique sa taille,
+  et une note trop longue n'est pas enregistrée tant qu'elle n'est pas raccourcie. Une note
+  supprimée ailleurs pendant qu'elle est ouverte le dit aussitôt, n'enregistre plus rien et peut
+  être recréée avec le texte qu'elle affichait. Dans une très longue note, la mise en forme au-delà
+  d'environ 20 000 caractères d'un même paragraphe s'affiche en texte brut, mais les références
+  restent des pastilles.
   Un tableau Markdown s'affiche en tableau (en-tête, cellules, alignement), et en Markdown tant que
   le curseur y est ; un clic dans une cellule la modifie.
   Une note peut citer d'autres contenus : tapez `[[` pour citer une note, ou `@` pour citer une

@@ -8,11 +8,12 @@
   import type { Action, MeetingSummary, MemoSummary, MemosChanged, Meeting, UpcomingEvent } from '../lib/types';
   import { buildDay, msUntilMidnight, sameLocalDay, type DayItem } from '../lib/today';
   import { applyMemoChange, memoExcerpt, memoListLabel } from '../lib/memos';
+  import { MemoReads } from '../lib/memoReads';
   import { duration, fullDate, isoDate, relDay, shortDate, time } from '../lib/format';
   import { ownerName } from '../lib/components/speakers';
   import { refocusList, toastError } from '../lib/ui.svelte';
   import { live } from '../lib/live.svelte';
-  import { homeDraft } from '../lib/homeDraft.svelte';
+  import { clearHomeDraft, discardHomeDraft, homeDraft, homeDraftTyped } from '../lib/homeDraft.svelte';
   import { composing } from '../lib/composition';
   import Icon from '../lib/components/Icon.svelte';
   import { i18n, t, tn } from '../lib/i18n.svelte';
@@ -77,6 +78,8 @@
     }
   }
 
+  /** The notes changed while the day or the rail is being read: a late read never undoes them. */
+  const reads = new MemoReads();
   /** The notes created today (local day), and apart the most recently changed for the rail. */
   async function loadMemos() {
     clearTimeout(memosTimer);
@@ -84,8 +87,8 @@
     now = new Date();
     const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate());
     const [memos, latest] = await Promise.allSettled([
-      api.listMemoSummaries({ createdFrom: midnight.toISOString(), limit: DAY_MEMOS }),
-      api.listMemoSummaries({ limit: RAIL_ITEMS }),
+      reads.read(api.listMemoSummaries({ createdFrom: midnight.toISOString(), limit: DAY_MEMOS }), { keep: (m) => sameLocalDay(m.created_at, now), limit: DAY_MEMOS }),
+      reads.read(api.listMemoSummaries({ limit: RAIL_ITEMS }), { limit: RAIL_ITEMS }),
     ]);
     if (my !== memosSeq) return;
     if (memos.status === 'fulfilled') dayMemos = memos.value.memos;
@@ -99,6 +102,7 @@
   let memosTimer: ReturnType<typeof setTimeout> | undefined;
   /** One note changed: its row is patched in the day and in the rail, without asking the core. */
   function memosChanged(ev: MemosChanged) {
+    reads.saw(ev);
     const inDay = applyMemoChange(dayMemos, ev, { keep: (m) => sameLocalDay(m.created_at, now), complete: dayMemos.length < DAY_MEMOS });
     // The rail never pages: shorter than its cap, it holds every note.
     const inRail = applyMemoChange(recent, ev, { limit: RAIL_ITEMS, complete: recent.length < RAIL_ITEMS });
@@ -155,7 +159,7 @@
     // Enter or Escape that ends an input method's composition only confirms or cancels it.
     if (composing(e)) return;
     if (e.key === 'Escape') {
-      homeDraft.text = '';
+      discardHomeDraft();
       return;
     }
     if (e.key !== 'Enter' || busy) return;
@@ -168,7 +172,7 @@
     busy = true;
     try {
       const m = await api.createMemo({ body });
-      homeDraft.text = '';
+      clearHomeDraft();
       navigate(`/notes/${m.id}?focus=end`);
     } catch (err) {
       toastError(err);
@@ -259,6 +263,7 @@
       aria-label={t('Écrire une note…')}
       autocomplete="off"
       bind:value={homeDraft.text}
+      oninput={homeDraftTyped}
       onkeydown={captureKeydown}
     />
 

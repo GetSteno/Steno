@@ -91,3 +91,33 @@ test('the project filter keeps one project’s notes, or those filed in none', a
   await expect(filed).toBeVisible();
   await expect(loose).toBeVisible();
 });
+
+test('a confidential note never shows its text in the notes lists, only its title or « Note confidentielle »', async ({ page }) => {
+  await page.goto('/#/notes');
+  const main = page.locator('main');
+  const list = main.getByRole('region', { name: 'Liste des notes' });
+  await expect(list.getByRole('link', { name: /Atelier du jeudi/ })).toBeVisible();
+  const id = await page.evaluate(() =>
+    (window as unknown as { __stenoMock: { createMemo(t: string, b: string): number } }).__stenoMock.createMemo('', 'Budget secret du trimestre\nMontant à confirmer.'),
+  );
+  await page.goto(`/#/notes/${id}`);
+  const editor = main.getByRole('region', { name: 'Détail de la note' });
+  await expect(editor.getByRole('textbox', { name: 'Texte de la note' })).toContainText('Budget secret du trimestre');
+  await expect(list.getByRole('link', { name: /Budget secret du trimestre/ })).toBeVisible();
+  // Filed in CYGNE, then made confidential.
+  await editor.getByRole('combobox', { name: 'Projet de la note' }).selectOption({ label: 'CYGNE' });
+  await editor.getByRole('switch', { name: 'Confidentielle' }).click();
+  await expect(editor.getByRole('switch', { name: 'Confidentielle' })).toBeChecked();
+  await expect(list.getByRole('link', { name: /Note confidentielle/ })).toBeVisible();
+  await expect(list).not.toContainText('Budget secret');
+  // A titled confidential note: its title, never its first line.
+  await expect(list.getByRole('link', { name: /Préparer mon point individuel/ })).toBeVisible();
+  await expect(list).not.toContainText('Sujets à aborder');
+
+  // The project's « Notes » tab, and the sidebar's « Récents », say the same.
+  await page.goto('/#/projects/1?tab=notes');
+  const notes = main.getByRole('link', { name: /Note confidentielle/ });
+  await expect(notes).toBeVisible();
+  await expect(main).not.toContainText('Budget secret');
+  await expect(page.getByRole('list', { name: 'Récents' })).not.toContainText('Budget secret');
+});

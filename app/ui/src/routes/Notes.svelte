@@ -4,7 +4,8 @@
   import { router, href, navigate } from '../lib/router.svelte';
   import type { MemoCursor, MemoFilter, MemosChanged, MemoSummary, TagCount } from '../lib/types';
   import { debounce, isoDate, shortDate, time } from '../lib/format';
-  import { applyMemoChange, memoLabel } from '../lib/memos';
+  import { applyMemoChange, memoListLabel } from '../lib/memos';
+  import { MemoReads } from '../lib/memoReads';
   import { toastError } from '../lib/ui.svelte';
   import Icon from '../lib/components/Icon.svelte';
   import { i18n, t, tn } from '../lib/i18n.svelte';
@@ -82,6 +83,8 @@
    * chosen meanwhile (the search waits for its debounce, a filter for its answer).
    */
   let shown: { filter: MemoFilter; ranked: boolean } = { filter: {}, ranked: false };
+  /** The notes changed while the list or a page is being read: a late read never undoes them. */
+  const reads = new MemoReads();
   async function load(announceResult = false) {
     const my = ++seq;
     listing = true;
@@ -92,7 +95,10 @@
     try {
       // A search comes best match first (the 200 best at most, no next page); otherwise the most
       // recently updated first.
-      const page = await api.listMemoSummaries({ ...f, limit: PAGE_SIZE, ranked });
+      const page = await reads.read(api.listMemoSummaries({ ...f, limit: PAGE_SIZE, ranked }), {
+        keep: (m) => matchesFilter(m, f),
+        order: ranked ? 'fixed' : 'recent',
+      });
       if (my !== seq) return;
       shown = { filter: f, ranked };
       list = page.memos;
@@ -120,9 +126,14 @@
     // After the last row shown rather than the core's cursor: a patch may have moved that row up,
     // and a note between the two would then never be shown.
     const last = list[list.length - 1];
+    const f = shown.filter;
     const reading: Promise<void> = (async () => {
       try {
-        const page = await api.listMemoSummaries({ ...shown.filter, limit: PAGE_SIZE, after: { updated_at: last.updated_at, id: last.id } });
+        // A note changed meanwhile was patched into the rows shown: the page only drops or updates its copy.
+        const page = await reads.read(api.listMemoSummaries({ ...f, limit: PAGE_SIZE, after: { updated_at: last.updated_at, id: last.id } }), {
+          keep: (m) => matchesFilter(m, f),
+          order: 'fixed',
+        });
         if (my !== seq) return;
         const ids = new Set(list.map((m) => m.id));
         list = [...list, ...page.memos.filter((m) => !ids.has(m.id))];
@@ -148,9 +159,8 @@
     return () => io.disconnect();
   }
 
-  /** Whether a note belongs in the list shown under its filters (the text query aside). */
-  function matchesFilter(m: MemoSummary): boolean {
-    const f = shown.filter;
+  /** Whether a note belongs in the list under filter `f` (the list shown's by default), the text query aside. */
+  function matchesFilter(m: MemoSummary, f: MemoFilter = shown.filter): boolean {
     if (f.noProject && m.project_id !== null) return false;
     if (f.projectId !== undefined && m.project_id !== f.projectId) return false;
     return !f.tag || m.tags.some((x) => tagKey(x) === tagKey(f.tag ?? ''));
@@ -175,7 +185,8 @@
   let tagsTimer: ReturnType<typeof setTimeout> | undefined;
   /** One note changed: its row is patched (a search keeps its order and never gains a row). */
   function memosChanged(ev: MemosChanged) {
-    const patched = applyMemoChange(list, ev, { keep: matchesFilter, order: shown.ranked ? 'fixed' : 'recent', complete: next === null });
+    reads.saw(ev);
+    const patched = applyMemoChange(list, ev, { keep: (m) => matchesFilter(m), order: shown.ranked ? 'fixed' : 'recent', complete: next === null });
     if (!patched) return scheduleReload();
     list = patched;
     // Every row loaded left the list while older notes remain: neither the sentinel nor the button
@@ -200,6 +211,8 @@
     };
   });
 
+  /** The line under a titled note's label: its first line, never a confidential note's text. */
+  const firstLine = (m: MemoSummary) => (m.title.trim() && !m.confidential ? m.first_line : '');
   /** The time for a note updated today, the date otherwise. */
   const when = (m: MemoSummary) => (isoDate(new Date(m.updated_at)) === isoDate(new Date()) ? time(m.updated_at) : shortDate(m.updated_at));
 
@@ -295,8 +308,8 @@
         </div>
       {/if}
       {#each list as m (m.id)}
-        {@const label = memoLabel(m, i18n.lang)}
-        {@const first = m.title.trim() ? m.first_line : ''}
+        {@const label = memoListLabel(m, i18n.lang)}
+        {@const first = firstLine(m)}
         <a class="mitem" class:sel={selectedId === m.id} href={href(`/notes/${m.id}`)} aria-current={selectedId === m.id ? 'true' : undefined}>
           <div class="row top">
             <span class="title grow ellipsis">{label}</span>

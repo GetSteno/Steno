@@ -101,4 +101,23 @@ describe('initRecentMemos', () => {
     expect(mocks.listMemoSummaries).toHaveBeenCalledTimes(2);
     expect(recents.memos.map((m) => m.id)).toEqual([1, 4]);
   });
+
+  it('a list read before a save but answered after its event keeps the saved row (#1155)', async () => {
+    const recents = await start([memo(2, '2026-11-26T10:00:00Z'), memo(1, '2026-11-25T10:00:00Z')]);
+    // A burst asks for the list again; the core reads it before the next save lands.
+    let answer!: (p: MemoPage) => void;
+    mocks.listMemoSummaries.mockReturnValueOnce(new Promise<MemoPage>((r) => (answer = r)));
+    emit({ id: null, change: 'meta', memo: null });
+    await settle();
+    expect(mocks.listMemoSummaries).toHaveBeenCalledTimes(2);
+    // The save's event comes first and patches the row…
+    const saved = { ...memo(1, '2026-11-26T11:00:00Z'), title: 'Plan revu' };
+    emit({ id: 1, change: 'body', memo: saved });
+    await settle();
+    expect(recents.memos.map((m) => m.title)).toEqual(['Plan revu', 'n2']);
+    // …then the late list, read before the save, lands: the saved row stays.
+    answer(page([memo(2, '2026-11-26T10:00:00Z'), memo(1, '2026-11-25T10:00:00Z')]));
+    await settle();
+    expect(recents.memos.map((m) => m.title)).toEqual(['Plan revu', 'n2']);
+  });
 });

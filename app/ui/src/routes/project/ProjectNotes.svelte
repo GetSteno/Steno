@@ -3,7 +3,7 @@
   import { href } from '../../lib/router.svelte';
   import type { MemoSummary } from '../../lib/types';
   import { isoDate, shortDate, time } from '../../lib/format';
-  import { memoLabel } from '../../lib/memos';
+  import { memoListLabel } from '../../lib/memos';
   import Icon from '../../lib/components/Icon.svelte';
   import { i18n, t } from '../../lib/i18n.svelte';
 
@@ -33,7 +33,7 @@
 {/if}
 {#each notes as m (m.id)}
   <a class="nrow" href={href(`/notes/${m.id}`)}>
-    <span class="title ellipsis">{memoLabel(m, i18n.lang)}</span>
+    <span class="title ellipsis">{memoListLabel(m, i18n.lang)}</span>
     {#if m.confidential}<span class="lock" title={t('Confidentielle')}><Icon name="lock" size={12} /></span>{/if}
     <span class="when">{when(m)}</span>
   </a>

@@ -28,6 +28,7 @@
   import { isLinux, isWindows } from '../lib/platform';
   import { projectShareItem } from '../lib/stenoFiles.svelte';
   import { applyMemoChange } from '../lib/memos';
+  import { MemoReads } from '../lib/memoReads';
 
   import ProjectNotes from './project/ProjectNotes.svelte';
 
@@ -224,12 +225,15 @@
 
   // --- The project's notes: loaded apart, patched from `steno://memos` (never the whole page). ---
   let notesSeq = 0;
+  /** The notes changed while the project's notes are being read: a late read never undoes them. */
+  const notesReads = new MemoReads();
+  const inProject = (m: MemoSummary) => m.project_id === id;
   /** The first page of the project's notes. */
   async function loadNotes() {
     clearTimeout(notesTimer);
     const mine = ++notesSeq;
     try {
-      const page = await api.listMemoSummaries({ projectId: id, limit: PAGE });
+      const page = await notesReads.read(api.listMemoSummaries({ projectId: id, limit: PAGE }), { keep: inProject });
       if (mine !== notesSeq) return;
       memos = page?.memos ?? [];
       notesNext = page?.next ?? null;
@@ -248,7 +252,8 @@
     try {
       // After the last row shown rather than the core's cursor: a patch may have moved that row up,
       // and a note between the two would then never be shown.
-      const page = await api.listMemoSummaries({ projectId: id, limit: PAGE, after: { updated_at: last.updated_at, id: last.id } });
+      // A note changed meanwhile was patched into the rows shown: the page only drops or updates its copy.
+      const page = await notesReads.read(api.listMemoSummaries({ projectId: id, limit: PAGE, after: { updated_at: last.updated_at, id: last.id } }), { keep: inProject, order: 'fixed' });
       if (mine !== notesSeq) return;
       const shown = new Set(memos.map((m) => m.id));
       memos = [...memos, ...page.memos.filter((m) => !shown.has(m.id))];
@@ -282,7 +287,8 @@
   let countTimer: ReturnType<typeof setTimeout> | undefined;
   /** One note changed: its row is patched, and the count follows, without reading the project. */
   function memosChanged(ev: MemosChanged) {
-    const patched = applyMemoChange(memos, ev, { keep: (m) => m.project_id === id, complete: notesNext === null });
+    notesReads.saw(ev);
+    const patched = applyMemoChange(memos, ev, { keep: inProject, complete: notesNext === null });
     // Every row loaded left while older notes remain: an empty list offers no « older notes »
     // button, so the notes are read again.
     if (!patched || (!patched.length && notesNext)) {

@@ -311,7 +311,10 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
   Decisions & actions, Live and Settings, ⌘1 to ⌘7). It lists the day's meetings, notes and calendar
   events in time order, with a "now" line, a field to write a note straight away, the open actions
   and the recent notes. "New note" (⌘N) sits at the top of the sidebar, and "Recent" there mixes the
-  latest notes and meetings. Nothing starts by itself: the screen never listens, calls the AI or
+  latest notes and meetings. What you type in the note field stays there as a draft, on this
+  computer only, even when the window closes or Sténo restarts, until Enter turns it into a note;
+  Escape clears it, and the toast's "Restore the draft" brings it back. A draft is not a note yet:
+  it has no "Confidential" switch. Nothing starts by itself: the screen never listens, calls the AI or
   asks for the calendar permission. Collapsing the sidebar (⌘\, Ctrl+\ on Linux and Windows, or
   the button) leaves a narrow icon rail (search, new note, the sections, listening) instead of
   hiding it.
@@ -330,15 +333,17 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
   changed. The Notes list loads 50 notes at a time and a project's page 100, with "Show older
   notes"; a search shows the 200 best matches. Lists show the start of each note as plain text,
   without its Markdown marks, the most recently changed first, even across a clock change or a time
-  zone. A note is saved 400 ms after the last key; past 100,000 characters the wait grows, up to
-  1.5 s from 500,000. Typing without a pause still saves it every 5 seconds. Leaving the note still
-  saves it at once. When a save fails, the note says so ("Not saved", with "Try again"), keeps its
-  text and tries again on its own after 5 s, 15 s, then every minute; leaving it then asks first. A
-  note's text is limited to 1 MB: past 90% the note shows its size, and a note too long is not saved
-  until it is shortened. A note deleted elsewhere while it is open says so at once, saves nothing
-  more, and can be created again with the text it showed. In a very large note, formatting past
-  about 20,000 characters of one paragraph shows as plain text, while references still show as
-  chips.
+  zone. A confidential note never shows its text in a list (Notes, a project's notes, Today,
+  Recent): only its title, or "Confidential note" when it has none; Search still shows the passage
+  that matches what you searched for. A note is saved 400 ms after the last key; past 100,000
+  characters the wait grows, up to 1.5 s from 500,000. Typing without a pause still saves it every 5
+  seconds. Leaving the note still saves it at once. When a save fails, the note says so ("Not
+  saved", with "Try again"), keeps its text and tries again on its own after 5 s, 15 s, then every
+  minute; leaving it then asks first. A note's text is limited to 1 MB: past 90% the note shows its
+  size, and a note too long is not saved until it is shortened. A note deleted elsewhere while it is
+  open says so at once, saves nothing more, and can be created again with the text it showed. In a
+  very large note, formatting past about 20,000 characters of one paragraph shows as plain text,
+  while references still show as chips.
   A Markdown table shows as a table (header, cells, alignment), and as Markdown while the cursor is
   in it; a click in a cell edits that cell.
   A note can cite other content: type `[[` to cite a note, or `@` to cite a meeting, an extract, a

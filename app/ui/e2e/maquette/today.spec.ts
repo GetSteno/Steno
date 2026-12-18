@@ -58,14 +58,32 @@ test('capture field: Enter during composition does nothing; Enter twice creates 
   await expect(list.getByRole('link', { name: /Une seule note rapide/ })).toHaveCount(1);
 });
 
-test('empty Enter opens a new note; Escape clears', async ({ page }) => {
+test('empty Enter opens a new note; Escape clears, and a toast brings the draft back', async ({ page }) => {
   await openToday(page);
   const field = main(page).getByRole('textbox', { name: 'Écrire une note…' });
   await field.fill('à effacer');
   await field.press('Escape');
   await expect(field).toHaveValue('');
+  await page.getByRole('button', { name: 'Rétablir le brouillon' }).click();
+  await expect(field).toHaveValue('à effacer');
+  await expect(field).toBeFocused();
+  await field.press('Escape');
+  await expect(field).toHaveValue('');
   await field.press('Enter');
   await expect(page).toHaveURL(/#\/notes\/new/);
+});
+
+test('the draft survives the window being reloaded (destroyed, or the app restarted)', async ({ page }) => {
+  await openToday(page);
+  const field = () => main(page).getByRole('textbox', { name: 'Écrire une note…' });
+  await field().fill('Relire le plan CYGNE avant jeudi');
+  await page.reload();
+  await expect(field()).toHaveValue('Relire le plan CYGNE avant jeudi');
+  // Sent as a note: nothing is kept for the next window.
+  await field().press('Enter');
+  await expect(page).toHaveURL(/#\/notes\/\d+/);
+  await page.goto('/#/today');
+  await expect(field()).toHaveValue('');
 });
 
 test('a draft in the capture field survives starting to listen and coming back', async ({ page }) => {

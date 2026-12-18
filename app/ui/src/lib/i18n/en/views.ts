@@ -515,6 +515,8 @@ const en: Record<string, string> = {
   'Nouvelle note': 'New note',
   'Aujourd’hui': 'Today',
   'Écrire une note…': 'Write a note…',
+  'Brouillon effacé.': 'Draft cleared.',
+  'Rétablir le brouillon': 'Restore the draft',
   'La journée': 'The day',
   'La journée n’a pas pu être chargée.': 'The day could not be loaded.',
   'Toute la journée': 'All day',
