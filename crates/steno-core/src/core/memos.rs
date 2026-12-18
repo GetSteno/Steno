@@ -104,6 +104,16 @@ impl Core {
     /// Refused as for [`Core::create_memo`] (a note may be emptied), for an unknown note, and
     /// when a note of a confidential project is made public.
     pub fn update_memo(&self, id: i64, input: MemoInput) -> Result<MemoSummary> {
+        self.update_memo_as(id, input, None)
+    }
+
+    /// [`Core::update_memo`], for the writer `write_id` names: the `steno://memos` it emits for the
+    /// note carries it back (`MemosChanged::write_id`).
+    ///
+    /// # Errors
+    ///
+    /// Those of [`Core::update_memo`].
+    pub fn update_memo_as(&self, id: i64, input: MemoInput, write_id: Option<i64>) -> Result<MemoSummary> {
         let title = input.title.as_deref().map(checked_title).transpose()?;
         let body = input.body.as_deref().map(checked_body).transpose()?;
         let change =
@@ -111,7 +121,7 @@ impl Core {
         let (summary, write) = self.inner.db.update_memo(id, &change)?;
         if write.changed {
             let kind = if write.body_changed { MemoChangeKind::Body } else { MemoChangeKind::Meta };
-            self.inner.emit(CoreEvent::Memos(MemosChanged::one(summary.clone(), kind)));
+            self.inner.emit(CoreEvent::Memos(MemosChanged { write_id, ..MemosChanged::one(summary.clone(), kind) }));
         }
         if write.flagged_others {
             self.inner.emit(CoreEvent::Memos(MemosChanged::many()));

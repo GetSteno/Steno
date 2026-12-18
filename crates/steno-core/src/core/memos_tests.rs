@@ -517,13 +517,27 @@ fn each_write_says_what_changed() {
     assert_eq!(events[0].change, MemoChangeKind::Meta);
     assert_eq!(events[0].memo.as_ref().map(|s| s.tags.clone()), Some(vec!["Budget".to_string()]));
 
+    // The writer's id comes back with its change, in the same second as another writer's (#1125).
+    let mine = core.update_memo_as(m.id, MemoInput { body: Some("Trois salles".into()), ..Default::default() }, Some(41)).unwrap();
+    let theirs = core.update_memo(m.id, MemoInput { body: Some("Deux salles".into()), ..Default::default() }).unwrap();
+    assert_eq!(
+        memo_events(&mut rx),
+        [
+            MemosChanged { write_id: Some(41), ..MemosChanged::one(mine, MemoChangeKind::Body) },
+            MemosChanged::one(theirs, MemoChangeKind::Body)
+        ]
+    );
+    let wire =
+        CoreEvent::Memos(MemosChanged { write_id: Some(41), ..MemosChanged::one(up.clone(), MemoChangeKind::Body) }).to_wire().unwrap().1;
+    assert_eq!(wire["write_id"], 41);
+
     // An update that changes nothing says nothing.
     core.update_memo(m.id, MemoInput { title: Some("Idée Nova".into()), body: Some("Deux salles".into()), ..Default::default() }).unwrap();
     core.update_memo(m.id, MemoInput::default()).unwrap();
     assert!(memo_events(&mut rx).is_empty(), "no-op update");
 
     core.delete_memo(m.id).unwrap();
-    assert_eq!(memo_events(&mut rx), [MemosChanged { id: Some(m.id), change: MemoChangeKind::Deleted, memo: None }]);
+    assert_eq!(memo_events(&mut rx), [MemosChanged { id: Some(m.id), change: MemoChangeKind::Deleted, memo: None, write_id: None }]);
 }
 
 #[test]

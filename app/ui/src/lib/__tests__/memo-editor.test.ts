@@ -28,10 +28,25 @@ const mocks = vi.hoisted(() => ({
   listMemos: vi.fn(),
   listTags: vi.fn(),
   handlers: new Map<string, Set<(p: unknown) => void>>(),
+  writeIds: [] as (number | undefined)[],
 }));
 vi.mock('../api', () => ({
   isTauri: false,
-  api: new Proxy({}, { get: (_, k: string) => (k in mocks && k !== 'handlers' ? mocks[k as 'getMemo'] : async () => null) }),
+  api: new Proxy(
+    {},
+    {
+      get: (_, k: string) =>
+        // The editor's `writeId` is kept apart (`mocks.writeIds`): the tests look at what is written.
+        k === 'updateMemo'
+          ? (id: number, { writeId, ...patch }: { writeId?: number }) => {
+              mocks.writeIds.push(writeId);
+              return mocks.updateMemo(id, patch);
+            }
+          : k in mocks && k !== 'handlers'
+            ? mocks[k as 'getMemo']
+            : async () => null,
+    },
+  ),
   onEvent: (name: string, f: (p: unknown) => void) => {
     const set = mocks.handlers.get(name) ?? new Set();
     set.add(f);
@@ -98,15 +113,15 @@ const emit = (name: string) => {
 /** What `update_memo` answers and `steno://memos` carries: the note without its body. */
 const summaryOf = ({ body, ...rest }: Memo): MemoSummary => ({ ...rest, first_line: body.split('\n')[0] ?? '', excerpt: '' });
 /** `steno://memos` for one note, as the core emits it: its summary as stored now (`m`, else `stored`). */
-const emitMemo = (id: number, change: MemoChangeKind, m: Memo | null = stored) => {
-  const payload = { id, change, memo: change === 'deleted' || !m ? null : summaryOf(m) };
+const emitMemo = (id: number, change: MemoChangeKind, m: Memo | null = stored, writeId: number | null = null) => {
+  const payload = { id, change, memo: change === 'deleted' || !m ? null : summaryOf(m), write_id: writeId };
   for (const f of mocks.handlers.get('steno://memos') ?? []) f(payload);
 };
 /** The next `update_memo` stores the note at `at` and emits its event before answering, as the core does. */
 function nextSaveAt(at: string) {
   mocks.updateMemo.mockImplementationOnce(async (_id: number, patch: Partial<Memo>) => {
     stored = { ...stored, ...patch, updated_at: at };
-    emitMemo(stored.id, patch.body !== undefined ? 'body' : 'meta');
+    emitMemo(stored.id, patch.body !== undefined ? 'body' : 'meta', stored, mocks.writeIds.at(-1) ?? null);
     return summaryOf(stored);
   });
 }
@@ -127,6 +142,7 @@ beforeEach(() => {
   target = document.createElement('div');
   document.body.appendChild(target);
   mocks.handlers.clear();
+  mocks.writeIds = [];
   stored = memo();
   mocks.getMemo.mockReset().mockImplementation(async () => ({ ...stored, tags: [...stored.tags] }));
   mocks.createMemo.mockReset().mockImplementation(async (input: { title?: string; body?: string }) => {
@@ -452,6 +468,28 @@ describe('Note editor events', () => {
     expect(bodyText()).toBe('Un atelier court, salle Nova');
   });
 
+  it('a body saved elsewhere in the same second as its own save is read, not taken for its own (#1125)', async () => {
+    await edit(1);
+    nextSaveAt('U');
+    typeInBody('Un atelier court, salle Nova');
+    await settle(400);
+    expect(mocks.writeIds).toHaveLength(1);
+    expect(mocks.getMemo).toHaveBeenCalledTimes(1);
+    // Another window saves the same note within that second: same `updated_at`, another writer.
+    blurBody();
+    stored = { ...stored, body: 'Un atelier long, salle Hublot', updated_at: 'U' };
+    emitMemo(1, 'body', stored, 12345);
+    await settle();
+    expect(mocks.getMemo).toHaveBeenCalledTimes(2);
+    expect(bodyText()).toBe('Un atelier long, salle Hublot');
+    // And without any `write_id` (an older client): read too.
+    stored = { ...stored, body: 'Un atelier, salle Hublot', updated_at: 'U' };
+    emitMemo(1, 'body', stored);
+    await settle();
+    expect(mocks.getMemo).toHaveBeenCalledTimes(3);
+    expect(bodyText()).toBe('Un atelier, salle Hublot');
+  });
+
   it('text typed while its own save is in flight is kept', async () => {
     await edit(1);
     let answer!: () => void;
@@ -464,7 +502,7 @@ describe('Note editor events', () => {
     expect(mocks.updateMemo).toHaveBeenCalledTimes(1);
     // Typed while the save is pending; its event comes before its answer.
     typeInBody('Un atelier court suite');
-    emitMemo(1, 'body', { ...stored, body: 'Un atelier court', updated_at: 'U' });
+    emitMemo(1, 'body', { ...stored, body: 'Un atelier court', updated_at: 'U' }, mocks.writeIds[0]);
     answer();
     await settle();
     expect(bodyText()).toBe('Un atelier court suite');

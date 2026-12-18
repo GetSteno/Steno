@@ -1097,7 +1097,12 @@ fn event_samples() -> serde_json::Map<String, Value> {
     ];
     let mut events: Vec<(&str, Value)> = core.iter().map(|e| e.to_wire().unwrap()).map(|(name, p)| (name, json!([p]))).collect();
     // One note changed, one was deleted, several changed.
-    let memos = [MemosChanged::one(memo_summary(true), MemoChangeKind::Meta), MemosChanged::deleted(1), MemosChanged::many()];
+    let memos = [
+        MemosChanged::one(memo_summary(true), MemoChangeKind::Meta),
+        MemosChanged { write_id: Some(7), ..MemosChanged::one(memo_summary(true), MemoChangeKind::Body) },
+        MemosChanged::deleted(1),
+        MemosChanged::many(),
+    ];
     let memos: Vec<Value> = memos.into_iter().map(|c| CoreEvent::Memos(c).to_wire().unwrap().1).collect();
     let island = |notch| IslandState { expanded: true, notch };
     events.extend([

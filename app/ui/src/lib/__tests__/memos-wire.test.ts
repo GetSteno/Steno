@@ -43,10 +43,11 @@ describe('update_memo answer and steno://memos payload', () => {
     const off = onEvent('steno://memos', (p) => seen.push(p));
     // The listener is registered once the backend is ready.
     await new Promise((r) => setTimeout(r, 0));
-    const up = await api.updateMemo(m.id, { body: 'Deux salles' });
+    // The writer's id comes back with its change (#1125).
+    const up = await api.updateMemo(m.id, { body: 'Deux salles', writeId: 7 });
     off();
     expect('body' in up).toBe(false);
     expect(up.first_line).toBe('Deux salles');
-    expect(seen).toEqual([{ id: m.id, change: 'body', memo: up }]);
+    expect(seen).toEqual([{ id: m.id, change: 'body', memo: up, write_id: 7 }]);
   });
 });

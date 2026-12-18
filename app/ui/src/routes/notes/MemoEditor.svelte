@@ -54,12 +54,24 @@
   /** The body's text: copied for a save, the label, an export or the confidentiality notice. */
   const bodyText = () => editorNow()?.getValue() ?? initialBody;
 
+  /**
+   * The `writeId`s of this editor's saves: their `steno://memos` is its own write, not read back.
+   * Random, so that another window's editor never picks the same; the last few are enough (#1125).
+   */
+  const ownWrites = new Set<number>();
+  function ownWrite(): number {
+    const id = Math.floor(Math.random() * Number.MAX_SAFE_INTEGER);
+    ownWrites.add(id);
+    if (ownWrites.size > 16) ownWrites.delete(ownWrites.values().next().value as number);
+    return id;
+  }
+
   const saver = new MemoAutosave(
     {
       read: () => ({ title, body: bodyText() }),
       size: () => editorNow()?.length() ?? initialBody.length,
       create: (text) => api.createMemo({ ...text, projectId: draftProject, confidential: draftConfidential }),
-      update: (memoId, patch) => api.updateMemo(memoId, patch),
+      update: (memoId, patch) => api.updateMemo(memoId, { ...patch, writeId: ownWrite() }),
       remove: (memoId) => api.deleteMemo(memoId),
       stored: (m, created, fields) => {
         memo = m;
@@ -137,7 +149,8 @@
    * `steno://memos`, after the writes already queued (so after this editor's own save the event
    * may come from): another note's change or a deletion changes nothing here; a `meta` change
    * carries what the editor needs; a body change is read again only when it is not this editor's
-   * own write, which leaves the note at the `updated_at` the save answered with.
+   * own write, which carries back one of its `writeId`s. `updated_at` would not tell: it counts
+   * seconds, and another window may save within the same one.
    */
   function changed(ev: MemosChanged) {
     if (ev.id === null) return reload(true);
@@ -149,7 +162,7 @@
       if (ev.change === 'meta') {
         memo = m;
         show({ title: m.title });
-      } else if (m.updated_at === memo?.updated_at) {
+      } else if (ev.write_id != null && ownWrites.has(ev.write_id)) {
         memo = m;
       } else {
         reload();

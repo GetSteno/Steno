@@ -59,10 +59,11 @@ pub(crate) fn update_memo(
     project_id: Option<i64>,
     clear_project: Option<bool>,
     confidential: Option<bool>,
+    write_id: Option<i64>,
 ) -> R<MemoSummary> {
     main_window_only(&window)?;
     let project_id = project_patch(project_id, clear_project);
-    st.core.update_memo(id, MemoInput { title, body, project_id, confidential }).map_err(er)
+    st.core.update_memo_as(id, MemoInput { title, body, project_id, confidential }, write_id).map_err(er)
 }
 
 #[tauri::command(async)]

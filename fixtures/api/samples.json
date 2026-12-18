@@ -722,17 +722,39 @@
         ],
         "title": "Idée Hublot",
         "updated_at": "2026-03-02T09:00:00+01:00"
-      }
+      },
+      "write_id": null
+    },
+    {
+      "change": "body",
+      "id": 1,
+      "memo": {
+        "confidential": true,
+        "created_at": "2026-03-02T09:00:00+01:00",
+        "excerpt": "Relire le budget",
+        "first_line": "Trois écrans, deux salles.",
+        "id": 1,
+        "project_id": 1,
+        "source": "typed",
+        "tags": [
+          "recrutement"
+        ],
+        "title": "Idée Hublot",
+        "updated_at": "2026-03-02T09:00:00+01:00"
+      },
+      "write_id": 7
     },
     {
       "change": "deleted",
       "id": 1,
-      "memo": null
+      "memo": null,
+      "write_id": null
     },
     {
       "change": "meta",
       "id": null,
-      "memo": null
+      "memo": null,
+      "write_id": null
     }
   ],
   "EventMap['steno://navigate']": [
@@ -1930,12 +1952,14 @@
         ],
         "title": "Idée Hublot",
         "updated_at": "2026-03-02T09:00:00+01:00"
-      }
+      },
+      "write_id": null
     },
     {
       "change": "meta",
       "id": null,
-      "memo": null
+      "memo": null,
+      "write_id": null
     }
   ],
   "MergeCandidate": [

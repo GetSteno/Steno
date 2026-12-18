@@ -98,22 +98,25 @@ pub struct MemosChanged {
     pub id: Option<i64>,
     pub change: MemoChangeKind,
     pub memo: Option<MemoSummary>,
+    /// The `writeId` the `update_memo` that made this change was given, `None` otherwise: an
+    /// editor tells its own saves from another window's, even within the same second (#1125).
+    pub write_id: Option<i64>,
 }
 
 impl MemosChanged {
     /// One note was created or changed: its summary as stored now.
     pub fn one(memo: MemoSummary, change: MemoChangeKind) -> MemosChanged {
-        MemosChanged { id: Some(memo.id), change, memo: Some(memo) }
+        MemosChanged { id: Some(memo.id), change, memo: Some(memo), write_id: None }
     }
 
     /// The note `id` was deleted.
     pub fn deleted(id: i64) -> MemosChanged {
-        MemosChanged { id: Some(id), change: MemoChangeKind::Deleted, memo: None }
+        MemosChanged { id: Some(id), change: MemoChangeKind::Deleted, memo: None, write_id: None }
     }
 
     /// Several notes changed: the lists read again.
     pub fn many() -> MemosChanged {
-        MemosChanged { id: None, change: MemoChangeKind::Meta, memo: None }
+        MemosChanged { id: None, change: MemoChangeKind::Meta, memo: None, write_id: None }
     }
 }
 
@@ -207,11 +210,11 @@ mod tests {
     fn a_deleted_note_goes_on_the_wire_with_its_id_only() {
         assert_eq!(
             CoreEvent::Memos(MemosChanged::deleted(7)).to_wire(),
-            Some(("steno://memos", json!({ "id": 7, "change": "deleted", "memo": null })))
+            Some(("steno://memos", json!({ "id": 7, "change": "deleted", "memo": null, "write_id": null })))
         );
         assert_eq!(
             CoreEvent::Memos(MemosChanged::many()).to_wire(),
-            Some(("steno://memos", json!({ "id": null, "change": "meta", "memo": null })))
+            Some(("steno://memos", json!({ "id": null, "change": "meta", "memo": null, "write_id": null })))
         );
     }
 }

@@ -154,7 +154,7 @@ export function httpBackend(base = '', token = httpToken()): Backend {
       if (subs.get(name)?.size) backend.invoke(cmd).then((s) => dispatch(name, s)).catch(() => {});
     }
     dispatch('steno://meetings', null);
-    if (subs.get('steno://memos')?.size) dispatch('steno://memos', { id: null, change: 'meta', memo: null } satisfies MemosChanged);
+    if (subs.get('steno://memos')?.size) dispatch('steno://memos', { id: null, change: 'meta', memo: null, write_id: null } satisfies MemosChanged);
     reconnectHooks.forEach((cb) => {
       try {
         cb();
@@ -408,7 +408,8 @@ export const api = {
   createMemo: (input: { title?: string; body?: string; projectId?: number | null; confidential?: boolean }) =>
     call<Memo>('create_memo', input),
   /** A field left out stays as it is; `projectId: null` takes the note out of its project. Answers with the note's summary (no body). */
-  updateMemo: (id: number, patch: { title?: string; body?: string; projectId?: number | null; confidential?: boolean }) =>
+  /** `writeId` comes back as `write_id` in the `steno://memos` of this change: the editor's own save, told from others'. */
+  updateMemo: (id: number, patch: { title?: string; body?: string; projectId?: number | null; confidential?: boolean; writeId?: number }) =>
     // The app reads an absent and a null `projectId` alike, so `clearProject` says it apart there.
     call<MemoSummary>('update_memo', patch.projectId === null ? { id, ...patch, clearProject: true } : { id, ...patch }),
   deleteMemo: (id: number) => call<null>('delete_memo', { id }),
