@@ -458,25 +458,34 @@ describe('live preview', () => {
     expect(complete).toBe(true);
   });
 
-  it('decorating a 3 KB range of a 1 MiB single-line document takes under 5 ms', () => {
-    // One made-up line of sentences with references and markup, up to 1 MiB: nothing may read it whole.
+  it('decorating a 3 KB range of a 1 MiB single-line document costs about what it costs in a 64 KiB one', () => {
+    // One made-up line of sentences with references and markup: nothing may read it whole, so a
+    // 3 KB range costs about the same in a 64 KiB line and in a 1 MiB one. Compared with the
+    // smaller line rather than a fixed time, which a slow CI runner (Windows) went past: reading the
+    // whole line would cost about 16 times more.
     const sentence =
       'Relevé du **jardin** partagé, voir [Réunion de quartier](steno:meeting/m7) et [Liste](steno:note/12), puis `arroser`. ';
-    const doc = sentence.repeat(Math.ceil((1024 * 1024) / sentence.length));
-    let state = EditorState.create({ doc, extensions: [markdown({ base: markdownLanguage })] });
-    expect(state.doc.lines).toBe(1);
-    ensureSyntaxTree(state, 503_000, 10_000);
-    state = state.update({}).state;
-
-    const runs: number[] = [];
-    for (let i = 0; i < 5; i++) {
-      const start = performance.now();
-      previewDecorations(state, [{ from: 500_000, to: 503_000 }]);
-      runs.push(performance.now() - start);
-    }
-    runs.sort((a, b) => a - b);
-    expect(runs[2]).toBeLessThan(5);
-  });
+    const median = (bytes: number, at: number) => {
+      const doc = sentence.repeat(Math.ceil(bytes / sentence.length));
+      let state = EditorState.create({ doc, extensions: [markdown({ base: markdownLanguage })] });
+      expect(state.doc.lines).toBe(1);
+      ensureSyntaxTree(state, at + 3_000, 10_000);
+      state = state.update({}).state;
+      const runs: number[] = [];
+      for (let i = 0; i < 5; i++) {
+        const start = performance.now();
+        previewDecorations(state, [{ from: at, to: at + 3_000 }]);
+        runs.push(performance.now() - start);
+      }
+      runs.sort((a, b) => a - b);
+      return runs[2];
+    };
+    const small = median(64 * 1024, 30_000);
+    const big = median(1024 * 1024, 500_000);
+    expect(big, `1 MiB ${big} ms, 64 KiB ${small} ms`).toBeLessThanOrEqual(2 * small + 1);
+    // Building and parsing the 1 MiB line is not timed, and takes over 5 s (Vitest's default) on
+    // the Windows CI runner.
+  }, 30_000);
 });
 
 describe('parseToEnd without requestIdleCallback (WebKit: macOS and Linux)', () => {

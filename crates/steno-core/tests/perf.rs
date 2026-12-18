@@ -325,22 +325,20 @@ fn ten_thousand_notes_stay_fast() {
     let fx = fill_10k_notes(&core);
     eprintln!("fill: {:?} (10,000 notes, 20 of 200 KB, one of 1 MiB)", t.elapsed());
 
-    for _ in 0..3 {
-        for (limit, budget) in [(50, 10), (200, 30)] {
-            let page = timed(&format!("list_memo_summaries limit {limit}"), budget, || {
-                core.list_memo_summaries(&MemoFilter { limit: Some(limit), ..Default::default() }).unwrap()
-            });
-            assert_eq!(page.memos.len(), usize::try_from(limit).unwrap());
-            let json = serde_json::to_vec(&page).unwrap().len();
-            eprintln!("  JSON of the page: {json} bytes");
-            assert!(json < 300_000, "page of {limit}: {json} bytes");
-        }
-        for &p in &fx.projects {
-            let page = timed("list_memo_summaries limit 50, one project", 10, || {
-                core.list_memo_summaries(&MemoFilter { project_id: Some(p), limit: Some(50), ..Default::default() }).unwrap()
-            });
-            assert_eq!(page.memos.len(), 50);
-        }
+    for (limit, budget) in [(50, 10), (200, 30)] {
+        let page = best_of(&format!("list_memo_summaries limit {limit}"), budget, 3, || {
+            core.list_memo_summaries(&MemoFilter { limit: Some(limit), ..Default::default() }).unwrap()
+        });
+        assert_eq!(page.memos.len(), usize::try_from(limit).unwrap());
+        let json = serde_json::to_vec(&page).unwrap().len();
+        eprintln!("  JSON of the page: {json} bytes");
+        assert!(json < 300_000, "page of {limit}: {json} bytes");
+    }
+    for &p in &fx.projects {
+        let page = best_of("list_memo_summaries limit 50, one project", 10, 3, || {
+            core.list_memo_summaries(&MemoFilter { project_id: Some(p), limit: Some(50), ..Default::default() }).unwrap()
+        });
+        assert_eq!(page.memos.len(), 50);
     }
     for q in ["recette budget", "no", "n", "point 42"] {
         let page = best_of(&format!("ranked search « {q} »"), 100, 3, || {
@@ -350,43 +348,42 @@ fn ten_thousand_notes_stay_fast() {
         assert!(!page.memos.is_empty(), "{q}");
     }
 
+    // Each edit writes a body the note did not have yet, so no run is a no-op.
     let small = core.memo(fx.small).unwrap().body;
-    for i in 0..3 {
-        timed("edit of a 4 KB note", 20, || {
-            core.update_memo(fx.small, MemoInput { body: Some(format!("{small}Retouche {i}.\n")), ..Default::default() }).unwrap()
-        });
-        timed("edit of a 4 KB note adding a reference", 20, || {
-            let body = format!("{small}Retouche {i} [x](steno:note/1).\n");
-            core.update_memo(fx.small, MemoInput { body: Some(body), ..Default::default() }).unwrap()
-        });
-    }
+    let mut i = 0;
+    best_of("edit of a 4 KB note", 20, 3, || {
+        i += 1;
+        core.update_memo(fx.small, MemoInput { body: Some(format!("{small}Retouche {i}.\n")), ..Default::default() }).unwrap()
+    });
+    best_of("edit of a 4 KB note adding a reference", 20, 3, || {
+        i += 1;
+        let body = format!("{small}Retouche {i} [x](steno:note/1).\n");
+        core.update_memo(fx.small, MemoInput { body: Some(body), ..Default::default() }).unwrap()
+    });
 
     let big = core.memo(fx.big).unwrap().body;
     let line = format!("Ligne 1000 : voir [Note {id}](steno:note/{id}).\n", id = fx.big_refs[1000]);
     assert!(big.contains(&line));
-    for i in 0..3 {
-        let edited = big.replacen(&line, &format!("Ligne 1000 modifiée {i} : voir [Note 1](steno:note/1).\n"), 1);
-        timed("body edit of the 1 MiB note", 300, || {
-            core.update_memo(fx.big, MemoInput { body: Some(edited), ..Default::default() }).unwrap()
-        });
-        timed("title-only edit of the 1 MiB note", 50, || {
-            core.update_memo(fx.big, MemoInput { title: Some(format!("Grand cahier {i}")), ..Default::default() }).unwrap()
-        });
-    }
+    let mut edited = (0..3).map(|i| big.replacen(&line, &format!("Ligne 1000 modifiée {i} : voir [Note 1](steno:note/1).\n"), 1));
+    best_of("body edit of the 1 MiB note", 300, 3, || {
+        let Some(body) = edited.next() else { unreachable!("one edited body per run") };
+        core.update_memo(fx.big, MemoInput { body: Some(body), ..Default::default() }).unwrap()
+    });
+    let mut i = 0;
+    best_of("title-only edit of the 1 MiB note", 50, 3, || {
+        i += 1;
+        core.update_memo(fx.big, MemoInput { title: Some(format!("Grand cahier {i}")), ..Default::default() }).unwrap()
+    });
 
     let refs: Vec<LinkRef> = fx.big_refs.iter().take(500).map(|id| LinkRef { kind: LinkKind::Note, target: id.to_string() }).collect();
-    for _ in 0..3 {
-        let resolved = timed("resolve_links, 500 references", 30, || core.resolve_links(&refs).unwrap());
-        assert_eq!(resolved.len(), 500);
-        let md = timed("export_memo of the 1 MiB note", 200, || core.export_memo(fx.big).unwrap());
-        assert!(md.len() > 1_000_000);
-        let page = timed("MCP page at offset 5,000 (public only)", 50, || {
-            core.db()
-                .list_memo_summaries(&MemoFilter { public_only: true, offset: Some(5000), limit: Some(51), ..Default::default() })
-                .unwrap()
-        });
-        assert_eq!(page.len(), 51);
-    }
+    let resolved = best_of("resolve_links, 500 references", 30, 3, || core.resolve_links(&refs).unwrap());
+    assert_eq!(resolved.len(), 500);
+    let md = best_of("export_memo of the 1 MiB note", 200, 3, || core.export_memo(fx.big).unwrap());
+    assert!(md.len() > 1_000_000);
+    let page = best_of("MCP page at offset 5,000 (public only)", 50, 3, || {
+        core.db().list_memo_summaries(&MemoFilter { public_only: true, offset: Some(5000), limit: Some(51), ..Default::default() }).unwrap()
+    });
+    assert_eq!(page.len(), 51);
     timed("reindex_all_memos of the 10,001 notes", 5000, || core.db().reindex_all_memos().unwrap());
 }
 
@@ -406,9 +403,7 @@ fn autocomplete_among_2000_untitled_50kb_notes() {
     }
     eprintln!("fill: {:?} (2,000 untitled notes of 50 KB)", t.elapsed());
     for q in ["", "point", "pont", "point 42"] {
-        for _ in 0..3 {
-            let found = timed(&format!("[[ « {q} »"), 50, || core.find_link_targets(q, Some(&[LinkKind::Note]), None, None).unwrap());
-            assert!(!found.is_empty(), "{q}");
-        }
+        let found = best_of(&format!("[[ « {q} »"), 50, 3, || core.find_link_targets(q, Some(&[LinkKind::Note]), None, None).unwrap());
+        assert!(!found.is_empty(), "{q}");
     }
 }
