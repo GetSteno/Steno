@@ -403,9 +403,9 @@ propose un message à coller dans le chat de l'appel. Détails dans
   (un titre très long, comme le texte d'une action, coupé à 240 caractères), et un clic l'ouvre
   (⌘-clic ou Ctrl-clic pour la modifier à la place). `[[`
   crée aussi une note à la volée quand aucune ne correspond, et la cite même si vous quittez la page
-  avant qu'elle n'existe. Une cible supprimée reste dans le texte, barrée. « Mettre à jour les
-  titres », dans le menu de la note, réécrit les libellés avec les titres actuels ; rien d'autre ne
-  les réécrit.
+  avant qu'elle n'existe. Une cible supprimée reste dans le texte, barrée, et une nouvelle réunion,
+  prévue ou importée, ne reprend jamais son adresse. « Mettre à jour les titres », dans le menu de la
+  note, réécrit les libellés avec les titres actuels ; rien d'autre ne les réécrit.
 - **Sténo dans votre agent** : un skill et le serveur MCP installés en un clic dans Claude
   Code, Codex… (« *refais le compte rendu d'hier au format client* », « *quelles sont mes
   actions ouvertes ?* », « *où en est le projet Cygne ?* », « *reste sur le projet Cygne* »).

@@ -601,11 +601,12 @@ fn a_new_note_that_flags_other_notes_also_says_many() {
     assert_eq!(events[1], MemosChanged::many());
 }
 
-/// A meeting or a project created already confidential flags the notes that cited its id ahead
-/// (`links::spread`): the lists are told, as for any change to several notes. Nothing is said when
-/// no note was flagged.
+/// A planned meeting never takes an id a note still cites: the citation keeps pointing at nothing,
+/// and the note is not flagged by a meeting it never meant. A project created already confidential
+/// flags the notes that cited its id ahead (`links::spread`): the lists are told, as for any change
+/// to several notes. Nothing is said when no note was flagged.
 #[test]
-fn creating_a_confidential_meeting_that_flags_notes_says_many() {
+fn a_planned_meeting_avoids_a_cited_id_and_a_confidential_project_says_many() {
     let core = core();
     let mut s = core.settings();
     s.privacy.excluded_titles = vec!["salaires".into()];
@@ -617,9 +618,9 @@ fn creating_a_confidential_meeting_that_flags_notes_says_many() {
     let citer = core.create_memo(input("Suivi", &format!("Voir [la grille](steno:action/{meeting}/1)"))).unwrap();
     let mut rx = core.subscribe();
     let planned = core.plan_meeting("Salaires 2027", at, None).unwrap();
-    assert_eq!((planned.id.as_str(), planned.confidential), (meeting.as_str(), true));
-    assert!(core.memo(citer.id).unwrap().confidential);
-    assert_eq!(memo_events(&mut rx), [MemosChanged::many()], "a confidential meeting that flags a note");
+    assert_eq!((planned.id, planned.confidential), (format!("{meeting}-2"), true));
+    assert!(!core.memo(citer.id).unwrap().confidential);
+    assert!(memo_events(&mut rx).is_empty(), "the cited id was not taken");
     core.plan_meeting("Salaires 2028", "2028-01-04T09:00:00Z", None).unwrap();
     assert!(memo_events(&mut rx).is_empty(), "a confidential meeting no note cites");
 
