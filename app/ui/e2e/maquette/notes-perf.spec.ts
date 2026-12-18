@@ -101,7 +101,8 @@ for (const bigSingleLine of [false, true])
       expect(perf.keyDelays.filter((d) => d >= 16).length).toBeLessThanOrEqual(10);
       expect(counts.update).toBe(1);
       expect(counts.get).toBe(0);
-      expect(counts.lists).toBeLessThanOrEqual(1);
+      // The save patches the big note's row in place: no list is read again.
+      expect(counts.lists).toBe(0);
       expect(counts.bytes).toBeLessThan(100_000);
       // The save went through: the note holds the text typed, and is still 1 MiB.
       const saved = await page.evaluate(

@@ -25,6 +25,7 @@ import { MAX_TAG_CHARS, cleanTag, sortTags, tagKey } from './tags';
 import { effortLabel, normalizeAgentSettings } from './agents';
 import { isLinux, isWindows } from './platform';
 import { plainLine } from './plainLine';
+import { linkKey, linkScore } from './editor/linkMatch';
 
 // Skill « Sténo » simulé : pas encore installé.
 // `?mcpStale`: Claude Code runs a former `steno` (moved or deleted), and OpenCode is present.
@@ -1505,7 +1506,9 @@ export function createMockBackend(): Backend {
       'Noter les graines échangées à la bourse aux plantes et qui les a apportées.',
       'Le récupérateur d’eau de pluie fuit au robinet : changer le joint avant l’été.',
     ];
-    let latest = Math.max(Date.now(), ...memos.map((m) => Date.parse(m.updated_at)));
+    // Anchored on now, as a note saved now would be: the fixtures are never later than the second
+    // before (`seedMemos`), so the big note sorts first and a save stamped now keeps it there.
+    const latest = Math.max(Date.now(), ...memos.map((m) => Date.parse(m.updated_at)));
     const start = nextMemoId;
     for (let i = 0; i < n; i++) {
       const id = nextMemoId++;
@@ -1542,7 +1545,6 @@ export function createMockBackend(): Backend {
         size += p.length + 1;
       }
       bigId = nextMemoId++;
-      latest += 1_000;
       const at = iso(new Date(latest));
       memos.push({
         id: bigId, title: 'Grand carnet du jardin', body: parts.join(sep).slice(0, opts.bigBytes),
@@ -1625,7 +1627,8 @@ export function createMockBackend(): Backend {
     }
     return out;
   };
-  const titleWords = (s: string) => fold(s).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  /** Rust's `str` order (code points; the same as UTF-16 units outside the astral planes). */
+  const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
   const findLinkTargets = (a: Args): LinkTarget[] => {
     const query = String(a.query ?? '');
     if ([...query].length > 200) throw 'query trop long (plus de 200 caractères)';
@@ -1633,19 +1636,22 @@ export function createMockBackend(): Backend {
     for (const k of kinds) if (!LINK_KINDS.includes(k)) throw 'argument « kinds » invalide';
     const limit = Math.min(50, Math.max(1, a.limit === undefined || a.limit === null ? 20 : Number(a.limit)));
     const asked = a.projectId === undefined || a.projectId === null ? null : Number(a.projectId);
-    const words = titleWords(query);
     const outside = (t: LinkTarget) => asked === null || !(t.project_id === asked || (t.kind === 'project' && t.target === String(asked)));
-    // As the core, without the typo: every word of the query starts a word of the title.
+    // As the core (`Hit::cmp`): the project asked for first, exact matches before one typo, most
+    // recent first (no date last), then by normalized title, kind and target.
     return linkCandidates()
       .filter((t) => kinds.includes(t.kind))
-      .filter((t) => {
-        const tw = titleWords(t.title);
-        return words.every((w) => tw.some((x) => x.startsWith(w)));
+      .flatMap((t) => {
+        const key = linkKey(t.title);
+        const typos = linkScore(query, key);
+        return typos === null ? [] : [{ t, key, typos }];
       })
       .sort((x, y) =>
-        Number(outside(x)) - Number(outside(y)) ||
-        (y.date ? Date.parse(y.date) : -Infinity) - (x.date ? Date.parse(x.date) : -Infinity) ||
-        fold(x.title).localeCompare(fold(y.title)) || x.kind.localeCompare(y.kind) || x.target.localeCompare(y.target))
+        Number(outside(x.t)) - Number(outside(y.t)) ||
+        x.typos - y.typos ||
+        (y.t.date ? Date.parse(y.t.date) : -Infinity) - (x.t.date ? Date.parse(x.t.date) : -Infinity) ||
+        cmp(x.key, y.key) || cmp(x.t.kind, y.t.kind) || cmp(x.t.target, y.t.target))
+      .map((x) => x.t)
       .slice(0, limit);
   };
   const validLink = (r: LinkRef) => {

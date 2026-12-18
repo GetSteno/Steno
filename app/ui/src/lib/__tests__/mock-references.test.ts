@@ -26,8 +26,35 @@ describe('mock find_link_targets', () => {
     expect(await b.invoke<LinkTarget[]>('find_link_targets', { query: 'daily cyg', kinds: [] })).toEqual([]);
     const folded = await b.invoke<LinkTarget[]>('find_link_targets', { query: 'DAILY  cygné', kinds: ['meeting'] });
     expect(folded.map((t) => t.target)).toContain(daily?.target);
-    // Word prefixes only: no word starts with « ygne ».
-    expect(await b.invoke<LinkTarget[]>('find_link_targets', { query: 'ygne', kinds: ['meeting'] })).toEqual([]);
+    // Word prefixes only: no word starts with « ygn » (too short for a typo).
+    expect(await b.invoke<LinkTarget[]>('find_link_targets', { query: 'ygn', kinds: ['meeting'] })).toEqual([]);
+  });
+
+  it('matches as the core does: one typo in a word of 4 characters or more, hyphenated words kept whole', async () => {
+    const b = fresh();
+    const titles = async (query: string) =>
+      (await b.invoke<LinkTarget[]>('find_link_targets', { query, kinds: ['meeting', 'note'], limit: 50 })).map((t) => t.title);
+    // Two letters swapped: the same targets, in the same order.
+    await b.invoke<Memo>('create_memo', { title: 'Daily des jardiniers', body: 'Texte.' });
+    const exact = await titles('daily');
+    expect(exact).toEqual(expect.arrayContaining(['Daily CYGNE', 'Daily des jardiniers']));
+    expect(await titles('dialy')).toEqual(exact);
+    // A typo in a word shorter than 4 characters is not tolerated, nor two typos.
+    expect(await titles('daily cgy')).toEqual([]);
+    expect(await titles('dialy cgyne')).toEqual([]);
+    // « ms-booking » is one word: « ms-book » starts it, « booking » does not.
+    await b.invoke<Memo>('create_memo', { title: 'Bilan ms-booking', body: 'Texte.' });
+    expect(await titles('ms-book')).toContain('Bilan ms-booking');
+    expect(await titles('booking')).not.toContain('Bilan ms-booking');
+  });
+
+  it('puts exact matches before matches with a typo', async () => {
+    const b = fresh();
+    await b.invoke<Memo>('create_memo', { title: 'Canaris du port', body: 'Texte.' });
+    await b.invoke<Memo>('create_memo', { title: 'Canards du port', body: 'Texte.' });
+    const found = await b.invoke<LinkTarget[]>('find_link_targets', { query: 'canard', kinds: ['note'] });
+    // « Canards » starts with « canard »; « Canaris » is one substitution away, and older.
+    expect(found.map((t) => t.title)).toEqual(['Canards du port', 'Canaris du port']);
   });
 
   it('puts the asked project first and honours the limit', async () => {
