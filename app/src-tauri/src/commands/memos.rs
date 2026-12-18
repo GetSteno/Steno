@@ -38,10 +38,11 @@ pub(crate) fn create_memo(
     body: Option<String>,
     project_id: Option<i64>,
     confidential: Option<bool>,
+    write_id: Option<i64>,
 ) -> R<Memo> {
     main_window_only(&window)?;
     let input = MemoInput { title, body, project_id: project_id.map(Some), confidential };
-    st.core.create_memo(input).map_err(er)
+    st.core.create_memo_as(input, write_id).map_err(er)
 }
 
 /// A field left out stays as it is; returns the note's summary (no body). Tauri reads an absent

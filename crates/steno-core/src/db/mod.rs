@@ -119,18 +119,25 @@ impl std::fmt::Debug for Db {
 ///   the typed `query` (`0` an exact match, `1` one typo, `NULL` no match or a `NULL` key; a `NULL`
 ///   query is an empty one). The parsed query is kept for the whole statement (SQLite's auxiliary
 ///   data on a constant argument), so a scan does not parse it again for each row.
+/// - `steno_link_match(query, text)`: the same for a `text` not yet normalized (a meeting's title,
+///   an action's text…), normalized here; a `NULL` text is an empty one. A query with no word
+///   matches every row (`0`) without normalizing anything.
 fn register_functions(conn: &Connection) -> Result<()> {
     use rusqlite::functions::FunctionFlags;
-    conn.create_scalar_function(
-        "steno_link_score",
-        2,
-        FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC | FunctionFlags::SQLITE_INNOCUOUS,
-        |ctx| {
-            let query = ctx.get_or_create_aux(0, |q| q.as_str_or_null().map(|q| crate::core::LinkQuery::new(q.unwrap_or_default())))?;
-            let Some(key) = ctx.get_raw(1).as_str_or_null()? else { return Ok(None) };
-            Ok(query.score(key).map(i64::from))
-        },
-    )?;
+    let flags = FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC | FunctionFlags::SQLITE_INNOCUOUS;
+    conn.create_scalar_function("steno_link_score", 2, flags, |ctx| {
+        let query = ctx.get_or_create_aux(0, |q| q.as_str_or_null().map(|q| crate::core::LinkQuery::new(q.unwrap_or_default())))?;
+        let Some(key) = ctx.get_raw(1).as_str_or_null()? else { return Ok(None) };
+        Ok(query.score(key).map(i64::from))
+    })?;
+    conn.create_scalar_function("steno_link_match", 2, flags, |ctx| {
+        let query = ctx.get_or_create_aux(0, |q| q.as_str_or_null().map(|q| crate::core::LinkQuery::new(q.unwrap_or_default())))?;
+        if query.is_empty() {
+            return Ok(Some(0));
+        }
+        let text = ctx.get_raw(1).as_str_or_null()?.unwrap_or_default();
+        Ok(query.score(&crate::text::normalize(text)).map(i64::from))
+    })?;
     Ok(())
 }
 

@@ -74,7 +74,7 @@
     {
       read: () => ({ title, body: bodyText() }),
       size: () => editorNow()?.length() ?? initialBody.length,
-      create: (text) => api.createMemo({ ...text, projectId: draftProject, confidential: draftConfidential }),
+      create: (text) => api.createMemo({ ...text, projectId: draftProject, confidential: draftConfidential, writeId: ownWrite() }),
       update: (memoId, patch) => api.updateMemo(memoId, { ...patch, writeId: ownWrite() }),
       remove: (memoId) => api.deleteMemo(memoId),
       stored: (m, created, fields) => {

@@ -3,7 +3,6 @@
 
 use super::Db;
 use super::memos::{MemoStore, memo_store};
-use crate::core::NOTE_CANDIDATES;
 use crate::inbound::links::{references, search_text};
 use crate::model::{LinkKind, LinkRef, LinkStatus, ResolvedLink};
 use anyhow::Result;
@@ -336,9 +335,10 @@ pub(crate) struct Candidate {
     /// A note's creation date, for the title of a note with neither title nor text
     /// ([`crate::export::dated_note_title`]); `None` for the other kinds.
     pub created_at: Option<String>,
-    /// A note's match, as `steno_link_score` gave it on its stored title key (`0` exact, `1` one
-    /// typo): the key of a note with neither title nor text holds its dated title in both
-    /// languages, which the title shown does not. `None` for the other kinds: the core scores them.
+    /// The match the database found (`0` exact, `1` one typo): for a note, `steno_link_score` on
+    /// its stored title key (the key of a note with neither title nor text holds its dated title in
+    /// both languages, which the title shown does not); for the other kinds, `steno_link_match` on
+    /// their label. `None` only for a person, which the core scores.
     pub score: Option<u8>,
 }
 
@@ -364,16 +364,34 @@ fn non_empty(text: Option<String>) -> Option<String> {
     text.filter(|t| !t.trim().is_empty())
 }
 
-/// The candidates of one kind, at most `limit`: the notes that match `query`, those of the
-/// project `project_id` first, then exact matches, then the most recent, at most
-/// [`NOTE_CANDIDATES`]; every other kind most recent first, `query` aside (the core matches them).
-fn candidates_of(c: &Connection, kind: LinkKind, limit: i64, query: &str, project_id: Option<i64>) -> rusqlite::Result<Vec<Candidate>> {
+/// How well a row's label matches the typed query, as an SQL expression: `?2` is the query, `?4`
+/// whether it has no word (then `0` for every row, and the label, which may read a sentence, is
+/// not computed for it).
+fn match_of(label: &str) -> String {
+    format!("CASE WHEN ?4 THEN 0 ELSE steno_link_match(?2, {label}) END")
+}
+
+/// The candidates of one kind, at most `limit`, filtered and ranked by the database the way the
+/// core ranks them (`find_link_targets`): those whose label matches `query` (every kind's own
+/// title, with the fallback the core gives an untitled one), those of the project `project_id`
+/// first, then exact matches, then the most recent. An old target is found as well as a recent
+/// one; nothing that does not match is read. Notes are scored on their stored title key
+/// (`steno_link_score`), the other kinds on their label (`steno_link_match`).
+fn candidates_of(
+    c: &Connection,
+    kind: LinkKind,
+    limit: i64,
+    query: &str,
+    project_id: Option<i64>,
+    lang: &str,
+) -> rusqlite::Result<Vec<Candidate>> {
+    let empty = crate::core::LinkQuery::new(query).is_empty();
+    let score = |r: &rusqlite::Row<'_>, at: usize| r.get::<_, Option<u8>>(at);
     match kind {
         LinkKind::Note => {
             // Filtered and ranked on the stored `title_key`, titled from the stored `first_line`:
             // no body is read. Only the app asks (a database opened to write: migrated and filled).
             // `coalesce(… = ?3, 0)`: no project asked for puts no note first.
-            let limit = limit.min(i64::try_from(NOTE_CANDIDATES).unwrap_or(i64::MAX));
             let mut st = c.prepare_cached(&format!(
                 "SELECT id, title, first_line, created_at, updated_at, project_id, {MEMO_CONFIDENTIAL}, \
                    steno_link_score(?2, title_key) AS score \
@@ -391,17 +409,21 @@ fn candidates_of(c: &Connection, kind: LinkKind, limit: i64, query: &str, projec
                     meeting: None,
                     project_id: r.get(5)?,
                     confidential: r.get(6)?,
-                    score: r.get(7)?,
+                    score: score(r, 7)?,
                 })
             })?;
             rows.collect()
         }
         LinkKind::Meeting => {
-            let mut st = c.prepare(
-                "SELECT id, title, started_at, project_id, confidential <> 0 FROM meetings \
-                 ORDER BY unixepoch(started_at) DESC, id DESC LIMIT ?1",
-            )?;
-            let rows = st.query_map([limit], |r| {
+            // An untitled meeting is matched on the title the core shows it with.
+            let mut st = c.prepare_cached(&format!(
+                "SELECT id, title, started_at, project_id, confidential <> 0, {} AS score FROM meetings \
+                 WHERE score IS NOT NULL \
+                 ORDER BY coalesce(project_id = ?3, 0) DESC, score, unixepoch(started_at) DESC, id DESC LIMIT ?1",
+                match_of("coalesce(title, ?5)")
+            ))?;
+            let fallback = crate::report::meeting_title_of(None, lang);
+            let rows = st.query_map(rusqlite::params![limit, query, project_id, empty, fallback], |r| {
                 Ok(Candidate {
                     kind,
                     target: r.get(0)?,
@@ -411,7 +433,7 @@ fn candidates_of(c: &Connection, kind: LinkKind, limit: i64, query: &str, projec
                     project_id: r.get(3)?,
                     confidential: r.get(4)?,
                     created_at: None,
-                    score: None,
+                    score: score(r, 5)?,
                 })
             })?;
             rows.collect()
@@ -419,46 +441,64 @@ fn candidates_of(c: &Connection, kind: LinkKind, limit: i64, query: &str, projec
         LinkKind::Extract => {
             // The first sentence as the extract reads it (`db::extracts`): its pointers, else, for
             // an extract that has none, its time range. Read only for an extract without title.
-            let mut st = c.prepare(&format!(
-                "SELECT e.id, e.title, CASE WHEN trim(COALESCE(e.title, '')) = '' THEN COALESCE( \
+            let first = format!(
+                "CASE WHEN trim(COALESCE(e.title, '')) = '' THEN COALESCE( \
                    (SELECT s.text FROM extract_segments x JOIN segments s ON s.id = x.segment_id \
                      WHERE x.extract_id = e.id AND s.private = 0 AND s.is_echo = 0 {order} LIMIT 1), \
                    (SELECT s.text FROM segments s \
                      WHERE NOT EXISTS (SELECT 1 FROM extract_segments x WHERE x.extract_id = e.id) \
                        AND s.meeting_id = e.meeting_id AND s.private = 0 AND s.is_echo = 0 AND s.t0 IS NOT NULL \
-                       AND s.t0 >= e.t0 - ?2 AND COALESCE(s.t1, s.t0) <= e.t1 + ?2 {order} LIMIT 1)) END, \
-                   {MEETING_OF} \
-                 FROM extracts e JOIN meetings m ON m.id = e.meeting_id \
-                 ORDER BY unixepoch(m.started_at) DESC, e.id DESC LIMIT ?1",
+                       AND s.t0 >= e.t0 - ?6 AND COALESCE(s.t1, s.t0) <= e.t1 + ?6 {order} LIMIT 1)) END",
                 order = super::extracts::SENTENCE_ORDER,
+            );
+            // Matched on what the core shows: its title, else its first sentence, else « Extrait ».
+            let label = format!("CASE WHEN trim(COALESCE(e.title, '')) = '' THEN COALESCE(nullif(trim({first}), ''), ?5) ELSE e.title END");
+            let mut st = c.prepare_cached(&format!(
+                "SELECT e.id, e.title, {first}, {MEETING_OF}, {} AS score \
+                 FROM extracts e JOIN meetings m ON m.id = e.meeting_id \
+                 WHERE score IS NOT NULL \
+                 ORDER BY coalesce(m.project_id = ?3, 0) DESC, score, unixepoch(m.started_at) DESC, e.id DESC LIMIT ?1",
+                match_of(&label)
             ))?;
-            let rows = st.query_map(rusqlite::params![limit, super::extracts::RANGE_SLACK_S], |r| {
+            let fallback = crate::i18n::tr(lang, "Extrait", "Extract");
+            let params = rusqlite::params![limit, query, project_id, empty, fallback, super::extracts::RANGE_SLACK_S];
+            let rows = st.query_map(params, |r| {
                 let title = r.get::<_, Option<String>>(1)?.filter(|t| !t.trim().is_empty());
                 let first = r
                     .get::<_, Option<String>>(2)?
                     .map(|s| crate::text::truncate(&s, crate::core::MAX_TITLE_CHARS))
                     .filter(|s| !s.is_empty());
-                of_meeting(kind, r.get::<_, i64>(0)?.to_string(), title.or(first), r, 3)
+                let mut candidate = of_meeting(kind, r.get::<_, i64>(0)?.to_string(), title.or(first), r, 3)?;
+                candidate.score = score(r, 7)?;
+                Ok(candidate)
             })?;
             rows.collect()
         }
         LinkKind::Action | LinkKind::Decision => {
             let table = if kind == LinkKind::Action { "actions" } else { "decisions" };
-            let mut st = c.prepare(&format!(
-                "SELECT a.meeting_id, a.id, a.text, {MEETING_OF} FROM {table} a JOIN meetings m ON m.id = a.meeting_id \
-                 ORDER BY unixepoch(m.started_at) DESC, a.id DESC LIMIT ?1"
+            let mut st = c.prepare_cached(&format!(
+                "SELECT a.meeting_id, a.id, a.text, {MEETING_OF}, {} AS score \
+                 FROM {table} a JOIN meetings m ON m.id = a.meeting_id \
+                 WHERE score IS NOT NULL \
+                 ORDER BY coalesce(m.project_id = ?3, 0) DESC, score, unixepoch(m.started_at) DESC, a.id DESC LIMIT ?1",
+                match_of("a.text")
             ))?;
-            let rows = st.query_map([limit], |r| {
+            let rows = st.query_map(rusqlite::params![limit, query, project_id, empty], |r| {
                 let target = format!("{}/{}", r.get::<_, String>(0)?, r.get::<_, i64>(1)?);
-                of_meeting(kind, target, non_empty(r.get(2)?), r, 3)
+                let mut candidate = of_meeting(kind, target, non_empty(r.get(2)?), r, 3)?;
+                candidate.score = score(r, 7)?;
+                Ok(candidate)
             })?;
             rows.collect()
         }
         LinkKind::Project => {
-            let mut st = c.prepare(
-                "SELECT id, name, confidential <> 0 FROM projects ORDER BY COALESCE(updated_at, created_at) DESC, id DESC LIMIT ?1",
-            )?;
-            let rows = st.query_map([limit], |r| {
+            let mut st = c.prepare_cached(&format!(
+                "SELECT id, name, confidential <> 0, {} AS score FROM projects \
+                 WHERE score IS NOT NULL \
+                 ORDER BY coalesce(id = ?3, 0) DESC, score, COALESCE(updated_at, created_at) DESC, id DESC LIMIT ?1",
+                match_of("name")
+            ))?;
+            let rows = st.query_map(rusqlite::params![limit, query, project_id, empty], |r| {
                 Ok(Candidate {
                     kind,
                     target: r.get::<_, i64>(0)?.to_string(),
@@ -468,7 +508,7 @@ fn candidates_of(c: &Connection, kind: LinkKind, limit: i64, query: &str, projec
                     project_id: None,
                     confidential: r.get(2)?,
                     created_at: None,
-                    score: None,
+                    score: score(r, 3)?,
                 })
             })?;
             rows.collect()
@@ -734,22 +774,22 @@ const LINKS_INDEXED_KEY: &str = "memo_links_indexed";
 
 impl Db {
     /// What a note can cite, for each of `kinds` but person (planned meetings, archived projects
-    /// and replaced decisions included), at most `per_kind` of each: the notes whose title matches
-    /// `query` (`steno_link_score`), those of the project `project_id` first, then exact matches,
-    /// then the most recent, at most [`NOTE_CANDIDATES`]; the other kinds most recent first,
-    /// whatever `query`.
+    /// and replaced decisions included), at most `per_kind` of each: those whose title matches
+    /// `query` (untitled ones by the title shown in `lang`), those of the project `project_id`
+    /// first, then exact matches, then the most recent ([`candidates_of`]).
     pub(crate) fn link_candidates(
         &self,
         kinds: &[LinkKind],
         per_kind: usize,
         query: &str,
         project_id: Option<i64>,
+        lang: &str,
     ) -> Result<Vec<Candidate>> {
         let limit = i64::try_from(per_kind).unwrap_or(i64::MAX);
         self.with(|c| {
             let mut out = Vec::new();
             for &kind in kinds {
-                out.extend(candidates_of(c, kind, limit, query, project_id)?);
+                out.extend(candidates_of(c, kind, limit, query, project_id, lang)?);
             }
             Ok(out)
         })
@@ -1042,7 +1082,8 @@ mod tests {
         let link = LinkRef { kind: LinkKind::Note, target: filed.id.to_string() };
         assert_eq!(db.with(|c| target_confidential(c, &link)).unwrap(), Some(true));
         assert!(db.lookup_links(std::slice::from_ref(&link)).unwrap()[0].confidential);
-        let candidate = db.link_candidates(&[LinkKind::Note], 10, "", None).unwrap().into_iter().find(|c| c.target == link.target).unwrap();
+        let candidate =
+            db.link_candidates(&[LinkKind::Note], 10, "", None, "fr").unwrap().into_iter().find(|c| c.target == link.target).unwrap();
         assert!(candidate.confidential);
         let citer = db.insert_memo(&new(&format!("[Plan](steno:note/{})", filed.id))).unwrap();
         assert!(db.memo(citer.id).unwrap().unwrap().confidential);
@@ -1065,7 +1106,7 @@ mod tests {
         for l in db.lookup_links(&refs).unwrap() {
             assert_eq!((l.status, l.title), (LinkStatus::Found, None), "{:?}", l.kind);
         }
-        for c in db.link_candidates(&[LinkKind::Action, LinkKind::Decision], 10, "", None).unwrap() {
+        for c in db.link_candidates(&[LinkKind::Action, LinkKind::Decision], 10, "", None, "fr").unwrap() {
             assert_eq!(c.title, None, "{:?}", c.kind);
         }
     }

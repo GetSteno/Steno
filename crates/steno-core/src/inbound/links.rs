@@ -11,7 +11,7 @@ use crate::paths::valid_meeting_id;
 /// Longest whole destination, in bytes.
 const MAX_ADDRESS: usize = 512;
 /// Longest raw label, in bytes.
-const MAX_LABEL: usize = 1_000;
+pub(crate) const MAX_LABEL: usize = 1_000;
 /// Longest person key, in characters, once decoded.
 const MAX_PERSON: usize = 200;
 

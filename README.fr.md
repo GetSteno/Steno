@@ -372,8 +372,11 @@ propose un message à coller dans le chat de l'appel. Détails dans
   s'affiche en texte brut, mais les références restent des pastilles.
   Une note peut citer d'autres contenus : tapez `[[` pour citer une note, ou `@` pour citer une
   réunion, un extrait, une personne, un projet, une action ou une décision, puis choisissez-la dans
-  le menu (filtre par type avec Alt-← / Alt-→). La référence s'affiche en pastille avec le titre
-  actuel de la cible, et un clic l'ouvre (⌘-clic ou Ctrl-clic pour la modifier à la place). `[[`
+  le menu (filtre par type avec Alt-← / Alt-→). Le menu trouve les contenus anciens comme les
+  récents : il parcourt toutes les réunions, tous les extraits, toutes les actions et décisions,
+  quel qu'en soit le nombre. La référence s'affiche en pastille avec le titre actuel de la cible
+  (un titre très long, comme le texte d'une action, coupé à 240 caractères), et un clic l'ouvre
+  (⌘-clic ou Ctrl-clic pour la modifier à la place). `[[`
   crée aussi une note à la volée quand aucune ne correspond, et la cite même si vous quittez la page
   avant qu'elle n'existe. Une cible supprimée reste dans le texte, barrée. « Mettre à jour les
   titres », dans le menu de la note, réécrit les libellés avec les titres actuels ; rien d'autre ne

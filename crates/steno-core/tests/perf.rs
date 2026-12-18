@@ -471,3 +471,67 @@ fn people_menu_among_5000_meetings() {
     let found = timed("@ « zébu », after a change", 200, || people("zébu"));
     assert_eq!(found.iter().map(|t| t.title.as_str()).collect::<Vec<_>>(), ["Ophélie Zébulon"]);
 }
+
+// ------------------------------------------------------------------ old targets in `[[` and `@` (#1155)
+
+/// `[[` and `@` filter every meeting, extract, action and decision by the query in the database,
+/// then keep the best of each kind: the oldest of 10,000 meetings is found as fast as the newest.
+#[test]
+#[ignore]
+fn old_targets_among_10000_meetings() {
+    use steno_core::model::{LinkKind, NewAction};
+    let dir = tempfile::tempdir().unwrap();
+    let core = steno_core::core::Core::new(Db::open(&dir.path().join("perf.db")).unwrap(), Default::default()).unwrap();
+    let t = Instant::now();
+    for m in 0..10_000 {
+        let id = format!("m{m:05}");
+        let title = if m == 0 { "Bail du dépôt".to_string() } else { format!("Point budget {m}") };
+        core.db()
+            .insert_meeting(&Meeting {
+                id: id.clone(),
+                title: Some(title),
+                title_source: None,
+                started_at: format!("20{:02}-{:02}-{:02}T10:00:00+01:00", 10 + m / 400, 1 + m % 12, 1 + m % 28),
+                ended_at: None,
+                status: "done".into(),
+                confidential: false,
+                agent_provider: None,
+                agent_session_id: None,
+                correlation: None,
+                call_app: None,
+                project_id: None,
+            })
+            .unwrap();
+        let said = if m == 0 { "Le propriétaire veut renégocier le loyer.".to_string() } else { format!("On relit le budget {m}.") };
+        let s = core
+            .db()
+            .insert_segment(&NewSegment {
+                meeting_id: id.clone(),
+                ts: "2026-03-12T10:01:00+01:00".into(),
+                t0: Some(60.0),
+                t1: Some(64.0),
+                channel: "them".into(),
+                speaker: "Eux-1".into(),
+                text: said,
+                private: false,
+                is_echo: false,
+            })
+            .unwrap();
+        let word = if m == 0 { "bail" } else { "budget" };
+        core.create_extract(&id, &[s.id], None, Some(&format!("Le {word} {m}"))).unwrap();
+        core.create_extract(&id, &[s.id], None, None).unwrap();
+        let actions: Vec<NewAction> =
+            (0..3).map(|i| NewAction { owner: None, text: format!("Relire le {word} {m}-{i}"), due: None }).collect();
+        let decisions = [format!("Valider le {word} {m}"), format!("Geler le {word} {m}")];
+        core.db().replace_decisions_actions(&id, &decisions, &actions).unwrap();
+    }
+    eprintln!("fill: {:?} (10,000 meetings, 20,000 extracts, 30,000 actions, 20,000 decisions)", t.elapsed());
+    let kinds = [LinkKind::Meeting, LinkKind::Extract, LinkKind::Action, LinkKind::Decision];
+    for (q, oldest) in [("", false), ("bail", true), ("baill", true), ("renegocier", true), ("budjet 9999", false), ("zz", false)] {
+        let found =
+            best_of(&format!("[[ « {q} », 10,000 meetings"), 100, 3, || core.find_link_targets(q, Some(&kinds), None, None).unwrap());
+        let of_oldest = |t: &steno_core::model::LinkTarget| t.target.starts_with("m00000") || t.meeting.as_deref() == Some("Bail du dépôt");
+        assert_eq!(found.iter().any(of_oldest), oldest, "{q}");
+        assert_eq!(found.is_empty(), q == "zz", "{q}");
+    }
+}

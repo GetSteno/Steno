@@ -159,7 +159,8 @@ fn create(t: &Transaction<'_>, m: &ImportedMeeting<'_>) -> Result<(String, bool)
         "INSERT INTO meeting_shares (meeting_id, share_id, imported_from, imported_at, exported_at) VALUES (?1,?2,?3,?4,?5)",
         params![id, s.share_id, m.manifest.sender, now_iso(), m.manifest.exported_at],
     )?;
-    // A note may already cite an action or a decision of this id (`links::spread`).
+    // `new_meeting_id` gives no id a note cites, so this flags nothing today; it keeps the rule that
+    // every write runs the spread (`links::spread`).
     let flagged = confidential && !super::links::spread(t)?.is_empty();
     Ok((id, flagged))
 }
@@ -474,9 +475,10 @@ mod tests {
     use crate::model::ProjectTemplate;
 
     /// Importing into an existing project a confidential meeting whose id a note already cites in
-    /// an action address makes that note confidential, and says so (`flagged`).
+    /// an action address gives it another id (`new_meeting_id`): the note keeps citing nothing, stays
+    /// public, and no note is said to have become confidential (`flagged`).
     #[test]
-    fn a_project_import_into_an_existing_project_says_when_notes_became_confidential() {
+    fn a_project_import_into_an_existing_project_never_takes_a_cited_id() {
         let db = Db::open_in_memory().unwrap();
         let project_id = db.insert_project("Cygne").unwrap();
         let started_at = "2026-03-12T09:30:00Z";
@@ -510,9 +512,9 @@ mod tests {
             })
             .unwrap();
         assert!(!outcome.project_created);
-        assert_eq!(outcome.meetings[0].meeting_id, meeting_id);
+        assert_eq!(outcome.meetings[0].meeting_id, format!("{meeting_id}-2"));
         assert_eq!(outcome.meetings[0].status, ImportStatus::Created);
-        assert!(flagged);
-        assert!(db.memo(citer.id).unwrap().unwrap().confidential);
+        assert!(!flagged);
+        assert!(!db.memo(citer.id).unwrap().unwrap().confidential);
     }
 }

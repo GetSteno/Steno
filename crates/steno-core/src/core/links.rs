@@ -5,7 +5,7 @@
 use super::Core;
 use super::link_match::LinkQuery;
 use crate::db::Candidate;
-use crate::inbound::links::checked_link;
+use crate::inbound::links::{MAX_LABEL, checked_link};
 use crate::model::{LinkKind, LinkRef, LinkStatus, LinkTarget, ResolvedLink};
 use crate::text::{normalize, truncate};
 use anyhow::Result;
@@ -18,13 +18,17 @@ const MAX_QUERY_CHARS: usize = 200;
 const DEFAULT_LIMIT: usize = 20;
 /// Most targets given.
 const MAX_LIMIT: usize = 50;
-/// Most recent candidates read per kind.
-const MAX_CANDIDATES_PER_KIND: usize = 5_000;
-/// Most note candidates read: the notes are filtered and ranked by the database
-/// (`db::links`), so the best 200 are enough to give the 50 best.
-pub(crate) const NOTE_CANDIDATES: usize = 200;
+/// Most candidates read per kind: the database filters them by the query and ranks them as
+/// [`Hit::cmp`] does (`db::links`), so the best 200 of each kind hold the 50 best of all, however
+/// old they are.
+const CANDIDATES_PER_KIND: usize = 200;
 /// Characters of a note's title (and of an extract's first sentence, `db::links`).
 pub(crate) const MAX_TITLE_CHARS: usize = 120;
+/// Characters of any title given as a reference's label (an action's or a decision's text can be
+/// long): its label, escaped, must fit in the scanners' [`MAX_LABEL`] bytes, or the reference
+/// written is plain text. A character takes at most 4 bytes, and an escaped `\`, `[` or `]` 2.
+pub(crate) const MAX_LABEL_CHARS: usize = 240;
+const _: () = assert!(MAX_LABEL_CHARS * 4 <= MAX_LABEL);
 
 /// A candidate that matched, with what ranks it.
 struct Hit {
@@ -79,7 +83,7 @@ impl Core {
             project_id.is_some_and(|p| c.project_id == Some(p) || (c.kind == LinkKind::Project && c.target == p.to_string()))
         };
         let mut hits: Vec<Hit> = Vec::new();
-        for c in db.link_candidates(&kinds, MAX_CANDIDATES_PER_KIND, &typed, project_id)? {
+        for c in db.link_candidates(&kinds, CANDIDATES_PER_KIND, &typed, project_id, lang)? {
             let title = match c.kind {
                 LinkKind::Note => {
                     // Neither a title nor any text: « Note du <date> ».
@@ -91,10 +95,9 @@ impl Core {
                 LinkKind::Extract => c.title.clone().unwrap_or_else(|| crate::i18n::tr(lang, "Extrait", "Extract")),
                 _ => c.title.clone().unwrap_or_default(),
             };
+            // Matched by the database: a note on its stored title key, the others on their label.
+            let Some(typos) = c.score else { continue };
             let key = normalize(&title);
-            // A note was matched by the database, on its stored title key.
-            let typos = if c.kind == LinkKind::Note { c.score } else { query.score(&key) };
-            let Some(typos) = typos else { continue };
             hits.push(Hit { first: (!in_project(&c), typos), date: timestamp(c.date.as_deref()), key, title, candidate: c });
         }
         if kinds.contains(&LinkKind::Person) {
@@ -113,7 +116,7 @@ impl Core {
                 LinkTarget {
                     kind: c.kind,
                     target: c.target,
-                    title: h.title,
+                    title: truncate(&h.title, MAX_LABEL_CHARS),
                     date: c.date,
                     meeting,
                     project_id: c.project_id,
@@ -214,6 +217,10 @@ impl Core {
                     l.title = Some(first.unwrap_or_else(|| crate::i18n::tr(lang, "Extrait", "Extract")));
                 }
                 _ => {}
+            }
+            // What « Mettre à jour les titres » writes as the label: never longer than a picked one.
+            if let Some(title) = l.title.as_mut().filter(|t| t.chars().count() > MAX_LABEL_CHARS) {
+                *title = truncate(title, MAX_LABEL_CHARS);
             }
         }
         Ok(resolved)

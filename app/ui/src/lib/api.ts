@@ -405,7 +405,8 @@ export const api = {
   /** A page of notes without their bodies (#1111): 50 by default, 200 at most; `next` is the `after` of the next page. */
   listMemoSummaries: (filter?: MemoFilter) => call<MemoPage>('list_memo_summaries', { filter }),
   getMemo: (id: number) => call<Memo>('get_memo', { id }),
-  createMemo: (input: { title?: string; body?: string; projectId?: number | null; confidential?: boolean }) =>
+  /** `writeId` comes back as `write_id` in the `steno://memos` of the new note, as for `updateMemo`. */
+  createMemo: (input: { title?: string; body?: string; projectId?: number | null; confidential?: boolean; writeId?: number }) =>
     call<Memo>('create_memo', input),
   /** A field left out stays as it is; `projectId: null` takes the note out of its project. Answers with the note's summary (no body). */
   /** `writeId` comes back as `write_id` in the `steno://memos` of this change: the editor's own save, told from others'. */

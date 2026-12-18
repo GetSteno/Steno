@@ -51,3 +51,18 @@ describe('update_memo answer and steno://memos payload', () => {
     expect(seen).toEqual([{ id: m.id, change: 'body', memo: up, write_id: 7 }]);
   });
 });
+
+describe('create_memo steno://memos payload', () => {
+  it('gives the creating writer its id back, and none to a creation without one (#1155)', async () => {
+    const seen: unknown[] = [];
+    const off = onEvent('steno://memos', (p) => seen.push(p));
+    await new Promise((r) => setTimeout(r, 0));
+    const mine = await api.createMemo({ title: 'Atelier', writeId: 8 });
+    const theirs = await api.createMemo({ title: 'Relecture' });
+    off();
+    expect(seen).toEqual([
+      expect.objectContaining({ id: mine.id, change: 'body', write_id: 8 }),
+      expect.objectContaining({ id: theirs.id, change: 'body', write_id: null }),
+    ]);
+  });
+});

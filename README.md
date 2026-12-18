@@ -335,8 +335,10 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
   while references still show as chips.
   A note can cite other content: type `[[` to cite a note, or `@` to cite a meeting, an extract, a
   person, a project, an action or a decision, and pick it from the menu (filter by kind with Alt-← /
-  Alt-→). The reference shows as a chip with the target's current title, and a click opens it
-  (⌘-click or Ctrl-click edits it instead). `[[` also creates a note on the fly when none matches,
+  Alt-→). The menu finds old content as well as recent: it looks at every meeting, extract,
+  action and decision, however many you have. The reference shows as a chip with the target's
+  current title (a very long one, such as an action's text, cut to 240 characters), and a click
+  opens it (⌘-click or Ctrl-click edits it instead). `[[` also creates a note on the fly when none matches,
   and cites it even if you leave the page before it exists. A target that was deleted stays in the
   text, struck through. "Update titles" in the note's menu rewrites the labels to the current
   titles; nothing else ever rewrites them.
