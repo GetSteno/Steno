@@ -196,6 +196,25 @@ fn a_tag_reads_the_same_on_meetings_and_memos() {
 }
 
 #[test]
+fn a_confidential_meeting_or_note_gives_its_spelling_to_nothing() {
+    let core = core();
+    let db = core.db();
+    db.insert_meeting(&meeting("rh-1", "Entretien annuel", true)).unwrap();
+    db.insert_meeting(&meeting("nova-2", "Point Nova", false)).unwrap();
+    db.set_meeting_tags("rh-1", &tags(&["SALAIRES"])).unwrap();
+    let paie = memo(db, "Paie", true);
+    db.set_memo_tags(paie, &tags(&["Primes 2027"])).unwrap();
+    // A public meeting and a public note keep their own spelling.
+    assert_eq!(db.set_meeting_tags("nova-2", &tags(&["salaires", "primes 2027"])).unwrap(), tags(&["primes 2027", "salaires"]));
+    let public = memo(db, "Idée", false);
+    assert_eq!(db.set_memo_tags(public, &tags(&["Salaires"])).unwrap(), tags(&["salaires"]));
+    // The confidential ones keep theirs, and a new confidential note takes the public one.
+    assert_eq!(db.memo(paie).unwrap().unwrap().tags, tags(&["Primes 2027"]));
+    let other = memo(db, "Autre", true);
+    assert_eq!(db.set_memo_tags(other, &tags(&["PRIMES 2027"])).unwrap(), tags(&["primes 2027"]));
+}
+
+#[test]
 fn tags_are_counted_for_meetings_and_memos() {
     let core = core();
     let db = core.db();

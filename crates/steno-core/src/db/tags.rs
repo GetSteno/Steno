@@ -42,12 +42,21 @@ pub(super) fn meeting_tags(c: &Connection, meeting_id: &str) -> rusqlite::Result
     Ok(list)
 }
 
-/// The spelling a tag already has somewhere (a meeting, else a memo), so that one tag reads the
-/// same everywhere.
+/// The spelling a tag already has on a public meeting, else a public memo, so that one tag reads
+/// the same everywhere. Never a confidential one's: its case would show elsewhere (a confidential
+/// meeting or note keeps the spelling typed on it, and gives it to nothing).
 fn spelling(c: &Connection, key: &str) -> rusqlite::Result<Option<String>> {
-    for table in ["meeting_tags", "memo_tags"] {
-        let found: Option<String> =
-            c.query_row(&format!("SELECT tag FROM {table} WHERE tag_key=?1 LIMIT 1"), [key], |r| r.get(0)).optional()?;
+    let public_meeting =
+        "m.confidential=0 AND (m.project_id IS NULL OR EXISTS (SELECT 1 FROM projects p WHERE p.id = m.project_id AND p.confidential=0))";
+    let queries = [
+        format!("SELECT t.tag FROM meeting_tags t JOIN meetings m ON m.id = t.meeting_id WHERE t.tag_key=?1 AND {public_meeting} LIMIT 1"),
+        format!(
+            "SELECT t.tag FROM memo_tags t JOIN memos m ON m.id = t.memo_id WHERE t.tag_key=?1 AND {} LIMIT 1",
+            super::memos::PUBLIC_MEMO
+        ),
+    ];
+    for sql in &queries {
+        let found: Option<String> = c.query_row(sql, [key], |r| r.get(0)).optional()?;
         if found.is_some() {
             return Ok(found);
         }

@@ -988,8 +988,9 @@ pub struct MemoFilter {
     #[serde(default)]
     pub tag: Option<String>,
     /// Leave out the confidential memos and those filed in a confidential project (the rule of
-    /// [`crate::Db::public_memo`], what `steno mcp` may read).
-    #[serde(default)]
+    /// [`crate::Db::public_memo`], what `steno mcp` may read). Set by `steno mcp` only: neither
+    /// read from nor written to the API.
+    #[serde(skip)]
     pub public_only: bool,
     #[serde(default)]
     pub limit: Option<i64>,

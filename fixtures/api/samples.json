@@ -1871,7 +1871,6 @@
       "noProject": true,
       "offset": 0,
       "projectId": 1,
-      "publicOnly": true,
       "query": "budget",
       "ranked": true,
       "tag": "recrutement"
@@ -3015,10 +3014,8 @@
   ],
   "SearchHit": [
     {
-      "extract_id": 3,
       "kind": "segment",
       "meeting_id": "m1",
-      "memo_id": 5,
       "segment_id": 1,
       "snippet": "vendredi",
       "started_at": "2026-03-02T09:00:00+01:00",
@@ -3026,7 +3023,27 @@
       "ts": "2026-03-02T09:00:00+01:00"
     },
     {
-      "kind": "segment",
+      "extract_id": 3,
+      "kind": "extract",
+      "meeting_id": "m1",
+      "segment_id": 1,
+      "snippet": "vendredi",
+      "started_at": "2026-03-02T09:00:00+01:00",
+      "title": "Point Nova",
+      "ts": null
+    },
+    {
+      "kind": "memo",
+      "meeting_id": "",
+      "memo_id": 5,
+      "segment_id": null,
+      "snippet": "vendredi",
+      "started_at": "2026-03-02T09:00:00+01:00",
+      "title": "Point Nova",
+      "ts": null
+    },
+    {
+      "kind": "report",
       "meeting_id": "m1",
       "segment_id": null,
       "snippet": "vendredi",

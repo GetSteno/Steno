@@ -117,6 +117,12 @@ fn project_changes_that_touch_notes_emit_steno_memos() {
 
     core.set_project_settings(hublot, &ProjectSettings { confidential: true, ..Default::default() }).unwrap();
     assert_eq!(memo_events(&mut rx), many, "made confidential");
+    // Saved again, or a project without a note made confidential: no note changed, no event.
+    core.set_project_settings(hublot, &ProjectSettings { confidential: true, retention_days: Some(30), ..Default::default() }).unwrap();
+    assert_eq!(memo_events(&mut rx), [], "saved again");
+    let empty = project(&core, "Vide", false);
+    core.set_project_settings(empty, &ProjectSettings { confidential: true, ..Default::default() }).unwrap();
+    assert_eq!(memo_events(&mut rx), [], "a project without notes");
     core.merge_projects(nova, atlas).unwrap();
     assert_eq!(memo_events(&mut rx), many, "merged");
     core.delete_project(atlas, false).unwrap();

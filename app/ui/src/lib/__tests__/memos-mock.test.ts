@@ -32,8 +32,6 @@ describe('mock memos', () => {
     expect(all.some((m) => m.project_id !== null)).toBe(true);
     expect(all.some((m) => m.tags.includes('idée'))).toBe(true);
     expect(all.some((m) => m.confidential)).toBe(true);
-    const pub = await b.invoke<Memo[]>('list_memos', { filter: { publicOnly: true } });
-    expect(pub.every((m) => !m.confidential)).toBe(true);
   });
 
   it('pages summaries without bodies, as the core: keyset pages, ranked search, refused createdFrom', async () => {
@@ -91,12 +89,14 @@ describe('mock memos', () => {
     await b.invoke('set_project_settings', { id: 1, settings: { repoIds: null, connectors: null, correlation: null, confidential: true, retentionDays: null } });
     expect(events).toBe(1);
     expect((await b.invoke<Memo>('get_memo', { id: m.id })).confidential).toBe(true);
+    // Saved again: no note changed, no event.
+    await b.invoke('set_project_settings', { id: 1, settings: { repoIds: null, connectors: null, correlation: null, confidential: true, retentionDays: null } });
+    expect(events).toBe(1);
     await b.invoke('delete_project', { id: 1, deleteMeetings: false });
     expect(events).toBe(2);
-    expect((await b.invoke<Memo>('get_memo', { id: m.id })).project_id).toBeNull();
-    // Still listed, but never as public.
-    const pub = await b.invoke<Memo[]>('list_memos', { filter: { publicOnly: true } });
-    expect(pub.some((x) => x.id === m.id)).toBe(false);
+    const left = await b.invoke<Memo>('get_memo', { id: m.id });
+    // Out of its project, still confidential.
+    expect([left.project_id, left.confidential]).toEqual([null, true]);
   });
 
   it('keeps the project when absent and removes it with null', async () => {

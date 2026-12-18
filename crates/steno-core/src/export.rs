@@ -178,7 +178,7 @@ pub(crate) fn memo_title(m: &Memo, lang: &str) -> String {
 
 /// « Note du <date of creation> »: the title of a note with neither title nor text.
 pub(crate) fn dated_note_title(created_at: &str, lang: &str) -> String {
-    let format = if lang == "fr" || lang.is_empty() { "%d/%m/%Y %H:%M" } else { "%Y-%m-%d %H:%M" };
+    let format = if lang == "fr" { "%d/%m/%Y %H:%M" } else { "%Y-%m-%d %H:%M" };
     let date = steno_protocol::parse_rfc3339(created_at).map(|d| d.strftime(format).to_string()).unwrap_or_else(|| created_at.to_string());
     format!("{} {date}", crate::i18n::tr(lang, "Note du", "Note of"))
 }
@@ -656,6 +656,16 @@ mod tests {
         assert!(memo_markdown(db, empty.id, "fr").unwrap().starts_with("# Note du "));
         assert!(memo_markdown(db, empty.id, "en").unwrap().starts_with("# Note of "));
         assert_eq!(memo_markdown(db, 9999, "fr").unwrap_err().to_string(), "note introuvable");
+    }
+
+    #[test]
+    fn a_dated_note_title_reads_its_date_at_its_own_offset() {
+        // The time as written, at the offset it was written with (the core writes local time).
+        assert_eq!(dated_note_title("2026-03-04T21:05:09+01:00", "fr"), "Note du 04/03/2026 21:05");
+        assert_eq!(dated_note_title("2026-03-04T21:05:09+01:00", "en"), "Note of 2026-03-04 21:05");
+        assert_eq!(dated_note_title("2026-12-31T23:59:00.123456789-05:00", "fr"), "Note du 31/12/2026 23:59");
+        // Not a date: shown as stored.
+        assert_eq!(dated_note_title("hier", "fr"), "Note du hier");
     }
 
     fn meeting_row(core: &crate::core::Core, id: &str, title: &str) {

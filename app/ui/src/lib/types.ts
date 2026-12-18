@@ -55,7 +55,6 @@ export type MemoFilter = {
   projectId?: number;
   noProject?: boolean;
   tag?: string;
-  publicOnly?: boolean;
   limit?: number;
   offset?: number;
   /** Keyset paging: the notes after this one (`updated_at`, then `id`, both descending). */

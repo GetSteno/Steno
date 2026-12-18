@@ -1,7 +1,7 @@
 //! Settings of a project, which narrow the global ones.
 
 use super::{Core, MAX_NAME_CHARS};
-use crate::events::{CoreEvent, MemosChanged};
+use crate::events::CoreEvent;
 use crate::model::{ProjectDetail, ProjectSettings, Tier};
 use crate::settings::{TierChoices, valid_effort, valid_model_id};
 use anyhow::{Result, bail};
@@ -14,9 +14,8 @@ impl Core {
         let s = self.checked_project_settings(settings)?;
         let withdrawn = self.inner.db.set_project_settings(id, &s)?;
         self.inner.settle(&withdrawn);
+        // Its notes made confidential, if any, were announced by `settle` (`Withdrawn::memos`).
         self.inner.emit(CoreEvent::MeetingsChanged);
-        // Its notes may have become confidential.
-        self.inner.emit(CoreEvent::Memos(MemosChanged::many()));
         self.project_detail(id)
     }
 

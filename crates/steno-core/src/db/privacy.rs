@@ -29,7 +29,8 @@ pub(crate) struct Withdrawn {
     pub members: Vec<i64>,
     /// Requests cancelled by the change.
     pub requests: Vec<String>,
-    /// Notes made confidential because they cite what became confidential (`links::spread`).
+    /// Notes made confidential by the change: those of a project made confidential, and those
+    /// that cite what became confidential (`links::spread`).
     pub memos: Vec<i64>,
 }
 
@@ -384,7 +385,7 @@ impl Db {
             for p in &w.members {
                 drop_derived(t, *p)?;
             }
-            w.memos = spread(t)?;
+            w.memos.extend(spread(t)?);
             Ok((r, w))
         })
     }
@@ -532,7 +533,10 @@ impl Db {
                         make_confidential(t, &m, w)?;
                     }
                 }
-                t.execute("UPDATE memos SET confidential=1 WHERE project_id=?1", [id])?;
+                // Only the notes that were not yet: saving the settings again changes none.
+                let mut st = t.prepare("UPDATE memos SET confidential=1 WHERE project_id=?1 AND confidential=0 RETURNING id")?;
+                let made = st.query_map([id], |r| r.get(0))?.collect::<rusqlite::Result<Vec<i64>>>()?;
+                w.memos.extend(made);
                 cancel_project_work(t, id, w)?;
                 w.member_lost(id);
                 w.projects.push(id);
@@ -609,11 +613,11 @@ impl Db {
             for m in &ids {
                 attach(t, m, Some(into), w)?;
             }
-            let memos: Vec<i64> =
-                t.prepare("SELECT id FROM memos WHERE project_id=?1")?.query_map([from], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
-            for m in memos {
-                attach_memo(t, m, Some(into))?;
-            }
+            // `into` is not archived (checked above); a confidential one makes the notes so.
+            t.execute(
+                "UPDATE memos SET project_id=?2, confidential=MAX(confidential, ?3) WHERE project_id=?1",
+                params![from, into, dst_secret],
+            )?;
             t.execute("UPDATE projects SET context=COALESCE(?2, context), updated_at=?3 WHERE id=?1", params![into, merged, now_iso()])?;
             for table in ["project_files", "requests", "project_series"] {
                 t.execute(&format!("UPDATE {table} SET project_id=?2 WHERE project_id=?1"), params![from, into])?;

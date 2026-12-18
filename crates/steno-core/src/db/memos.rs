@@ -174,7 +174,7 @@ fn push_paging(f: &MemoFilter, order: &str, sql: &mut String, args: &mut Vec<Val
 /// [`MemoFilter::public_only`]. The unary `+` keeps SQLite off the `memos_confidential_project`
 /// index: almost every note is public, so a list walks `memos_updated` in its order and stops at
 /// the page instead of sorting every public note (`steno mcp` pages, #1111).
-const PUBLIC_MEMO: &str =
+pub(super) const PUBLIC_MEMO: &str =
     "+m.confidential=0 AND (m.project_id IS NULL OR EXISTS (SELECT 1 FROM projects p WHERE p.id = m.project_id AND p.confidential=0))";
 
 fn memo_row(r: &Row<'_>) -> rusqlite::Result<Memo> {

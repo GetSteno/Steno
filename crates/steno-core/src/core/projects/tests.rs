@@ -2,7 +2,7 @@ use super::MAX_NAME_CHARS;
 use super::join_series_project;
 use super::template::MAX_TEMPLATE_BYTES;
 use crate::Db;
-use crate::core::Core;
+use crate::core::{Core, MemoInput};
 use crate::events::CoreEvent;
 use crate::model::*;
 use anyhow::Result;
@@ -1280,6 +1280,18 @@ fn merge_two_projects() {
         .unwrap();
     db.save_project_status(from, "x", None).unwrap();
     let r = core.ask_history_in("export ?", "text", RequestScope::Project(from)).unwrap();
+    let note = |title: &str, project: i64| {
+        core.create_memo(MemoInput {
+            title: Some(title.into()),
+            body: Some("x".into()),
+            project_id: Some(Some(project)),
+            ..Default::default()
+        })
+        .unwrap()
+        .id
+    };
+    let notes = [note("Idée A", from), note("Idée B", from)];
+    let stays = note("Idée C", into);
 
     assert_eq!(core.merge_projects(into, into).unwrap_err().to_string(), "un projet ne peut pas être fusionné avec lui-même");
     let d = core.merge_projects(from, into).unwrap();
@@ -1290,12 +1302,20 @@ fn merge_two_projects() {
     assert_eq!(db.list_decisions(None, Some(into)).unwrap().len(), 1);
     assert_eq!(db.get_request(&r.id).unwrap().unwrap().project_id, Some(into));
     assert!(db.get_project(from).unwrap().is_none());
+    for id in notes.into_iter().chain([stays]) {
+        let m = core.memo(id).unwrap();
+        assert_eq!((m.project_id, m.confidential), (Some(into), false), "note {id}");
+    }
 
-    // Into a confidential project: the moved meetings become confidential.
+    // Into a confidential project: the moved meetings and notes become confidential.
     let secret = core.create_project("RH").unwrap().project.id;
     core.set_project_settings(secret, &ProjectSettings { confidential: true, ..Default::default() }).unwrap();
     core.merge_projects(into, secret).unwrap();
     assert!(db.get_meeting("a").unwrap().unwrap().confidential && db.get_meeting("b").unwrap().unwrap().confidential);
+    for id in notes.into_iter().chain([stays]) {
+        let m = core.memo(id).unwrap();
+        assert_eq!((m.project_id, m.confidential), (Some(secret), true), "note {id}");
+    }
     // Into an archived project: refused.
     let old = core.create_project("Ancien").unwrap().project.id;
     core.set_project_archived(old, true).unwrap();
