@@ -157,6 +157,23 @@
     });
   }
 
+  /** Wait after `steno://meetings` before the confidential reason is asked again: a burst asks once. */
+  const CITED_REFRESH_MS = 300;
+  let citedRefresh: ReturnType<typeof setTimeout> | undefined;
+  /**
+   * `steno://meetings`: a cited meeting or project may have stopped, or started, being
+   * confidential, which no note event says (#1126). Only a note whose reason is shown asks again:
+   * a public note, or one locked by its project, shows none.
+   */
+  function meetingsChanged() {
+    if (!memo?.confidential || lockedByProject || citedRefresh !== undefined) return;
+    citedRefresh = setTimeout(() => {
+      citedRefresh = undefined;
+      cited = null;
+      void explainConfidential();
+    }, CITED_REFRESH_MS);
+  }
+
   /** Shows a stored body: the editor is told, since it only reads its value once. */
   function setBody(v: string) {
     const editor = editorNow();
@@ -195,9 +212,12 @@
       bodyEditor?.focus();
     });
     const off = onEvent('steno://memos', changed);
+    const offMeetings = onEvent('steno://meetings', meetingsChanged);
     document.addEventListener('visibilitychange', onvisibilitychange);
     return () => {
       off();
+      offMeetings();
+      clearTimeout(citedRefresh);
       document.removeEventListener('visibilitychange', onvisibilitychange);
     };
   });
