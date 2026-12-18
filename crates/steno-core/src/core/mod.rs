@@ -53,8 +53,8 @@ pub use capabilities::{AgentCapabilities, LocalOnly};
 pub use extracts::{EXTRACT_FORMATS, MARK_AFTER_S, MARK_BEFORE_S};
 pub(crate) use link_match::LinkQuery;
 pub(crate) use links::MAX_TITLE_CHARS;
-pub use memos::MemoInput;
 pub(crate) use memos::invalid_created_from;
+pub use memos::{MemoConflict, MemoInput};
 pub(crate) use projects::{MAX_NAME_CHARS as MAX_PROJECT_NAME_CHARS, join_series_project};
 pub(crate) use requests::{create_request, run_control};
 #[cfg(test)]

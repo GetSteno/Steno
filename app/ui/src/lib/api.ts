@@ -408,9 +408,16 @@ export const api = {
   /** `writeId` comes back as `write_id` in the `steno://memos` of the new note, as for `updateMemo`. */
   createMemo: (input: { title?: string; body?: string; projectId?: number | null; confidential?: boolean; writeId?: number }) =>
     call<Memo>('create_memo', input),
-  /** A field left out stays as it is; `projectId: null` takes the note out of its project. Answers with the note's summary (no body). */
-  /** `writeId` comes back as `write_id` in the `steno://memos` of this change: the editor's own save, told from others'. */
-  updateMemo: (id: number, patch: { title?: string; body?: string; projectId?: number | null; confidential?: boolean; writeId?: number }) =>
+  /**
+   * A field left out stays as it is; `projectId: null` takes the note out of its project. Answers with the note's summary (no body).
+   * `writeId` comes back as `write_id` in the `steno://memos` of this change: the editor's own save, told from others'.
+   * With `baseRevision`, a note changed since that revision is left as it is and the call fails with the code
+   * `memo_conflict` (`MEMO_CONFLICT`).
+   */
+  updateMemo: (
+    id: number,
+    patch: { title?: string; body?: string; projectId?: number | null; confidential?: boolean; baseRevision?: number; writeId?: number },
+  ) =>
     // The app reads an absent and a null `projectId` alike, so `clearProject` says it apart there.
     call<MemoSummary>('update_memo', patch.projectId === null ? { id, ...patch, clearProject: true } : { id, ...patch }),
   deleteMemo: (id: number) => call<null>('delete_memo', { id }),

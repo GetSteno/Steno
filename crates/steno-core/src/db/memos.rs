@@ -47,25 +47,40 @@ pub(super) fn memo_store(c: &Connection) -> rusqlite::Result<MemoStore> {
     Ok(if filled { MemoStore::Current } else { MemoStore::Unfilled })
 }
 
+/// What reads a memo's revision in the database `c`: the column, or `1` in a database opened
+/// read-only before migration `037` ([`memo_store`]: `steno mcp` does not migrate), where no note
+/// has been written since.
+pub(super) fn revision_col(c: &Connection) -> rusqlite::Result<&'static str> {
+    if !c.is_readonly(rusqlite::MAIN_DB)? {
+        return Ok("m.revision");
+    }
+    let has: bool = c.query_row("SELECT EXISTS (SELECT 1 FROM pragma_table_info('memos') WHERE name = 'revision')", [], |r| r.get(0))?;
+    Ok(if has { "m.revision" } else { "1" })
+}
+
 /// `SELECT` of the columns [`memo_row`] reads, tags included (one query, no lookup per memo), from
-/// the memos `m` with their bodies. A memo without a body row reads as an empty body.
-fn select_memos(store: MemoStore) -> String {
+/// the memos `m` with their bodies. A memo without a body row reads as an empty body. `revision`:
+/// what [`revision_col`] gives.
+fn select_memos(store: MemoStore, revision: &str) -> String {
     let (body, from) = match store {
         MemoStore::Legacy => ("m.body", "memos m"),
         MemoStore::Current | MemoStore::Unfilled => ("coalesce(b.body, '')", "memos m LEFT JOIN memo_bodies b ON b.memo_id = m.id"),
     };
-    format!("SELECT m.id, m.title, {body}, m.project_id, m.confidential, m.source, m.created_at, m.updated_at, {TAGS_OF_MEMO} FROM {from}")
+    format!(
+        "SELECT m.id, m.title, {body}, m.project_id, m.confidential, m.source, m.created_at, m.updated_at, {TAGS_OF_MEMO}, {revision} \
+         FROM {from}"
+    )
 }
 
 /// The columns [`summary_row`] reads, from the memos `m`: never a body, but for a database whose
-/// summaries are not stored yet ([`MemoStore`]).
-fn summary_cols(store: MemoStore) -> String {
+/// summaries are not stored yet ([`MemoStore`]). `revision`: what [`revision_col`] gives.
+fn summary_cols(store: MemoStore, revision: &str) -> String {
     let lines = match store {
         MemoStore::Current => "m.first_line, m.excerpt",
         MemoStore::Unfilled => "coalesce((SELECT body FROM memo_bodies WHERE memo_id = m.id), ''), NULL",
         MemoStore::Legacy => "m.body, NULL",
     };
-    format!("m.id, m.title, {lines}, m.project_id, m.confidential, m.source, m.created_at, m.updated_at, {TAGS_OF_MEMO}")
+    format!("m.id, m.title, {lines}, m.project_id, m.confidential, m.source, m.created_at, m.updated_at, {TAGS_OF_MEMO}, {revision}")
 }
 
 /// A row of [`summary_cols`].
@@ -89,6 +104,7 @@ fn summary_row(store: MemoStore) -> impl Fn(&Row<'_>) -> rusqlite::Result<MemoSu
             created_at: r.get(7)?,
             updated_at: r.get(8)?,
             tags: split(r.get(9)?),
+            revision: r.get(10)?,
         })
     }
 }
@@ -137,7 +153,7 @@ fn memo_conditions(f: &MemoFilter, fts_joined: bool) -> Option<(String, Vec<Valu
 
 /// The statement of [`Db::list_memo_summaries`] for `f` and its arguments; `None` when nothing can
 /// match.
-fn summaries_query(f: &MemoFilter, store: MemoStore) -> Option<(String, Vec<Value>)> {
+fn summaries_query(f: &MemoFilter, store: MemoStore, revision: &str) -> Option<(String, Vec<Value>)> {
     let ranked = f.ranked && f.query.is_some();
     let (conditions, mut args) = memo_conditions(f, ranked)?;
     let (from, order) = if ranked {
@@ -145,7 +161,7 @@ fn summaries_query(f: &MemoFilter, store: MemoStore) -> Option<(String, Vec<Valu
     } else {
         ("memos m", RECENT_FIRST)
     };
-    let mut sql = format!("SELECT {} FROM {from} WHERE 1=1{conditions}", summary_cols(store));
+    let mut sql = format!("SELECT {} FROM {from} WHERE 1=1{conditions}", summary_cols(store, revision));
     push_paging(f, order, &mut sql, &mut args);
     Some((sql, args))
 }
@@ -196,6 +212,7 @@ fn memo_row(r: &Row<'_>) -> rusqlite::Result<Memo> {
         created_at: r.get(6)?,
         updated_at: r.get(7)?,
         tags: split(r.get(8)?),
+        revision: r.get(9)?,
     })
 }
 
@@ -217,6 +234,9 @@ pub(crate) struct MemoChange<'a> {
     /// `Some(None)`: out of any project.
     pub project_id: Option<Option<i64>>,
     pub confidential: Option<bool>,
+    /// The revision the change was made on: refused, nothing changed, when the note's is another
+    /// ([`crate::core::MemoConflict`]). `None` changes the note whatever its revision.
+    pub base_revision: Option<i64>,
 }
 
 /// What [`Db::update_memo`] did.
@@ -240,11 +260,12 @@ struct Narrow {
     secret: bool,
     first_line: String,
     created_at: String,
+    revision: i64,
 }
 
 fn narrow(t: &Connection, id: i64) -> rusqlite::Result<Option<Narrow>> {
     t.prepare_cached(&format!(
-        "SELECT title, project_id, confidential <> 0, {MEMO_CONFIDENTIAL}, first_line, created_at FROM memos WHERE id=?1"
+        "SELECT title, project_id, confidential <> 0, {MEMO_CONFIDENTIAL}, first_line, created_at, revision FROM memos WHERE id=?1"
     ))?
     .query_row([id], |r| {
         Ok(Narrow {
@@ -254,6 +275,7 @@ fn narrow(t: &Connection, id: i64) -> rusqlite::Result<Option<Narrow>> {
             secret: r.get(3)?,
             first_line: r.get(4)?,
             created_at: r.get(5)?,
+            revision: r.get(6)?,
         })
     })
     .optional()
@@ -336,28 +358,36 @@ impl Db {
     }
 
     pub fn memo(&self, id: i64) -> Result<Option<Memo>> {
-        self.with(|c| c.query_row(&format!("{} WHERE m.id=?1", select_memos(memo_store(c)?)), [id], memo_row).optional())
+        self.with(|c| c.query_row(&format!("{} WHERE m.id=?1", select_memos(memo_store(c)?, revision_col(c)?)), [id], memo_row).optional())
     }
 
     /// The memo, if a third-party tool may read it: not confidential, and filed in no project or in
     /// one that is not confidential (the rule of [`MemoFilter::public_only`]). `None` for an
     /// unknown id as for a confidential memo, so that its existence is never revealed.
     pub fn public_memo(&self, id: i64) -> Result<Option<Memo>> {
-        self.with(|c| c.query_row(&format!("{} WHERE m.id=?1 AND {PUBLIC_MEMO}", select_memos(memo_store(c)?)), [id], memo_row).optional())
+        self.with(|c| {
+            c.query_row(&format!("{} WHERE m.id=?1 AND {PUBLIC_MEMO}", select_memos(memo_store(c)?, revision_col(c)?)), [id], memo_row)
+                .optional()
+        })
     }
 
     /// Changes a memo, all or nothing: the title and the body (`None` keeps them), the project
     /// (`Some(None)`: out of any; rules of `attach_memo`) and confidentiality (rules of
-    /// `set_memo_confidential`). `updated_at` moves when something changed. Returns the memo's
-    /// summary and what changed. Fails with « note introuvable » for an unknown id.
+    /// `set_memo_confidential`). `updated_at` moves and `revision` goes up by one when something
+    /// changed. Returns the memo's summary and what changed. Fails with « note introuvable » for an
+    /// unknown id, and with [`crate::core::MemoConflict`], nothing changed, when
+    /// `change.base_revision` is not the memo's revision.
     ///
     /// Does only the work the change needs: the body is compared in SQL (never read), and written,
     /// summarized and reindexed only when it differs; the confidentiality spread runs only when the
     /// references changed or the note became confidential (`links::spread`).
     pub(crate) fn update_memo(&self, id: i64, change: &MemoChange<'_>) -> Result<(MemoSummary, MemoWrite)> {
-        let summary = format!("SELECT {} FROM memos m WHERE m.id=?1", summary_cols(MemoStore::Current));
+        let summary = format!("SELECT {} FROM memos m WHERE m.id=?1", summary_cols(MemoStore::Current, "m.revision"));
         self.try_tx(|t| {
             let before = narrow(t, id)?.context("note introuvable")?;
+            if change.base_revision.is_some_and(|base| base != before.revision) {
+                return Err(crate::core::MemoConflict.into());
+            }
             // The body first: a note may drop its last confidential reference and go public in the
             // same call. Neither the body nor the title is rewritten with the same value: the
             // full-text index would be updated for nothing.
@@ -411,7 +441,14 @@ impl Db {
             let changed = body_changed
                 || (&before.title, before.project_id, before.confidential) != (&after.title, after.project_id, after.confidential);
             if changed {
-                t.prepare_cached("UPDATE memos SET updated_at=?2 WHERE id=?1")?.execute(rusqlite::params![id, now_iso()])?;
+                // One step for the whole call, whatever the project move, the confidential switch or
+                // the spread raised on the way: a client that knows `before.revision` and gets this
+                // one back knows no other write came in between.
+                t.prepare_cached("UPDATE memos SET updated_at=?2, revision=?3 WHERE id=?1")?.execute(rusqlite::params![
+                    id,
+                    now_iso(),
+                    before.revision + 1
+                ])?;
             }
             let summary = t.prepare_cached(&summary)?.query_row([id], summary_row(MemoStore::Current))?;
             Ok((summary, MemoWrite { changed, body_changed, flagged_others: flagged.iter().any(|&f| f != id) }))
@@ -458,7 +495,7 @@ impl Db {
     pub fn list_memos(&self, f: &MemoFilter) -> Result<Vec<Memo>> {
         let Some((conditions, mut args)) = memo_conditions(f, false) else { return Ok(Vec::new()) };
         self.with(|c| {
-            let mut sql = format!("{} WHERE 1=1{conditions}", select_memos(memo_store(c)?));
+            let mut sql = format!("{} WHERE 1=1{conditions}", select_memos(memo_store(c)?, revision_col(c)?));
             push_paging(f, RECENT_FIRST, &mut sql, &mut args);
             let mut st = c.prepare(&sql)?;
             let rows = st.query_map(params_from_iter(args.iter()), memo_row)?;
@@ -472,7 +509,7 @@ impl Db {
     pub fn list_memo_summaries(&self, f: &MemoFilter) -> Result<Vec<MemoSummary>> {
         self.with(|c| {
             let store = memo_store(c)?;
-            let Some((sql, args)) = summaries_query(f, store) else { return Ok(Vec::new()) };
+            let Some((sql, args)) = summaries_query(f, store, revision_col(c)?) else { return Ok(Vec::new()) };
             let mut st = c.prepare_cached(&sql)?;
             let rows = st.query_map(params_from_iter(args.iter()), summary_row(store))?;
             rows.collect::<rusqlite::Result<Vec<MemoSummary>>>()
@@ -501,13 +538,13 @@ impl Db {
                    ORDER BY score, at DESC, m.id DESC LIMIT ?{limit_arg}) \
                  SELECT {}, h.total FROM hits h JOIN memos m ON m.id = h.id \
                  ORDER BY h.score, h.at DESC, h.id DESC",
-                summary_cols(store)
+                summary_cols(store, revision_col(c)?)
             );
             let mut st = c.prepare_cached(&sql)?;
             let read = summary_row(store);
             let mut total = 0;
             let rows = st.query_map(params_from_iter(args.iter()), |r| {
-                total = r.get(10)?;
+                total = r.get(11)?;
                 read(r)
             })?;
             let memos = rows.collect::<rusqlite::Result<Vec<MemoSummary>>>()?;
@@ -529,7 +566,7 @@ impl Db {
     pub fn memo_summary(&self, id: i64) -> Result<Option<MemoSummary>> {
         self.with(|c| {
             let store = memo_store(c)?;
-            c.prepare_cached(&format!("SELECT {} FROM memos m WHERE m.id=?1", summary_cols(store)))?
+            c.prepare_cached(&format!("SELECT {} FROM memos m WHERE m.id=?1", summary_cols(store, revision_col(c)?)))?
                 .query_row([id], summary_row(store))
                 .optional()
         })
@@ -559,7 +596,7 @@ mod tests {
             MemoFilter { project_id: Some(1), limit: Some(51), ..Default::default() },
             MemoFilter { project_id: Some(1), limit: Some(51), after: Some(after), ..Default::default() },
         ] {
-            let (sql, args) = summaries_query(&f, MemoStore::Current).unwrap();
+            let (sql, args) = summaries_query(&f, MemoStore::Current, "m.revision").unwrap();
             let plan: Vec<String> = db
                 .with(|c| {
                     let mut st = c.prepare(&format!("EXPLAIN QUERY PLAN {sql}"))?;
@@ -876,7 +913,7 @@ mod tests {
         for public_only in [false, true] {
             for after in [None, Some(after.clone())] {
                 let f = MemoFilter { limit: Some(51), after, public_only, ..Default::default() };
-                let (sql, args) = summaries_query(&f, MemoStore::Current).unwrap();
+                let (sql, args) = summaries_query(&f, MemoStore::Current, "m.revision").unwrap();
                 let plan: Vec<String> = db
                     .with(|c| {
                         let mut st = c.prepare(&format!("EXPLAIN QUERY PLAN {sql}"))?;

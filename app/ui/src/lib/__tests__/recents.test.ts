@@ -20,7 +20,7 @@ vi.mock('../api', () => ({
 
 const meeting = (id: string, at: string): MeetingSummary => ({ id, title: id, started_at: at, status: 'done' }) as MeetingSummary;
 const memo = (id: number, at: string): MemoSummary => ({
-  id, title: `n${id}`, first_line: '', excerpt: '', project_id: null, confidential: false, source: 'typed', tags: [], created_at: at, updated_at: at,
+  id, title: `n${id}`, first_line: '', excerpt: '', project_id: null, confidential: false, source: 'typed', tags: [], created_at: at, updated_at: at, revision: 1,
 });
 
 const key = (l: ReturnType<typeof mergeRecents>) => l.map((i) => (i.kind === 'meeting' ? i.meeting.id : `n${i.memo.id}`));

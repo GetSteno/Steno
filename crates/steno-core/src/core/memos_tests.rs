@@ -538,7 +538,7 @@ fn each_write_says_what_changed() {
     assert_eq!(events[0].memo.as_ref().map(|s| s.tags.clone()), Some(vec!["Budget".to_string()]));
 
     // The writer's id comes back with its change, in the same second as another writer's (#1125).
-    let mine = core.update_memo_as(m.id, MemoInput { body: Some("Trois salles".into()), ..Default::default() }, Some(41)).unwrap();
+    let mine = core.update_memo_as(m.id, MemoInput { body: Some("Trois salles".into()), ..Default::default() }, None, Some(41)).unwrap();
     let theirs = core.update_memo(m.id, MemoInput { body: Some("Deux salles".into()), ..Default::default() }).unwrap();
     assert_eq!(
         memo_events(&mut rx),
@@ -633,4 +633,164 @@ fn creating_a_confidential_meeting_that_flags_notes_says_many() {
     assert_eq!(memo_events(&mut rx), [MemosChanged::many()], "a confidential project that flags a note");
     core.import_project("name = \"Atlas\"\nconfidential = true\n").unwrap();
     assert!(memo_events(&mut rx).is_empty(), "a confidential project no note cites");
+}
+
+fn revision(core: &Core, id: i64) -> i64 {
+    core.memo(id).unwrap().revision
+}
+
+/// Every write that changes a note's title, body, project, confidentiality or tags raises its
+/// revision, and a call that writes nothing leaves it (#1152).
+#[test]
+fn each_kind_of_write_raises_the_revision() {
+    let core = core();
+    let m = core.create_memo(input("Idée", "Trois écrans")).unwrap();
+    assert_eq!(m.revision, 1);
+    let hublot = project(&core, "Hublot", false);
+    let steps: Vec<(&str, MemoInput)> = vec![
+        ("title", MemoInput { title: Some("Idée Nova".into()), ..Default::default() }),
+        ("body", MemoInput { body: Some("Deux salles".into()), ..Default::default() }),
+        ("project", MemoInput { project_id: Some(Some(hublot)), ..Default::default() }),
+        ("out of the project", MemoInput { project_id: Some(None), ..Default::default() }),
+        ("confidential", MemoInput { confidential: Some(true), ..Default::default() }),
+        ("public", MemoInput { confidential: Some(false), ..Default::default() }),
+    ];
+    let mut expected = 1;
+    for (what, change) in steps {
+        let summary = core.update_memo(m.id, change).unwrap();
+        expected += 1;
+        assert_eq!((summary.revision, revision(&core, m.id)), (expected, expected), "{what}");
+    }
+    // The same values again: nothing written, the revision stays.
+    let same =
+        core.update_memo(m.id, MemoInput { title: Some("Idée Nova".into()), body: Some("Deux salles".into()), ..Default::default() });
+    assert_eq!(same.unwrap().revision, expected, "same text");
+    // Several fields in one call, a confidential project among them: one step.
+    let secret = project(&core, "Cygne", true);
+    let all = MemoInput { title: Some("Plan".into()), body: Some("Une salle".into()), project_id: Some(Some(secret)), confidential: None };
+    let summary = core.update_memo(m.id, all).unwrap();
+    expected += 1;
+    assert_eq!((summary.revision, summary.confidential), (expected, true), "one call");
+    core.set_memo_tags(m.id, &["Budget".to_string()]).unwrap();
+    expected += 1;
+    assert_eq!(revision(&core, m.id), expected, "tags");
+    // A new note starts at 1, whatever the others'.
+    assert_eq!(core.create_memo(input("Autre", "")).unwrap().revision, 1);
+}
+
+/// Writes that change notes other than the one written raise their revisions too: a note made
+/// confidential by what it cites, a project made confidential, merged or deleted.
+#[test]
+fn writes_to_other_notes_raise_their_revisions() {
+    let core = core();
+    let cited = core.create_memo(input("Cité", "x")).unwrap();
+    let citer = core.create_memo(input("Suivi", &format!("Voir [la note](steno:note/{})", cited.id))).unwrap();
+    // The cited note made confidential: its citer is flagged with it.
+    core.update_memo(cited.id, MemoInput { confidential: Some(true), ..Default::default() }).unwrap();
+    assert_eq!((revision(&core, cited.id), revision(&core, citer.id)), (2, 2), "spread");
+
+    // A meeting made confidential flags the notes citing it.
+    core.db()
+        .insert_meeting(&Meeting {
+            id: "m-cygne".into(),
+            title: Some("Point Cygne".into()),
+            title_source: Some("user".into()),
+            started_at: "2026-03-12T10:00:00+01:00".into(),
+            ended_at: None,
+            status: "done".into(),
+            confidential: false,
+            agent_provider: None,
+            agent_session_id: None,
+            correlation: None,
+            call_app: None,
+            project_id: None,
+        })
+        .unwrap();
+    let on_meeting = core.create_memo(input("Compte rendu", "Voir [le point](steno:meeting/m-cygne)")).unwrap();
+    core.set_confidential("m-cygne", true).unwrap();
+    assert_eq!(revision(&core, on_meeting.id), 2, "meeting made confidential");
+
+    let hublot = project(&core, "Hublot", false);
+    let nova = project(&core, "Nova", false);
+    let filed = core.create_memo(MemoInput { project_id: Some(Some(hublot)), ..input("Rangée", "x") }).unwrap();
+    let other = core.create_memo(MemoInput { project_id: Some(Some(nova)), ..input("Autre", "x") }).unwrap();
+    core.set_project_settings(hublot, &ProjectSettings { confidential: true, ..Default::default() }).unwrap();
+    assert_eq!(revision(&core, filed.id), 2, "project made confidential");
+    // Saved again: no note changed.
+    core.set_project_settings(hublot, &ProjectSettings { confidential: true, retention_days: Some(30), ..Default::default() }).unwrap();
+    assert_eq!(revision(&core, filed.id), 2, "saved again");
+    core.merge_projects(nova, hublot).unwrap();
+    assert_eq!((revision(&core, other.id), core.memo(other.id).unwrap().project_id), (2, Some(hublot)), "merged");
+    core.delete_project(hublot, false).unwrap();
+    assert_eq!((revision(&core, other.id), core.memo(other.id).unwrap().project_id), (3, None), "project deleted");
+    assert_eq!(revision(&core, filed.id), 3, "project deleted");
+}
+
+/// A change made on an older revision than the note's is refused with `MemoConflict`, translated
+/// and recognisable by its code, and changes nothing: neither the note nor its revision, and no
+/// event is sent (#1152).
+#[tokio::test]
+async fn a_change_on_an_older_revision_is_refused_and_changes_nothing() {
+    use crate::api::{ApiError, dispatch};
+    let core = core();
+    let m = core.create_memo(input("Idée", "Trois écrans")).unwrap();
+    let mine = MemoInput { body: Some("Ma version".into()), ..Default::default() };
+    let up = core.update_memo_as(m.id, mine.clone(), Some(1), Some(7)).unwrap();
+    assert_eq!(up.revision, 2);
+    let mut rx = core.subscribe();
+    let theirs = MemoInput { title: Some("Leur titre".into()), body: Some("Leur version".into()), ..Default::default() };
+    let err = core.update_memo_as(m.id, theirs, Some(1), Some(8)).unwrap_err();
+    assert!(super::MemoConflict::find(&err), "{err:#}");
+    assert_eq!(err.to_string(), "cette note a été modifiée ailleurs");
+    assert_eq!(crate::i18n_messages::localize("en", &err.to_string()), "this note was changed elsewhere");
+    let stored = core.memo(m.id).unwrap();
+    assert_eq!((stored.title.as_str(), stored.body.as_str(), stored.revision), ("Idée", "Ma version", 2));
+    assert!(memo_events(&mut rx).is_empty());
+    // A project move or a confidential switch on an older revision is refused the same way.
+    let hublot = project(&core, "Hublot", false);
+    assert!(core.update_memo_as(m.id, MemoInput { project_id: Some(Some(hublot)), ..Default::default() }, Some(1), None).is_err());
+    assert_eq!(core.memo(m.id).unwrap().project_id, None);
+
+    // Through the API: the code the interface recognises, next to the message.
+    let args = serde_json::json!({ "id": m.id, "body": "Encore", "baseRevision": 1 });
+    let err = dispatch(&core, "update_memo", args).await.unwrap_err();
+    assert_eq!(err, ApiError::MemoConflict("cette note a été modifiée ailleurs".into()));
+    assert_eq!(err.code(), Some("memo_conflict"));
+    // On the stored revision, the change goes through.
+    let ok = dispatch(&core, "update_memo", serde_json::json!({ "id": m.id, "body": "Encore", "baseRevision": 2 })).await.unwrap();
+    assert_eq!(ok["revision"], 3);
+    assert_eq!(core.memo(m.id).unwrap().body, "Encore");
+}
+
+/// Without a base revision, a change is written whatever the note's revision, as before (the CLI,
+/// `steno mcp` tests and older clients); an unknown note is still « note introuvable ».
+#[test]
+fn without_a_base_revision_a_change_is_written_as_before() {
+    let core = core();
+    let m = core.create_memo(input("Idée", "Trois écrans")).unwrap();
+    core.update_memo(m.id, MemoInput { body: Some("Ailleurs".into()), ..Default::default() }).unwrap();
+    let up = core.update_memo(m.id, MemoInput { body: Some("Ici".into()), ..Default::default() }).unwrap();
+    assert_eq!(up.revision, 3);
+    assert_eq!(core.memo(m.id).unwrap().body, "Ici");
+    let err = core.update_memo_as(m.id + 100, MemoInput { body: Some("x".into()), ..Default::default() }, Some(1), None).unwrap_err();
+    assert_eq!(err.to_string(), "note introuvable");
+}
+
+/// The revision comes with the note everywhere the interface reads it: the note, the lists, a
+/// search, and the `steno://memos` of a change.
+#[test]
+fn the_revision_comes_with_the_note_its_summaries_and_its_events() {
+    let core = core();
+    let m = core.create_memo(input("Lanternes", "Compter les lanternes")).unwrap();
+    let mut rx = core.subscribe();
+    let up = core.update_memo(m.id, MemoInput { body: Some("Compter les lanternes du phare".into()), ..Default::default() }).unwrap();
+    assert_eq!(up.revision, 2);
+    assert_eq!(memo_events(&mut rx)[0].memo.as_ref().map(|s| s.revision), Some(2));
+    assert_eq!(core.list_memos(&MemoFilter::default()).unwrap()[0].revision, 2);
+    assert_eq!(core.list_memo_summaries(&MemoFilter::default()).unwrap().memos[0].revision, 2);
+    let ranked = MemoFilter { query: Some("phare".into()), ranked: true, ..Default::default() };
+    let page = core.list_memo_summaries(&ranked).unwrap();
+    assert_eq!((page.memos[0].revision, page.total), (2, 1));
+    core.set_memo_tags(m.id, &["Phare".to_string()]).unwrap();
+    assert_eq!(memo_events(&mut rx)[0].memo.as_ref().map(|s| s.revision), Some(3));
 }

@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { indentMore, undo } from '@codemirror/commands';
 import { insertNewlineContinueMarkup } from '@codemirror/lang-markdown';
 import type { EditorView } from '@codemirror/view';
-import { createNoteEditor, replaceDoc } from '../editor/noteEditor';
+import { createNoteEditor, minimalChange, replaceDoc } from '../editor/noteEditor';
 import NoteEditor from '../components/NoteEditor.svelte';
 
 let view: EditorView | undefined;
@@ -87,7 +87,7 @@ describe('note editor core', () => {
     expect(v.state.doc.toString()).toBe('x');
   });
 
-  it('replaceDoc drops the undo history: undo never writes old text back', () => {
+  it('replaceDoc changes only what differs: the caret stays, and undo takes back only the user’s own edits (#1152)', () => {
     const onChange = vi.fn();
     const v = make('alpha foo beta', onChange);
     v.dispatch({
@@ -95,15 +95,43 @@ describe('note editor core', () => {
       userEvent: 'delete.backward',
     });
     expect(v.state.doc.toString()).toBe('alpha beta');
+    v.dispatch({ selection: { anchor: 3 } });
     onChange.mockClear();
     replaceDoc(v, 'alpha beta gamma (edited in another window)');
-    undo(v);
-    expect(v.state.doc.toString()).toBe('alpha beta gamma (edited in another window)');
+    expect(v.state.selection.main.head).toBe(3);
     expect(onChange).not.toHaveBeenCalled();
-    // Typing after a reload is undoable again.
-    v.dispatch({ changes: { from: 0, insert: 'x' }, userEvent: 'input.type' });
+    // The deletion made here is undone, mapped through the change made elsewhere, which stays.
     expect(undo(v)).toBe(true);
-    expect(v.state.doc.toString()).toBe('alpha beta gamma (edited in another window)');
+    expect(v.state.doc.toString()).toBe('alpha foo beta gamma (edited in another window)');
+    expect(undo(v)).toBe(false);
+  });
+
+  it('replaceDoc keeps the caret after a change made before it, elsewhere', () => {
+    const v = make('un deux trois');
+    v.dispatch({ selection: { anchor: 13 } });
+    replaceDoc(v, 'zéro un deux trois');
+    expect(v.state.selection.main.head).toBe(18);
+  });
+
+  it('minimalChange covers only what differs, in linear time, without splitting a surrogate pair', () => {
+    expect(minimalChange('abc', 'abc')).toBeNull();
+    expect(minimalChange('alpha beta', 'alpha gamma beta')).toEqual({ from: 6, to: 6, insert: 'gamma ' });
+    expect(minimalChange('alpha gamma beta', 'alpha beta')).toEqual({ from: 6, to: 12, insert: '' });
+    expect(minimalChange('aaa', 'aaaa')).toEqual({ from: 3, to: 3, insert: 'a' });
+    // 😀 and 😁 share their high surrogate: the change takes the whole character.
+    expect(minimalChange('a😀b', 'a😁b')).toEqual({ from: 1, to: 3, insert: '😁' });
+    expect(minimalChange('😀', '😀😀')).toEqual({ from: 2, to: 2, insert: '😀' });
+    for (const [a, b] of [['x😀y', 'x😁y'], ['😀😁', '😁😁'], ['a😀', 'a😁'], ['', '😀'], ['😀', '']]) {
+      const c = minimalChange(a, b)!;
+      expect(a.slice(0, c.from) + c.insert + a.slice(c.to)).toBe(b);
+    }
+    // 1 MiB with one character changed in the middle: a few milliseconds, one small change.
+    const big = 'Relevé du grand carnet : arrosage, semis et outils.\n'.repeat(20_000);
+    const edited = big.slice(0, 500_000) + 'X' + big.slice(500_001);
+    const t0 = performance.now();
+    const c = minimalChange(big, edited)!;
+    expect(performance.now() - t0).toBeLessThan(200);
+    expect(c).toEqual({ from: 500_000, to: 500_001, insert: 'X' });
   });
 
   it('exposes the accessible name and data-memo-body', () => {

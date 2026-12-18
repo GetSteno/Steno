@@ -84,6 +84,7 @@ static TABLE: &[(&str, &str)] = &[
     ("extrait suggéré introuvable", "suggested extract not found"),
     ("extrait introuvable", "extract not found"),
     ("note introuvable", "note not found"),
+    ("cette note a été modifiée ailleurs", "this note was changed elsewhere"),
     ("le projet de cette note est confidentiel", "this note's project is confidential"),
     ("cette note cite du contenu confidentiel : {}", "this note cites confidential content: {}"),
     ("titre de la note trop long (plus de {} caractères)", "note title too long (over {} characters)"),

@@ -21,7 +21,7 @@ const event = (id: string, start: string, p: Partial<UpcomingEvent> = {}): Upcom
 });
 const memo = (id: number, created_at: string, p: Partial<MemoSummary> = {}): MemoSummary => ({
   id, title: `n${id}`, first_line: '', excerpt: '', project_id: null, confidential: false, source: 'typed', tags: [],
-  created_at, updated_at: created_at, ...p,
+  created_at, updated_at: created_at, revision: 1, ...p,
 });
 const input = { now, meetings: [], planned: [], events: [], memos: [] };
 

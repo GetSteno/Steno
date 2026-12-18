@@ -2,7 +2,8 @@
   // The editor of a note outside meetings (#1081): title and body saved as the user types, tags,
   // project, confidentiality, and the `⋯` menu (export, copy, delete). The saving rules live in
   // `MemoAutosave` (`lib/memos.ts`): one queue for writes and reloads, a new note created at its
-  // first character, never written empty, deleted when left emptied.
+  // first character, never written empty, deleted when left emptied, never written over a change
+  // made elsewhere (#1152: each save carries the revision it was made on).
   import { onDestroy, onMount, tick, untrack } from 'svelte';
   import { api, onEvent } from '../../lib/api';
   import type { LinkRef, Memo, MemosChanged } from '../../lib/types';
@@ -44,6 +45,8 @@
   let deletedText = $state<{ title: string; body: string } | null>(null);
   /** Why the text shown is not saved, while writes fail (kept, and tried again: #1149). */
   let unsaved = $state<string | null>(null);
+  /** The note changed elsewhere: the text shown is not saved until the user chooses (#1152). */
+  let conflict = $state(false);
   /** The body's size in bytes when it nears the limit, `null` otherwise. */
   let bodyBytes = $state<number | null>(null);
   // A new note's project and confidentiality, chosen before it exists: sent with its creation.
@@ -80,7 +83,8 @@
       read: () => ({ title, body: bodyText() }),
       size: () => editorNow()?.length() ?? initialBody.length,
       create: (text) => api.createMemo({ ...text, projectId: draftProject, confidential: draftConfidential, writeId: ownWrite() }),
-      update: (memoId, patch) => api.updateMemo(memoId, { ...patch, writeId: ownWrite() }),
+      update: (memoId, patch, baseRevision) => api.updateMemo(memoId, { ...patch, baseRevision, writeId: ownWrite() }),
+      get: (memoId) => api.getMemo(memoId),
       remove: (memoId) => api.deleteMemo(memoId),
       stored: (m, created, fields) => {
         memo = m;
@@ -91,6 +95,7 @@
       failed: toastError,
       unsaved: (e) => (unsaved = e === null ? null : e instanceof Error ? e.message : String(e)),
       bytes: (n) => (bodyBytes = n),
+      conflict: (on) => (conflict = on),
     },
     { creates: initialId === null },
   );
@@ -99,10 +104,19 @@
   /**
    * Leaving while the text is not saved: one more try, then the user chooses between staying and
    * losing what was not saved. Going on to this same note (a new note getting its address) is not
-   * leaving it.
+   * leaving it. In a conflict there is nothing to try: the user chooses at once.
    */
   function leaving(next: Route): boolean | Promise<boolean> {
-    if (!saver.failing || (saver.id !== null && next.parts[0] === 'notes' && next.parts[1] === String(saver.id))) return true;
+    if (saver.id !== null && next.parts[0] === 'notes' && next.parts[1] === String(saver.id)) return true;
+    if (saver.conflicted) {
+      return confirmDialog({
+        title: t('Quitter sans enregistrer ?'),
+        message: t('Cette note a été modifiée ailleurs : ce que vous avez écrit ici n’est pas enregistré et sera perdu.'),
+        confirm: t('Quitter sans enregistrer'),
+        danger: true,
+      });
+    }
+    if (!saver.failing) return true;
     return saver.save().then(
       () =>
         !saver.failing ||
@@ -169,12 +183,21 @@
 
   const focusedFields = () => ({ title: document.activeElement === titleField, body: bodyEditor?.hasFocus() ?? false });
 
-  /** Shows what the core gave for the text: only fields the user is not editing change. */
-  function show(text: Partial<Pick<Memo, 'title' | 'body'>>) {
-    const set = saver.merge(text, focusedFields());
+  /**
+   * Shows what the core gave for the text, at `revision`: only fields the user is not editing
+   * change.
+   */
+  function show(text: Partial<Pick<Memo, 'title' | 'body'>>, revision: number) {
+    apply(saver.merge(text, focusedFields(), revision));
+  }
+
+  function apply(set: Partial<Pick<Memo, 'title' | 'body'>>) {
     if (set.title !== undefined) title = set.title;
     if (set.body !== undefined) setBody(set.body);
   }
+
+  /** Whether `m` is older than the note this editor last heard of: an event overtaken by another. */
+  const stale = (m: MemoMeta) => memo !== null && m.revision < memo.revision;
 
   let reloadQueued = false;
   let reloadForgets = false;
@@ -201,7 +224,7 @@
       }
       if (!m) return deletedElsewhere();
       memo = m;
-      show(m);
+      show(m, m.revision);
       // The body may cite something else now; references already resolved are not asked again
       // unless several notes changed at once.
       if (forget) cited = null;
@@ -212,9 +235,11 @@
   /**
    * `steno://memos`, after the writes already queued (so after this editor's own save the event
    * may come from): another note's change or a deletion changes nothing here; a `meta` change
-   * carries what the editor needs; a body change is read again only when it is not this editor's
-   * own write, which carries back one of its `writeId`s. `updated_at` would not tell: it counts
-   * seconds, and another window may save within the same one.
+   * carries what the editor needs when it is the next revision after the one the text is based on
+   * (else the note is read again: a body change may lie in between); a body change is read again
+   * only when it is not this editor's own write, which carries back one of its `writeId`s.
+   * `updated_at` would not tell: it counts seconds, and another window may save within the same
+   * one. An event older than what the editor already has is left.
    */
   function changed(ev: MemosChanged) {
     if (ev.id === null) return reload(true);
@@ -227,9 +252,11 @@
       if (ev.id !== saver.id || destroyed) return;
       const m = ev.memo;
       if (!m) return reload();
+      if (stale(m)) return;
       if (ev.change === 'meta') {
         memo = m;
-        show({ title: m.title });
+        if (saver.follows(m.revision)) show({ title: m.title }, m.revision);
+        else if (!saver.knows(m.revision)) reload();
       } else if (ev.write_id != null && ownWrites.has(ev.write_id)) {
         memo = m;
       } else {
@@ -276,6 +303,40 @@
     // components being: what is typed is saved now. Hiding is not leaving the note (it may still
     // be open when the window comes back): an emptied note is not deleted here.
     if (document.visibilityState === 'hidden') void saver.save();
+    else back();
+  }
+
+  /**
+   * The window came back: a change made elsewhere that waited for a focused field (which keeps the
+   * focus while the window is in the background) is shown now, if the field was not changed since;
+   * if it was, the next save meets the conflict (#1152). After the writes and reads already queued.
+   */
+  function back() {
+    void saver.run(async () => {
+      if (!destroyed) apply(saver.parked());
+    });
+  }
+
+  /** « Garder ma version »: what is shown here is written over the version saved elsewhere. */
+  async function keepMine() {
+    if (await saver.keepMine()) void explainConfidential();
+  }
+
+  /** « Prendre l'autre version »: once confirmed, the version saved elsewhere replaces what was typed here. */
+  async function takeTheirs() {
+    const ok = await confirmDialog({
+      title: t('Prendre l’autre version ?'),
+      message: t('Ce que vous avez écrit ici depuis le dernier enregistrement sera perdu.'),
+      confirm: t('Prendre l’autre version'),
+      danger: true,
+    });
+    if (!ok) return;
+    const m = await saver.takeTheirs();
+    if (!m || destroyed) return;
+    memo = m;
+    title = m.title;
+    setBody(m.body);
+    void explainConfidential();
   }
 
   onMount(() => {
@@ -296,12 +357,14 @@
     const off = onEvent('steno://memos', changed);
     const offMeetings = onEvent('steno://meetings', meetingsChanged);
     document.addEventListener('visibilitychange', onvisibilitychange);
+    window.addEventListener('focus', back);
     return () => {
       offGuard();
       off();
       offMeetings();
       clearTimeout(citedRefresh);
       document.removeEventListener('visibilitychange', onvisibilitychange);
+      window.removeEventListener('focus', back);
     };
   });
   onDestroy(() => {
@@ -309,6 +372,17 @@
     keptEditor = bodyEditor;
     void saver.leave();
   });
+
+  /**
+   * The project or the confidentiality was changed here (not the text): the next revision is taken
+   * as is; a later one means another change came in between, and the note is read again.
+   */
+  function metaWritten(m: MemoMeta) {
+    if (stale(m)) return;
+    memo = m;
+    if (saver.follows(m.revision)) saver.merge({}, focusedFields(), m.revision);
+    else if (!saver.knows(m.revision)) reload();
+  }
 
   function changeProject(e: Event & { currentTarget: HTMLSelectElement }) {
     const select = e.currentTarget;
@@ -320,7 +394,7 @@
         return;
       }
       try {
-        memo = await api.updateMemo(saver.id, { projectId: pid });
+        metaWritten(await api.updateMemo(saver.id, { projectId: pid }));
       } catch (err) {
         select.value = before === null ? '' : String(before);
         toastError(err);
@@ -337,7 +411,7 @@
         return;
       }
       try {
-        memo = await api.updateMemo(saver.id, { confidential: on });
+        metaWritten(await api.updateMemo(saver.id, { confidential: on }));
       } catch (err) {
         input.checked = !on;
         toastError(err);
@@ -531,7 +605,14 @@
         {#if lockedByProject}<span id="memo-conf-reason" class="cites">{t('Le projet de cette note est confidentiel.')}</span>{:else if citedText}<span id="memo-conf-cites" class="cites">{citedText}</span>{/if}
       </div>
     </header>
-    {#if unsaved !== null}
+    {#if conflict}
+      <div class="unsaved" role="alert" data-memo-conflict>
+        <Icon name="warn" size={14} />
+        <span class="grow">{t('Modifiée ailleurs · ce que vous avez écrit n’est pas enregistré')}</span>
+        <button type="button" class="btn sm" onclick={() => void keepMine()}>{t('Garder ma version')}</button>
+        <button type="button" class="btn sm" onclick={() => void takeTheirs()}>{t('Prendre l’autre version')}</button>
+      </div>
+    {:else if unsaved !== null}
       <div class="unsaved" role="alert" data-memo-unsaved>
         <Icon name="warn" size={14} />
         <span class="grow">{t('Pas enregistrée')}{' · '}{unsaved}</span>

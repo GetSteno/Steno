@@ -302,7 +302,8 @@ fn memo_membership(t: &Connection, memo_id: i64) -> rusqlite::Result<Option<(Opt
 }
 
 /// Moves a memo to a project (`None`: out of any). A confidential project makes it confidential;
-/// leaving a project never makes it public again.
+/// leaving a project never makes it public again. Each change raises the memo's revision
+/// ([`super::Db::update_memo`] counts its whole call as one).
 pub(super) fn attach_memo(t: &Transaction<'_>, memo_id: i64, project_id: Option<i64>) -> Result<bool> {
     let (current, _) = memo_membership(t, memo_id)?.context("note introuvable")?;
     let target = match project_id {
@@ -313,10 +314,10 @@ pub(super) fn attach_memo(t: &Transaction<'_>, memo_id: i64, project_id: Option<
         if target.is_some_and(|(_, archived)| archived) {
             bail!("ce projet est archivé");
         }
-        t.execute("UPDATE memos SET project_id=?2 WHERE id=?1", params![memo_id, project_id])?;
+        t.execute("UPDATE memos SET project_id=?2, revision=revision+1 WHERE id=?1", params![memo_id, project_id])?;
     }
     if target.is_some_and(|(secret, _)| secret) {
-        t.execute("UPDATE memos SET confidential=1 WHERE id=?1", [memo_id])?;
+        t.execute("UPDATE memos SET confidential=1, revision=revision+1 WHERE id=?1 AND confidential=0", [memo_id])?;
     }
     Ok(current != project_id)
 }
@@ -356,7 +357,7 @@ pub(super) fn set_memo_confidential(t: &Transaction<'_>, memo_id: i64, on: bool)
             bail!("cette note cite du contenu confidentiel : {}", named.join(", "));
         }
     }
-    t.execute("UPDATE memos SET confidential=?2 WHERE id=?1", params![memo_id, on])?;
+    t.execute("UPDATE memos SET confidential=?2, revision=revision+1 WHERE id=?1 AND confidential<>?2", params![memo_id, on])?;
     Ok(links_changed)
 }
 
@@ -534,7 +535,8 @@ impl Db {
                     }
                 }
                 // Only the notes that were not yet: saving the settings again changes none.
-                let mut st = t.prepare("UPDATE memos SET confidential=1 WHERE project_id=?1 AND confidential=0 RETURNING id")?;
+                let mut st =
+                    t.prepare("UPDATE memos SET confidential=1, revision=revision+1 WHERE project_id=?1 AND confidential=0 RETURNING id")?;
                 let made = st.query_map([id], |r| r.get(0))?.collect::<rusqlite::Result<Vec<i64>>>()?;
                 w.memos.extend(made);
                 cancel_project_work(t, id, w)?;
@@ -567,6 +569,8 @@ impl Db {
                     w.moved.push((m.clone(), id));
                 }
             }
+            // Its notes leave it (`ON DELETE SET NULL`): a change of their project, as a move is.
+            t.execute("UPDATE memos SET revision=revision+1 WHERE project_id=?1", [id])?;
             t.execute("DELETE FROM projects WHERE id=?1", [id])?;
             w.projects.push(id);
             Ok(ids)
@@ -615,7 +619,7 @@ impl Db {
             }
             // `into` is not archived (checked above); a confidential one makes the notes so.
             t.execute(
-                "UPDATE memos SET project_id=?2, confidential=MAX(confidential, ?3) WHERE project_id=?1",
+                "UPDATE memos SET project_id=?2, confidential=MAX(confidential, ?3), revision=revision+1 WHERE project_id=?1",
                 params![from, into, dst_secret],
             )?;
             t.execute("UPDATE projects SET context=COALESCE(?2, context), updated_at=?3 WHERE id=?1", params![into, merged, now_iso()])?;

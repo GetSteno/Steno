@@ -67,6 +67,7 @@ fn memo(full: bool) -> Memo {
         tags: if full { vec!["recrutement".into()] } else { vec![] },
         created_at: AT.into(),
         updated_at: AT.into(),
+        revision: if full { 3 } else { 1 },
     }
 }
 
@@ -82,6 +83,7 @@ fn memo_summary(full: bool) -> MemoSummary {
         tags: if full { vec!["recrutement".into()] } else { vec![] },
         created_at: AT.into(),
         updated_at: AT.into(),
+        revision: if full { 3 } else { 1 },
     }
 }
 

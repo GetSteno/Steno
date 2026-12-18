@@ -169,7 +169,7 @@ impl Db {
     /// # Errors
     ///
     /// Refused for an unknown memo (« note introuvable ») and past [`MAX_MEETING_TAGS`] tags. Moves the
-    /// memo's `updated_at`.
+    /// memo's `updated_at` and raises its revision.
     pub(crate) fn set_memo_tags(&self, memo_id: i64, tags: &[String]) -> Result<Vec<String>> {
         self.try_tx(|t| {
             if t.query_row("SELECT 1 FROM memos WHERE id=?1", [memo_id], |_| Ok(())).optional()?.is_none() {
@@ -177,7 +177,7 @@ impl Db {
             }
             t.execute("DELETE FROM memo_tags WHERE memo_id=?1", [memo_id])?;
             add_tags_to(t, &MEMO_TAGS, &memo_id, tags, true)?;
-            t.execute("UPDATE memos SET updated_at=?2 WHERE id=?1", params![memo_id, now_iso()])?;
+            t.execute("UPDATE memos SET updated_at=?2, revision=revision+1 WHERE id=?1", params![memo_id, now_iso()])?;
             Ok(memo_tags(t, memo_id)?)
         })
     }

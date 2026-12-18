@@ -110,9 +110,12 @@
     return doc().length;
   }
 
-  /** Replaces the text without reporting it as typed and without an undo step. */
+  /**
+   * Shows a text saved elsewhere, without reporting it as typed and without an undo step of its own:
+   * only what differs changes, and the user's earlier edits can still be undone (`replaceDoc`).
+   */
   export function setValue(text: string): void {
-    if (view && view.state.doc.toString() !== text) replaceDoc(view, text);
+    if (view) replaceDoc(view, text);
   }
 </script>
 

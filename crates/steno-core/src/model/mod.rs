@@ -971,6 +971,9 @@ pub struct Memo {
     /// text (#1151).
     pub created_at: String,
     pub updated_at: String,
+    /// Raised by every write that changes the title, the body, the project, the confidentiality or
+    /// the tags (#1152): `update_memo` refuses a change made on an older one (`baseRevision`).
+    pub revision: i64,
 }
 
 /// Which memos to list ([`crate::Db::list_memos`]); everything unset keeps every memo.
@@ -1026,6 +1029,8 @@ pub struct MemoSummary {
     pub tags: Vec<String>,
     pub created_at: String,
     pub updated_at: String,
+    /// The note's revision ([`Memo::revision`]).
+    pub revision: i64,
 }
 
 /// Where a page of [`MemoSummary`] ends: the last note it holds.

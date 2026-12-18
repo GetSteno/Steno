@@ -232,7 +232,7 @@ pub(super) fn mark_extracts_of(t: &Transaction<'_>, meeting_id: &str) -> rusqlit
 /// meeting), then the notes holding such a reference, and starts again until no note changes: a
 /// note made confidential this way makes its own citers confidential. Flags only go from 0 to 1, so
 /// it ends, cycles included; a note citing itself is never its own reason. Never makes anything
-/// public. Returns the notes it flagged.
+/// public. Returns the notes it flagged; each one's revision goes up by one (a note is flagged once).
 ///
 /// The invariant: after every committed transaction, running it again changes nothing
 /// (`core::links_tests::every_write_leaves_nothing_to_spread`). So every write that can make
@@ -263,7 +263,7 @@ pub(super) fn spread(t: &Connection) -> rusqlite::Result<Vec<i64>> {
         t.prepare_cached(flag_links(false))?.execute([])?;
         let ids: Vec<i64> = t
             .prepare_cached(
-                "UPDATE memos SET confidential=1 WHERE confidential=0 \
+                "UPDATE memos SET confidential=1, revision=revision+1 WHERE confidential=0 \
                  AND id IN (SELECT memo_id FROM memo_links WHERE confidential=1) RETURNING id",
             )?
             .query_map([], |r| r.get(0))?

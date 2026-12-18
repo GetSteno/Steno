@@ -478,7 +478,7 @@ describe('reference chips', () => {
 describe('chips refresh', () => {
   const summary = (id: number): MemoSummary => ({
     id, title: 'Atelier du jeudi', first_line: 'Voir Ancien ici', excerpt: '', project_id: null, confidential: false,
-    source: 'typed', tags: [], created_at: '2026-12-10T11:00:00+01:00', updated_at: '2026-12-10T11:20:00+01:00',
+    source: 'typed', tags: [], created_at: '2026-12-10T11:00:00+01:00', updated_at: '2026-12-10T11:20:00+01:00', revision: 1,
   });
   const emitMemos = (ev: MemosChanged) => {
     for (const f of events.get('steno://memos') ?? []) f(ev);

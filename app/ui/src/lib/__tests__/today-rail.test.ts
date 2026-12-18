@@ -44,7 +44,7 @@ async function settle() {
 const at = new Date().toISOString();
 const memo = (id: number, title: string): MemoSummary => ({
   id, title, first_line: '', excerpt: '', project_id: null, confidential: false, source: 'typed', tags: [],
-  created_at: at, updated_at: at,
+  created_at: at, updated_at: at, revision: 1,
 });
 const page = (memos: MemoSummary[]): MemoPage => ({ memos, next: null, total: memos.length });
 const rail = () => target.querySelector('section[aria-labelledby="rec-h"]')?.textContent ?? '';
