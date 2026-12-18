@@ -967,7 +967,8 @@ pub struct Memo {
     /// `typed` for a note written by the user.
     pub source: String,
     pub tags: Vec<String>,
-    /// RFC 3339, UTC.
+    /// RFC 3339, with the local offset of when it was written: compare them as instants, never as
+    /// text (#1151).
     pub created_at: String,
     pub updated_at: String,
 }

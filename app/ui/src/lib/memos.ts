@@ -56,9 +56,12 @@ export function memoHitLabel(h: Pick<SearchHit, 'title' | 'snippet' | 'started_a
 
 export type MemoListOrder = 'recent' | 'fixed';
 
-/** `recent` order: most recently updated first, then the highest id (as `list_memo_summaries`). */
-const recentFirst = (a: MemoSummary, b: MemoSummary) =>
-  a.updated_at < b.updated_at ? 1 : a.updated_at > b.updated_at ? -1 : b.id - a.id;
+/**
+ * `recent` order: most recently updated first, then the highest id (as `list_memo_summaries`). By
+ * instant: a date carries the offset of when it was written, and its text does not sort across a
+ * clock change or a time zone (#1151).
+ */
+const recentFirst = (a: MemoSummary, b: MemoSummary) => Date.parse(b.updated_at) - Date.parse(a.updated_at) || b.id - a.id;
 
 /**
  * The list after one `steno://memos` event, or `null` when the caller must fetch again: the event

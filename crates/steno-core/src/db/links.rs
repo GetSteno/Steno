@@ -378,7 +378,7 @@ fn candidates_of(c: &Connection, kind: LinkKind, limit: i64, query: &str, projec
                 "SELECT id, title, first_line, created_at, updated_at, project_id, {MEMO_CONFIDENTIAL}, \
                    steno_link_score(?2, title_key) AS score \
                  FROM memos WHERE steno_link_score(?2, title_key) IS NOT NULL \
-                 ORDER BY coalesce(project_id = ?3, 0) DESC, score, updated_at DESC, id DESC LIMIT ?1"
+                 ORDER BY coalesce(project_id = ?3, 0) DESC, score, unixepoch(updated_at) DESC, id DESC LIMIT ?1"
             ))?;
             let rows = st.query_map(rusqlite::params![limit, query, project_id], |r| {
                 let (title, first_line): (String, String) = (r.get(1)?, r.get(2)?);

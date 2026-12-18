@@ -1565,12 +1565,16 @@ export function createMockBackend(): Backend {
       .filter((m) => !f.noProject || m.project_id === null)
       .filter((m) => !f.tag || m.tags.some((t) => tagKey(t) === tagKey(f.tag!)))
       .filter((m) => from === null || Date.parse(m.created_at) >= from)
-      .sort((x, y) => y.updated_at.localeCompare(x.updated_at) || y.id - x.id);
+      // By instant, as the core (#1151): dates carry their offset, their text does not sort.
+      .sort((x, y) => Date.parse(y.updated_at) - Date.parse(x.updated_at) || y.id - x.id);
     return { list, words };
   };
   /** Keyset paging: the notes after `after` in the list's order. */
-  const afterCursor = (list: Memo[], after: MemoFilter['after']) =>
-    after ? list.filter((m) => m.updated_at < after.updated_at || (m.updated_at === after.updated_at && m.id < after.id)) : list;
+  const afterCursor = (list: Memo[], after: MemoFilter['after']) => {
+    if (!after) return list;
+    const at = Date.parse(after.updated_at);
+    return list.filter((m) => Date.parse(m.updated_at) < at || (Date.parse(m.updated_at) === at && m.id < after.id));
+  };
   /** The tags of notes join the tags of meetings: one spelling everywhere. */
   const memoSpelled = (tag: string) =>
     [...meetings.flatMap((m) => m.tags ?? []), ...memos.flatMap((m) => m.tags)].find((t) => tagKey(t) === tagKey(tag)) ?? tag;

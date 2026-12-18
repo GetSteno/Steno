@@ -327,11 +327,12 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
   note texts; the `@` menu reads the people of your meetings once, then again only after something
   changed. The Notes list loads 50 notes at a time and a project's page 100, with "Show older
   notes"; a search shows the 200 best matches. Lists show the start of each note as plain text,
-  without its Markdown marks. A note is saved 400 ms after the last key; past 100,000 characters the
-  wait grows, up to 1.5 s from 500,000. Leaving the note still saves it at once. A note deleted
-  elsewhere while it is open says so at once, saves nothing more, and can be created again with the
-  text it showed. In a very large note, formatting past about 20,000 characters of one paragraph
-  shows as plain text, while references still show as chips.
+  without its Markdown marks, the most recently changed first, even across a clock change or a time
+  zone. A note is saved 400 ms after the last key; past 100,000 characters the wait grows, up to
+  1.5 s from 500,000. Leaving the note still saves it at once. A note deleted elsewhere while it is
+  open says so at once, saves nothing more, and can be created again with the text it showed. In a
+  very large note, formatting past about 20,000 characters of one paragraph shows as plain text,
+  while references still show as chips.
   A note can cite other content: type `[[` to cite a note, or `@` to cite a meeting, an extract, a
   person, a project, an action or a decision, and pick it from the menu (filter by kind with Alt-← /
   Alt-→). The reference shows as a chip with the target's current title, and a click opens it
