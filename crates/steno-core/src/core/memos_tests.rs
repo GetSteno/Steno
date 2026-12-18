@@ -290,6 +290,20 @@ fn delete_and_unknown_ids() {
     assert_eq!(core.update_memo(m.id, input("a", "b")).unwrap_err().to_string(), "note introuvable");
 }
 
+/// Deleting a note outdates the backups, as deleting a meeting does: the maintenance task then
+/// replaces them all, pre-migration copies included (#1150). A refused deletion leaves them.
+#[test]
+fn deleting_a_note_outdates_the_backups() {
+    let core = core();
+    let m = core.create_memo(input("Idée Hublot", "Trois écrans")).unwrap();
+    core.update_memo(m.id, input("Idée Hublot", "Quatre écrans")).unwrap();
+    assert!(core.db().get_runtime("backups_outdated").unwrap().is_none(), "writing a note leaves the backups");
+    assert!(core.delete_memo(m.id + 100).is_err());
+    assert!(core.db().get_runtime("backups_outdated").unwrap().is_none(), "an unknown note leaves them");
+    core.delete_memo(m.id).unwrap();
+    assert!(core.db().get_runtime("backups_outdated").unwrap().is_some(), "backups marked outdated");
+}
+
 #[test]
 fn list_memos_filters() {
     let core = core();

@@ -743,8 +743,8 @@ consentement sont partagés quand le fichier les contient. Toutes les règles :
 - **Sauvegardes** (copies complètes de la base, droits 600) dans le dossier `backups/` à côté
   d'elle : une par jour d'utilisation, gardée 7 jours au plus (moins avec une rétention des
   transcriptions plus courte), et les deux dernières faites avant une mise à jour de la base.
-  Quand vous supprimez une réunion, ou que la rétention supprime des transcriptions, Sténo les
-  remplace dans la minute par une copie neuve qui ne les contient plus.
+  Quand vous supprimez une réunion ou une note, ou que la rétention supprime des transcriptions,
+  Sténo les remplace toutes dans la minute par une copie neuve qui ne les contient plus.
   Une sauvegarde qui échoue (disque plein…) n'empêche jamais la rétention ni la suppression des
   anciens fichiers audio ; vous êtes prévenu par une notification (une fois par jour) et
   `steno doctor` en donne la cause.

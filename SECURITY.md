@@ -52,8 +52,9 @@ tag or the latest `main`.
     none older than the transcript retention.
 
   Backups never outlive deleted data for long: after you delete a meeting (or a project with
-  its meetings), or once the retention deleted transcripts, Sténo takes today's backup again
-  and deletes every other one, within a minute (or at the next start if it was closed first).
+  its meetings) or a note (including a note you emptied and left), or once the retention deleted
+  transcripts, Sténo takes today's backup again and deletes every other one, pre-migration copies
+  included, within a minute (or at the next start if it was closed first).
 
   A failed backup (full disk, `backups/` not writable) does not stop the rest of the
   maintenance: transcripts past their retention and old audio are still deleted. The failure
