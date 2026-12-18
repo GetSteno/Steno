@@ -1222,6 +1222,15 @@ fn deleting_everything_leaves_no_copy_behind() {
     core.db().add_repo("/srv/depots/verger-montclair", "verger-montclair").unwrap();
     core.db().sync_connectors("claude", &[("Agenda Montclair".into(), "connected".into())], true).unwrap();
     core.dismiss_project_suggestion("Point Montclair").unwrap();
+    // A note outside meetings, tagged, citing the meeting.
+    let note = core
+        .create_memo(crate::core::MemoInput {
+            title: Some("Cueillette Montclair".into()),
+            body: Some(format!("{SENTENCE}. Voir [Comité](steno:meeting/verger).")),
+            ..Default::default()
+        })
+        .unwrap();
+    core.db().set_memo_tags(note.id, &["verger-montclair".to_string()]).unwrap();
     // A daily backup, a backup made before a migration, and the logs (one held open in append
     // mode, as the app's own log).
     crate::maintenance::daily_backup(&core.inner).unwrap();
@@ -1237,8 +1246,17 @@ fn deleting_everything_leaves_no_copy_behind() {
     assert!(found(&path, SENTENCE) || found(&wal, SENTENCE));
     assert!(backups.read_dir().unwrap().all(|e| found(&e.unwrap().path(), SENTENCE)));
 
+    let mut rx = core.subscribe();
     core.delete_all_data().unwrap();
 
+    // The notes lists read again: they are empty now.
+    let events: Vec<_> = std::iter::from_fn(|| rx.try_recv().ok()).collect();
+    assert!(events.iter().any(|e| matches!(e, CoreEvent::Memos(c) if *c == crate::events::MemosChanged::many())), "{events:?}");
+    assert!(core.list_memos(&MemoFilter::default()).unwrap().is_empty());
+    let left = |table: &str| core.db().with(|c| c.query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |r| r.get::<_, i64>(0))).unwrap();
+    for table in ["memos", "memo_bodies", "memo_tags", "memo_links"] {
+        assert_eq!(left(table), 0, "{table}");
+    }
     assert_eq!(backups.read_dir().unwrap().count(), 0);
     assert!(core.db().list_repos().unwrap().is_empty());
     assert!(core.db().list_connectors(None).unwrap().is_empty());

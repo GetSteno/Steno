@@ -3493,6 +3493,9 @@ export function createMockBackend(): Backend {
       if (liveStore()) throw 'Arrêtez l’écoute avant de tout supprimer.';
       meetings = [];
       projects = [];
+      // As the core: the notes outside meetings, their tags and references go too.
+      memos = [];
+      extracts = [];
       historyRequests = [];
       repos = [];
       connectors = [];
@@ -3504,6 +3507,7 @@ export function createMockBackend(): Backend {
       live.meeting = null;
       emitLive();
       emit('steno://meetings', null);
+      emit('steno://memos', MANY_MEMOS);
       return null;
     },
   };

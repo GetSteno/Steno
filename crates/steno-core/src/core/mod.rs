@@ -693,6 +693,8 @@ impl Core {
         // Deleted rows stay in the free pages of the database file until they are rewritten.
         let vacuum = self.inner.db.vacuum();
         self.inner.emit(CoreEvent::MeetingsChanged);
+        // The notes outside meetings went too: their lists read again.
+        self.inner.emit(CoreEvent::Memos(crate::events::MemosChanged::many()));
         suggestions.and(files).and(vacuum)
     }
 
