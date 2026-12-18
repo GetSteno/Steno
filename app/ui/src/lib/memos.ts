@@ -180,6 +180,8 @@ export class MemoAutosave {
   private touched = false;
   /** Deleted, or left for good: nothing more is written. */
   private done = false;
+  /** Deleted, by the user or when left emptied. */
+  private removed = false;
   private readonly creates: boolean;
 
   constructor(
@@ -225,8 +227,28 @@ export class MemoAutosave {
         // Not something the user asked for in so many words: a failure (already deleted
         // elsewhere) is not reported.
         await this.io.remove(this.id).catch(() => {});
+        this.removed = true;
       }
       this.done = true;
+    });
+  }
+
+  /**
+   * The editor was left, then its text changed (a note created from its `[[` menu got its
+   * reference, #1108): writes `body`, after the writes already queued. `false` when there is no
+   * note to write it to (never created, or deleted) or the write failed (reported).
+   */
+  amend(body: string): Promise<boolean> {
+    return this.run(async () => {
+      if (this.id === null || this.removed) return false;
+      try {
+        await this.io.update(this.id, { body });
+        this.saved.body = body;
+        return true;
+      } catch (e) {
+        this.io.failed(e);
+        return false;
+      }
     });
   }
 
@@ -235,7 +257,7 @@ export class MemoAutosave {
     clearTimeout(this.timer);
     return this.run(async () => {
       if (this.id !== null) await this.io.remove(this.id);
-      this.done = true;
+      this.removed = this.done = true;
     });
   }
 

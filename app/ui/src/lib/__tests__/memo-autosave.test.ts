@@ -185,6 +185,45 @@ describe('MemoAutosave', () => {
     expect(io.remove).toHaveBeenCalledWith(4);
   });
 
+  it('a body amended after leaving is written after the leaving save', async () => {
+    const s = saver(memo({ title: 'Atelier', body: 'Texte' }));
+    text = { title: 'Atelier', body: 'Voir [[Nouvelle' };
+    s.typed();
+    const left = s.leave();
+    const amended = s.amend('Voir [Nouvelle](steno:note/9)');
+    await left;
+    expect(await amended).toBe(true);
+    expect(io.update.mock.calls).toEqual([
+      [4, { body: 'Voir [[Nouvelle' }],
+      [4, { body: 'Voir [Nouvelle](steno:note/9)' }],
+    ]);
+  });
+
+  it('amending writes nothing to a note deleted when left, never created, or deleted by the user', async () => {
+    const emptied = saver(memo({ title: 'Atelier', body: 'Texte' }));
+    text = { title: '', body: '' };
+    emptied.typed();
+    await emptied.leave();
+    expect(await emptied.amend('[Nouvelle](steno:note/9)')).toBe(false);
+
+    const never = new MemoAutosave(io as never);
+    await never.leave();
+    expect(await never.amend('[Nouvelle](steno:note/9)')).toBe(false);
+
+    const deleted = saver(memo({ title: 'Atelier', body: 'Texte' }));
+    await deleted.remove();
+    expect(await deleted.amend('[Nouvelle](steno:note/9)')).toBe(false);
+    expect(io.update).not.toHaveBeenCalled();
+  });
+
+  it('an amend that fails is reported and answers false', async () => {
+    const s = saver(memo({ title: 'Atelier', body: 'Texte' }));
+    await s.leave();
+    io.update.mockRejectedValueOnce('Base de données indisponible.');
+    expect(await s.amend('[Nouvelle](steno:note/9)')).toBe(false);
+    expect(io.failed).toHaveBeenCalledWith('Base de données indisponible.');
+  });
+
   it('leaving a note never loaded does nothing', async () => {
     const s = new MemoAutosave(io as never, { creates: false });
     await s.leave();

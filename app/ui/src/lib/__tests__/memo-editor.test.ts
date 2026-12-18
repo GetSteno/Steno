@@ -1,6 +1,6 @@
 import { flushSync, mount, tick, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { CompletionContext, type CompletionResult } from '@codemirror/autocomplete';
+import { CompletionContext, acceptCompletion, currentCompletions, startCompletion, type CompletionResult } from '@codemirror/autocomplete';
 import { StateEffect } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { undo } from '@codemirror/commands';
@@ -270,6 +270,47 @@ describe('Note editor', () => {
     expect(titleField().value).toBe('Atelier du vendredi');
     await settle(400);
     expect(mocks.updateMemo).not.toHaveBeenCalled();
+  });
+
+  it('a note created from [[ after the page is left gets its reference saved into the note left', async () => {
+    let answer: (m: Memo) => void = () => {};
+    const c = await edit(1);
+    typeInBody('Voir [[Nouvelle note');
+    const view = bodyView();
+    view.dispatch({ selection: { anchor: view.state.doc.length } });
+    startCompletion(view);
+    await settle(300);
+    expect(currentCompletions(view.state).map((o) => o.label)).toEqual(['Créer la note « Nouvelle note »']);
+    mocks.createMemo.mockImplementationOnce(() => new Promise<Memo>((r) => (answer = r)));
+    expect(acceptCompletion(view)).toBe(true);
+    await leave(c);
+    // The text as typed is saved when the page is left; the reference once the note exists.
+    expect(mocks.updateMemo).toHaveBeenCalledExactlyOnceWith(1, { body: 'Voir [[Nouvelle note' });
+    answer(memo({ id: 8, title: 'Nouvelle note', body: '' }));
+    await settle();
+    expect(mocks.updateMemo).toHaveBeenLastCalledWith(1, { body: 'Voir [Nouvelle note](steno:note/8)' });
+    expect(mocks.deleteMemo).not.toHaveBeenCalled();
+  });
+
+  it('a note created from [[ after the note left was emptied and deleted is deleted too', async () => {
+    let answer: (m: Memo) => void = () => {};
+    stored = memo({ title: '', body: '' });
+    const c = await edit(1);
+    typeInBody('[[Nouvelle note');
+    const view = bodyView();
+    view.dispatch({ selection: { anchor: view.state.doc.length } });
+    startCompletion(view);
+    await settle(300);
+    mocks.createMemo.mockImplementationOnce(() => new Promise<Memo>((r) => (answer = r)));
+    expect(acceptCompletion(view)).toBe(true);
+    view.dispatch({ changes: { from: 0, to: view.state.doc.length }, userEvent: 'delete' });
+    flushSync();
+    await leave(c);
+    expect(mocks.deleteMemo).toHaveBeenCalledExactlyOnceWith(1);
+    answer(memo({ id: 8, title: 'Nouvelle note', body: '' }));
+    await settle();
+    expect(mocks.deleteMemo).toHaveBeenLastCalledWith(8);
+    expect(mocks.updateMemo).not.toHaveBeenCalledWith(1, { body: '[Nouvelle note](steno:note/8)' });
   });
 
   it('leaving within 400 ms still saves', async () => {
@@ -603,7 +644,7 @@ describe('Note routes', () => {
 
   it('picking a confidential target in a public note warns', () => {
     let isConfidential = false;
-    const host = noteHost({ projectId: () => null, selfId: () => 1, confidential: () => isConfidential, navigate: () => {} });
+    const host = noteHost({ projectId: () => null, selfId: () => 1, confidential: () => isConfidential, navigate: () => {}, amend: async () => true });
     const picked = { kind: 'meeting', target: 'm9', title: 'Revue secrète', date: null, confidential: true } as never;
     host.picked(picked);
     expect(toastTexts()).toEqual(['Cette note deviendra confidentielle : elle cite un contenu confidentiel.']);
@@ -619,7 +660,7 @@ describe('Note routes', () => {
     mocks.createMemo.mockResolvedValueOnce(memo({ id: 8, title: 'Nouvelle note', project_id: 1 }));
     await edit(1);
     // The editor's host, built from the same state as the page's.
-    const host = noteHost({ projectId: () => 1, selfId: () => 1, confidential: () => false, navigate: (r) => (router.route.path = r) });
+    const host = noteHost({ projectId: () => 1, selfId: () => 1, confidential: () => false, navigate: (r) => (router.route.path = r), amend: async () => true });
     expect(await host.createNote('Nouvelle note')).toBe(8);
     expect(mocks.createMemo).toHaveBeenCalledWith({ title: 'Nouvelle note', projectId: 1 });
     expect(router.route.path).toBe('/notes/1');
