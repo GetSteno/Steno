@@ -95,6 +95,9 @@ const SETTINGS_REV: &str = "settings_rev";
 /// their tasks to drop them.
 const STOP_JOBS_GRACE: Duration = Duration::from_millis(200);
 
+/// The people of the `@` menu and the database generation they were read at.
+type MenuPeople = ((u64, i64), Arc<Vec<people::MenuPerson>>);
+
 /// État partagé entre l'app, la file de tâches et la session en direct.
 pub(crate) struct Inner {
     pub db: Db,
@@ -135,6 +138,8 @@ pub(crate) struct Inner {
     /// from emptying the write-ahead log.
     pub(crate) backups: Mutex<()>,
     pub(super) meeting_locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
+    /// The people of the `@` menu and the database generation they were read at (`menu_people`).
+    menu_people: Mutex<Option<MenuPeople>>,
     pub live_state: Mutex<LiveState>,
     pub live: Mutex<Option<LiveHandle>>,
     /// Dernière liste de périphériques reçue du sidecar.
@@ -503,6 +508,7 @@ impl Core {
                 recording_import: Mutex::new(None),
                 backups: Mutex::new(()),
                 meeting_locks: Mutex::new(HashMap::new()),
+                menu_people: Mutex::new(None),
                 live_state: Mutex::new(LiveState::default()),
                 live: Mutex::new(None),
                 audio_devices: Mutex::new(Default::default()),

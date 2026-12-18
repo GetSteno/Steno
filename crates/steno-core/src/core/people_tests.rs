@@ -216,3 +216,30 @@ fn a_name_seen_most_often_names_the_person() {
     db.set_participants("d", &[guest("Sacha Roy")]).unwrap();
     assert_eq!(core.person("sacha roy").unwrap().unwrap().name, "Sacha Roy");
 }
+
+/// The `@` menu keeps the people it read until the database changes (#1116): a name added, a
+/// spelling merged, or a write by another process (another connection) shows at the next key.
+#[test]
+fn the_people_menu_follows_every_change() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("steno.db");
+    let core = Core::new(Db::open(&path).unwrap(), Default::default()).unwrap();
+    let people = |q: &str| -> Vec<(String, String)> {
+        core.find_link_targets(q, Some(&[LinkKind::Person]), None, None).unwrap().into_iter().map(|t| (t.target, t.title)).collect()
+    };
+    core.db().insert_meeting(&meeting("m1", 2, "done", false, None)).unwrap();
+    core.set_participants("m1", &[guest("Léa Martin"), guest("Lea Martinn")]).unwrap();
+    assert_eq!(people("martin").len(), 2);
+    // Read from the cache: the same answer.
+    assert_eq!(people("martin").len(), 2);
+
+    // Merged by hand: one person.
+    core.merge_people("lea martin", "lea martinn").unwrap();
+    assert_eq!(people("martin"), [("lea martin".to_string(), "Léa Martin".to_string())]);
+
+    // Another process adds a meeting with a new guest.
+    let other = Db::open(&path).unwrap();
+    other.insert_meeting(&meeting("m2", 3, "done", false, None)).unwrap();
+    other.set_participants("m2", &[guest("Hugo Roux")]).unwrap();
+    assert_eq!(people("roux"), [("hugo roux".to_string(), "Hugo Roux".to_string())]);
+}

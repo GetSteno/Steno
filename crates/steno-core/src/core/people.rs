@@ -9,8 +9,10 @@ use super::Core;
 use crate::db::{NameSeen, Role};
 use crate::events::CoreEvent;
 use crate::model::{Action, Person, PersonMeeting, PersonRef, PersonSpelling, PersonSummary};
+use crate::text::normalize;
 use anyhow::{Result, bail};
 use std::collections::{BTreeSet, HashMap};
+use std::sync::Arc;
 
 /// Characters of a name or key given to the person commands.
 const MAX_PERSON_CHARS: usize = 200;
@@ -19,7 +21,7 @@ const MAX_FOUND: usize = 20;
 
 /// The key a name is compared by: lowercase, without accents, punctuation as spaces.
 fn name_key(name: &str) -> String {
-    crate::text::normalize(name)
+    normalize(name)
 }
 
 /// A speaker label of the transcript (« Moi », « Eux », « Salle », « Eux-3 »), not a person.
@@ -157,7 +159,59 @@ fn is_late(a: &Action, today: &str) -> bool {
     })
 }
 
+/// One person as the `@` menu scores them (#1116).
+pub(super) struct MenuPerson {
+    /// Their key (spellings merged).
+    pub(super) root: String,
+    pub(super) name: String,
+    /// `normalize(name)`.
+    pub(super) key: String,
+    /// The keys of every spelling of theirs.
+    pub(super) spellings: Vec<String>,
+    /// When the most recent meeting they were seen in started.
+    pub(super) date: Option<String>,
+}
+
 impl Core {
+    /// The people of the `@` menu, most recently seen first. Typing after `@` asks for them at
+    /// every key, and building them reads every name of every meeting (about 27 ms for 5,000
+    /// meetings): they are built once per state of the database (`Db::generation`), so a burst
+    /// of keys reads them once, and any write, here or in another process, builds them again.
+    pub(super) fn menu_people(&self) -> Result<Arc<Vec<MenuPerson>>> {
+        let generation = self.inner.db.generation()?;
+        let mut cache = self.inner.menu_people.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((built_at, people)) = cache.as_ref()
+            && *built_at == generation
+        {
+            return Ok(people.clone());
+        }
+        let people = self.people()?;
+        let mut menu: Vec<MenuPerson> = people
+            .all()
+            .into_iter()
+            .map(|(root, found)| {
+                let name = found.name(root);
+                MenuPerson {
+                    root: root.to_string(),
+                    key: normalize(&name),
+                    name,
+                    spellings: found.forms.keys().map(|k| (*k).to_string()).collect(),
+                    // `all` only gives people seen in a meeting: the most recent one comes first.
+                    date: found.meetings.first().map(|(m, _)| (*m).to_string()),
+                }
+            })
+            .collect();
+        // `date` holds the meeting's id until here.
+        let ids: Vec<String> = menu.iter().filter_map(|p| p.date.clone()).collect();
+        let started: HashMap<String, String> = self.inner.db.meetings_by_ids(&ids)?.into_iter().map(|m| (m.id, m.started_at)).collect();
+        for p in &mut menu {
+            p.date = p.date.take().and_then(|id| started.get(&id).cloned());
+        }
+        let menu = Arc::new(menu);
+        *cache = Some((generation, menu.clone()));
+        Ok(menu)
+    }
+
     pub(super) fn people(&self) -> Result<People> {
         let db = &self.inner.db;
         let seen = db

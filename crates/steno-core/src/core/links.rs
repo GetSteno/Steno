@@ -127,41 +127,29 @@ impl Core {
     /// The people whose name or one of whose spellings matches `query`, as hits (`out_of_project`:
     /// a project was asked for, which a person is never in).
     fn people_hits(&self, query: &LinkQuery, out_of_project: bool) -> Result<Vec<Hit>> {
-        let people = self.people()?;
-        let mut matched: Vec<(String, String, String, String, u8)> = Vec::new();
-        for (root, found) in people.all() {
-            let name = found.name(root);
-            let key = normalize(&name);
-            let Some(typos) = std::iter::once(key.as_str()).chain(found.forms.keys().copied()).filter_map(|k| query.score(k)).min() else {
-                continue;
-            };
-            // `all` only gives people seen in a meeting: the most recent one comes first.
-            let last = found.meetings.first().map(|(m, _)| m.to_string()).unwrap_or_default();
-            matched.push((root.to_string(), name, key, last, typos));
-        }
-        let ids: Vec<String> = matched.iter().map(|(_, _, _, last, _)| last.clone()).collect();
-        let started: HashMap<String, String> = self.inner.db.meetings_by_ids(&ids)?.into_iter().map(|m| (m.id, m.started_at)).collect();
-        Ok(matched
-            .into_iter()
-            .map(|(root, name, key, last, typos)| {
-                let date = started.get(&last).cloned();
-                Hit {
+        let people = self.menu_people()?;
+        Ok(people
+            .iter()
+            .filter_map(|p| {
+                let typos =
+                    std::iter::once(p.key.as_str()).chain(p.spellings.iter().map(String::as_str)).filter_map(|k| query.score(k)).min()?;
+                Some(Hit {
                     first: (out_of_project, typos),
-                    date: timestamp(date.as_deref()),
-                    key,
-                    title: name,
+                    date: timestamp(p.date.as_deref()),
+                    key: p.key.clone(),
+                    title: p.name.clone(),
                     candidate: Candidate {
                         kind: LinkKind::Person,
-                        target: root,
+                        target: p.root.clone(),
                         title: None,
-                        date,
+                        date: p.date.clone(),
                         meeting: None,
                         project_id: None,
                         confidential: false,
                         created_at: None,
                         score: None,
                     },
-                }
+                })
             })
             .collect())
     }

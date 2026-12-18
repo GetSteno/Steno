@@ -358,7 +358,8 @@ propose un message à coller dans le chat de l'appel. Détails dans
   pages de projet les trouvent, et « Exporter en Markdown » en enregistre une dans un fichier. La
   conservation ne supprime jamais les notes ; « Tout supprimer » si. Votre agent lit les notes non
   confidentielles par `steno mcp` (`list_notes`, `get_note`). Enregistrer une note ne refait que ce
-  qui a changé, et le menu `[[` ne lit jamais le texte des notes. La liste des notes en charge 50 à
+  qui a changé, et le menu `[[` ne lit jamais le texte des notes ; le menu `@` lit une fois les personnes de vos
+  réunions, puis à nouveau seulement après un changement. La liste des notes en charge 50 à
   la fois, et la page d'un projet 100, avec « Afficher les notes plus anciennes » ; une recherche
   montre les 200 notes qui correspondent le mieux. Les listes montrent le début de chaque note en
   texte simple, sans ses marques Markdown. Une note est enregistrée 400 ms après la
