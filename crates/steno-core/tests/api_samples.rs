@@ -1020,6 +1020,7 @@ fn nested_samples() -> Value {
         project_id: Some(1),
         no_project: true,
         tag: some("recrutement"),
+        // Never on the wire (`steno mcp` sets it in Rust).
         public_only: true,
         limit: Some(50),
         offset: Some(0),
@@ -1144,16 +1145,17 @@ fn samples() -> Value {
         snippet: full.then(|| "vendredi".into()),
         tags: if full { vec!["à relire".into(), "recrutement".into()] } else { Vec::new() },
     };
-    let hit = |full: bool| SearchHit {
-        meeting_id: "m1".into(),
-        title: full.then(|| "Point Nova".into()),
+    // One hit per kind, each with the fields its kind gives (`model::SearchHit`), and a bare one.
+    let hit = |kind: &str| SearchHit {
+        meeting_id: if kind == "memo" { String::new() } else { "m1".into() },
+        title: (kind != "bare").then(|| "Point Nova".into()),
         started_at: AT.into(),
-        kind: "segment".into(),
+        kind: if kind == "bare" { "report".into() } else { kind.into() },
         snippet: "vendredi".into(),
-        ts: full.then(|| AT.into()),
-        segment_id: full.then_some(1),
-        extract_id: full.then_some(3),
-        memo_id: full.then_some(5),
+        ts: (kind == "segment").then(|| AT.into()),
+        segment_id: matches!(kind, "segment" | "extract").then_some(1),
+        extract_id: (kind == "extract").then_some(3),
+        memo_id: (kind == "memo").then_some(5),
     };
     let connector = Connector {
         id: 1,
@@ -1265,7 +1267,7 @@ fn samples() -> Value {
         "Request": pair(request(true), request(false)),
         "MeetingDetail": pair(detail(true), detail(false)),
         "MeetingContext": pair(context(true), context(false)),
-        "SearchHit": pair(hit(true), hit(false)),
+        "SearchHit": json!([hit("segment"), hit("extract"), hit("memo"), hit("bare")]),
         "Action": pair(action(true), action(false)),
         "ItemSource": pair(item_source(true), item_source(false)),
         "Decision": pair(decision(true), decision(false)),

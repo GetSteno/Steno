@@ -389,7 +389,8 @@ pub(crate) fn call_tool(db: &Db, name: &str, a: &Value) -> Result<Value> {
                 public_only: true,
                 // One more than the page: whether a next page exists.
                 limit: Some(i64::try_from(limit.saturating_add(1))?),
-                offset: Some(i64::try_from(offset)?),
+                // Past what SQLite counts: past the end too, so an empty page rather than an error.
+                offset: Some(i64::try_from(offset).unwrap_or(i64::MAX)),
                 ..Default::default()
             };
             // Summaries: no body is read. Their `first_line` is stored cut to `FIRST_LINE_CHARS`.
@@ -696,6 +697,14 @@ mod tests {
             all["notes"].as_array().unwrap().iter().find(|n| n["id"] == long.id).unwrap()["first_line"].as_str().unwrap().chars().count(),
             FIRST_LINE_CHARS
         );
+        // An offset past the end, even past what SQLite counts, gives an empty last page.
+        for offset in [json!(1000), json!(u64::MAX), json!(u64::MAX.to_string())] {
+            assert_eq!(
+                call_tool(&db, "list_notes", &json!({"offset": offset})).unwrap(),
+                json!({"notes": [], "next_offset": null}),
+                "{offset}"
+            );
+        }
         // The meetings' search never finds a note.
         let search = call_tool(&db, "search_meetings", &json!({"query": "Inès"})).unwrap().to_string();
         assert!(!search.contains("Appeler"), "{search}");

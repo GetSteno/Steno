@@ -1565,8 +1565,6 @@ export function createMockBackend(): Backend {
       .filter((m) => !f.noProject || m.project_id === null)
       .filter((m) => !f.tag || m.tags.some((t) => tagKey(t) === tagKey(f.tag!)))
       .filter((m) => from === null || Date.parse(m.created_at) >= from)
-      // As the core: neither a confidential note nor one filed in a confidential project.
-      .filter((m) => !f.publicOnly || (!m.confidential && !projects.find((p) => p.id === m.project_id)?.confidential))
       .sort((x, y) => y.updated_at.localeCompare(x.updated_at) || y.id - x.id);
     return { list, words };
   };
@@ -2812,13 +2810,18 @@ export function createMockBackend(): Backend {
         correlation: s.correlation ?? null, confidential: !!s.confidential, retention_days: s.retentionDays ?? null,
         agent: s.agent && !(blank(s.agent.search) && blank(s.agent.summary) && blank(s.agent.quick)) ? clone(s.agent) : null,
       });
+      // As the core: `steno://memos` only when notes were made confidential.
+      let notesMade = 0;
       if (p.confidential) {
         for (const m of meetings) if (m.meeting.project_id === p.id) m.meeting.confidential = true;
-        for (const m of memos) if (m.project_id === p.id) m.confidential = true;
+        for (const m of memos) if (m.project_id === p.id && !m.confidential) {
+          m.confidential = true;
+          notesMade++;
+        }
         forgetStatus(p.id);
       }
       emit('steno://meetings', null);
-      emit('steno://memos', MANY_MEMOS);
+      if (notesMade) emit('steno://memos', MANY_MEMOS);
       return clone(p);
     },
     export_project: (a) => {
