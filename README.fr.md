@@ -664,8 +664,8 @@ plus récente plutôt que de supprimer `steno.db`. Le détail est dans `steno.lo
 `logs/`. Leur taille reste bornée : au-delà de 10 Mo, le fichier est renommé en `steno.log.1`
 (ou `update.log.1`), à la place du précédent, au démarrage suivant de Sténo (à la mise à jour
 suivante pour `update.log`). Une action refusée y est écrite sans ce que son message cite (un
-titre, un libellé : `«…»`) : un refus qui nomme un contenu confidentiel ne l'y écrit pas. Plus de détails
-dans le journal (`RUST_LOG=debug`) et toutes les
+titre, un libellé : `«…»`) : un refus qui nomme un contenu confidentiel ne l'y écrit pas. Plus
+de détails dans le journal (`RUST_LOG=debug`) et toutes les
 autres variables d'environnement lues par Sténo :
 [`docs/environment-variables.md`](docs/environment-variables.md) (en anglais).
 
