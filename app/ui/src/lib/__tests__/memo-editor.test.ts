@@ -473,6 +473,12 @@ describe('Note editor, title and project', () => {
     titleField().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true, cancelable: true }));
     flushSync();
     expect(document.activeElement).toBe(titleField());
+    // WebKit's order: the composition ends, then its Enter comes, `isComposing` false.
+    titleField().dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: '日本' }));
+    titleField().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    flushSync();
+    expect(document.activeElement).toBe(titleField());
+    await vi.advanceTimersByTimeAsync(0);
     const enter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
     titleField().dispatchEvent(enter);
     flushSync();

@@ -19,6 +19,7 @@
   import MemoTags from '../../lib/components/MemoTags.svelte';
   import NoteEditor from '../../lib/components/NoteEditor.svelte';
   import FormatBar from '../../lib/components/FormatBar.svelte';
+  import { composing } from '../../lib/composition';
   import type { EditorView } from '@codemirror/view';
 
   /**
@@ -431,8 +432,8 @@
   ]);
 
   function titleKeydown(e: KeyboardEvent) {
-    // Enter in the title goes on to the body.
-    if (e.key === 'Enter' && !e.isComposing) {
+    // Enter in the title goes on to the body (not the one that confirms an input method's text).
+    if (e.key === 'Enter' && !composing(e)) {
       e.preventDefault();
       bodyEditor?.focus();
     }

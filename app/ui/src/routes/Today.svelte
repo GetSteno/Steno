@@ -13,6 +13,7 @@
   import { refocusList, toastError } from '../lib/ui.svelte';
   import { live } from '../lib/live.svelte';
   import { homeDraft } from '../lib/homeDraft.svelte';
+  import { composing } from '../lib/composition';
   import Icon from '../lib/components/Icon.svelte';
   import { i18n, t, tn } from '../lib/i18n.svelte';
 
@@ -151,12 +152,13 @@
   // --- Capture field --- (its draft outlives the page: `homeDraft`)
   let busy = false;
   async function captureKeydown(e: KeyboardEvent) {
+    // Enter or Escape that ends an input method's composition only confirms or cancels it.
+    if (composing(e)) return;
     if (e.key === 'Escape') {
       homeDraft.text = '';
       return;
     }
-    // Enter that ends an IME composition only confirms the characters.
-    if (e.key !== 'Enter' || e.isComposing || busy) return;
+    if (e.key !== 'Enter' || busy) return;
     e.preventDefault();
     const body = homeDraft.text.trim();
     if (!body) {

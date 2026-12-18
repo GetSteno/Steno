@@ -15,6 +15,8 @@ import {
 import { tags } from '@lezer/highlight';
 import type { SyntaxNode } from '@lezer/common';
 import { t } from '../i18n.svelte';
+import { modKey } from '../platform';
+import { plainLine, READ_CHARS } from '../plainLine';
 import type { ScannedReference } from '../references';
 import { chipTheme, referenceChip, referencesChanged, referencesIn } from './references';
 
@@ -63,6 +65,11 @@ class CheckboxWidget extends WidgetType {
     box.className = 'cm-task';
     box.checked = this.checked;
     box.setAttribute('aria-label', this.label);
+    // Not a tab stop (the editor's content is the only one): the keyboard ticks it with Mod-Enter
+    // on its line (`toggleTasks`).
+    box.tabIndex = -1;
+    box.setAttribute('aria-keyshortcuts', modKey === '⌘' ? 'Meta+Enter' : 'Control+Enter');
+    box.title = t('Cocher ou décocher ({key})', { key: `${modKey}↵` });
     // Keep the cursor where it is: the editor never sees the press.
     box.addEventListener('mousedown', (e) => e.preventDefault());
     // A click (or Space on the focused box) edits the text; the box redraws from it.
@@ -242,7 +249,9 @@ export function previewDecorations(
           case 'TaskMarker':
             if (!raw(n.from, n.to)) {
               const checked = doc.sliceString(n.from + 1, n.from + 2) !== ' ';
-              const label = doc.sliceString(n.to, doc.lineAt(n.from).to).trim();
+              // Named after its task as read, without marks or addresses; a long line is read in part.
+              const end = Math.min(doc.lineAt(n.from).to, n.to + 2 * READ_CHARS);
+              const label = plainLine(doc.sliceString(n.to, end));
               replace(n.from, n.to, Decoration.replace({ widget: new CheckboxWidget(checked, label || t('Tâche')) }));
             }
             return;

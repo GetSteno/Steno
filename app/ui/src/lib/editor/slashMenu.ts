@@ -1,4 +1,5 @@
-// The `/` menu: typing `/` at the start of a line lists the blocks that can be inserted.
+// The `/` menu: typing `/` at the start of a line lists the blocks that can be inserted (not in
+// code, where a `/` is text).
 // Built on CodeMirror's autocompletion; its Escape binding (`closeCompletion`) closes the menu
 // and prevents the event, so app-level Escape handlers see `defaultPrevented`.
 import type { Completion, CompletionContext, CompletionResult } from '@codemirror/autocomplete';
@@ -6,6 +7,7 @@ import type { EditorView } from '@codemirror/view';
 import { t } from '../i18n.svelte';
 import { noteAutocomplete } from './completion';
 import { insertCodeBlock, insertDivider, insertTable, setBlock, type StateCommand } from './format';
+import { CODE, insideNode } from './syntax';
 
 const LINE = /^\s*\/([\p{L}\d]*)$/u;
 /** How far into a line, in UTF-16 units, the `/` menu still opens. */
@@ -51,7 +53,7 @@ export function slashSource(ctx: CompletionContext): CompletionResult | null {
   // Only near the start of a line: a long line is never sliced on a keystroke.
   if (ctx.pos - line.from > SLASH_SCAN) return null;
   const m = LINE.exec(ctx.state.sliceDoc(line.from, ctx.pos));
-  if (!m) return null;
+  if (!m || insideNode(ctx.state, ctx.pos, CODE)) return null;
   const query = fold(m[1]);
   const options = ITEMS.map((i) => ({ label: i.label(), command: i.command }))
     .filter((i) => matches(i.label, query))

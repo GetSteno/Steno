@@ -3,7 +3,7 @@ import { undo } from '@codemirror/commands';
 import { ensureSyntaxTree, Language, syntaxTree, syntaxTreeAvailable } from '@codemirror/language';
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { EditorState } from '@codemirror/state';
-import { EditorView } from '@codemirror/view';
+import { EditorView, runScopeHandlers } from '@codemirror/view';
 import { createNoteEditor } from '../editor/noteEditor';
 import { LONG_BLOCK, SPLIT_MAX_LINES, noteMarkdown, parseToEnd, startsBlock } from '../editor/noteMarkdown';
 import { previewDecorations, SAFE_LINK } from '../editor/livePreview';
@@ -159,6 +159,58 @@ describe('live preview', () => {
     const v = await make(doc, doc.length);
     const names = [...v.contentDOM.querySelectorAll('input[type="checkbox"]')].map((b) => b.getAttribute('aria-label'));
     expect(names).toEqual(['relire', 'Tâche']);
+  });
+
+  it('names a checkbox after its task as read, without marks nor addresses, and says how to tick it', async () => {
+    const doc = '- [x] relire **vite** [Budget *Cygne*](steno:note/4) et [la doc](https://exemple.org)\n\nfin';
+    const v = await make(doc, doc.length);
+    const box = v.contentDOM.querySelector<HTMLInputElement>('input[type="checkbox"]');
+    expect(box?.getAttribute('aria-label')).toBe('relire vite Budget Cygne et la doc');
+    expect(box?.checked).toBe(true);
+    expect(box?.tabIndex).toBe(-1);
+    expect(box?.getAttribute('aria-keyshortcuts')).toMatch(/^(Meta|Control)\+Enter$/);
+    // A 1 MiB task line is named from its start.
+    const long = `- [ ] ${'a'.repeat(1 << 20)}`;
+    const state = EditorState.create({ doc: long, extensions: [noteMarkdown] });
+    ensureSyntaxTree(state, 100);
+    const slice = vi.spyOn(state, 'sliceDoc');
+    const spy = vi.spyOn(state.doc, 'sliceString');
+    previewDecorations(state, [{ from: 0, to: 100 }], false);
+    const read = [...slice.mock.calls, ...spy.mock.calls].map(([a = 0, b = long.length]) => b - a);
+    expect(Math.max(0, ...read)).toBeLessThan(20_000);
+  });
+
+  it('ticks and unticks the box of the cursor line with Mod-Enter, one undo step each', async () => {
+    const doc = '- [ ] relire\n\nfin';
+    const v = await make(doc, 4);
+    // CodeMirror's Mod follows `navigator.platform` (jsdom's is not a Mac's).
+    const mac = /Mac/.test(navigator.platform);
+    const modEnter = () =>
+      runScopeHandlers(v, new KeyboardEvent('keydown', { key: 'Enter', metaKey: mac, ctrlKey: !mac }), 'editor');
+    expect(modEnter()).toBe(true);
+    expect(v.state.doc.toString()).toBe('- [x] relire\n\nfin');
+    expect(modEnter()).toBe(true);
+    expect(v.state.doc.toString()).toBe(doc);
+    undo(v);
+    expect(v.state.doc.toString()).toBe('- [x] relire\n\nfin');
+    // Elsewhere, Mod-Enter keeps its default: a new line below.
+    v.dispatch({ selection: { anchor: doc.length } });
+    modEnter();
+    expect(v.state.doc.toString()).toBe('- [x] relire\n\nfin\n');
+  });
+
+  it('Tab nests a numbered item, Shift-Tab brings it back', async () => {
+    const doc = '1. a\n2. b';
+    const v = await make(doc, doc.length);
+    const key = (key: string, shiftKey = false) => runScopeHandlers(v, new KeyboardEvent('keydown', { key, shiftKey }), 'editor');
+    expect(key('Tab')).toBe(true);
+    expect(v.state.doc.toString()).toBe('1. a\n   2. b');
+    expect(key('Tab', true)).toBe(true);
+    expect(v.state.doc.toString()).toBe(doc);
+    // Any other line: the indent unit, as before.
+    v.dispatch({ changes: { from: 0, insert: 'texte\n\n' }, selection: { anchor: 2 } });
+    key('Tab');
+    expect(v.state.doc.toString().startsWith('  texte')).toBe(true);
   });
 
   it('strips the angle brackets around a link destination', async () => {

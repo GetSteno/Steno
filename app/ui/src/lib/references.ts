@@ -356,19 +356,147 @@ function fenceClose(line: string, fence: Fence): boolean {
   return end - at >= fence.run && ONLY_WHITESPACE.test(line.slice(end));
 }
 
-/** The references of a text, in document order. Fenced code blocks and inline code are skipped. */
+/**
+ * A block that holds other blocks, as far as fences need (the core's `Container`): a quote (`0`),
+ * or a list item and the width a line needs in front of it to stay in that item.
+ */
+type Container = number;
+const QUOTE: Container = 0;
+
+/** Containers read on one line at most: past them, the rest of the line is text. */
+const MAX_CONTAINERS = 32;
+
+/** Spaces at `at`, counting at most `max`. */
+function spaces(line: string, at: number, max: number): number {
+  let n = 0;
+  while (n < max && line.charCodeAt(at + n) === 0x20) n++;
+  return n;
+}
+
+/** Whether `line` from `from` is a thematic break (`---`, `* * *`), which is not a list item. */
+function thematicBreak(line: string, from: number): boolean {
+  const indent = spaces(line, from, 4);
+  const at = from + indent;
+  const c = line.charCodeAt(at);
+  if (indent > 3 || (c !== 0x2d && c !== 0x2a && c !== 0x5f)) return false;
+  let n = 0;
+  for (let i = at; i < line.length; i++) {
+    const b = line.charCodeAt(i);
+    if (b === c) n++;
+    else if (b !== 0x20 && b !== 0x09) return false;
+  }
+  return n >= 3;
+}
+
+/** Whether `line` from `at` is only Rust's `u8::is_ascii_whitespace` (space, tab, LF, FF, CR). */
+function blankFrom(line: string, at: number): boolean {
+  for (let i = at; i < line.length; i++) {
+    const c = line.charCodeAt(i);
+    if (c !== 0x20 && c !== 0x09 && c !== 0x0a && c !== 0x0c && c !== 0x0d) return false;
+  }
+  return true;
+}
+
+/**
+ * Goes through the line's part of `containers`: a quote needs its `>`, a list item its width in
+ * spaces (or a blank line). Returns how many of them the line continues and where they end.
+ */
+function continueContainers(line: string, containers: readonly Container[]): [number, number] {
+  let at = 0;
+  for (let k = 0; k < containers.length; k++) {
+    const width = containers[k];
+    if (width === QUOTE) {
+      const p = at + spaces(line, at, 3);
+      if (line.charCodeAt(p) !== 0x3e) return [k, at];
+      at = p + 1;
+      if (line.charCodeAt(at) === 0x20) at++;
+    } else if (spaces(line, at, width) === width) at += width;
+    else if (blankFrom(line, at)) at = line.length;
+    else return [k, at];
+  }
+  return [containers.length, at];
+}
+
+/**
+ * Reads the quote marks and list markers that open new containers from `at`, pushes them on
+ * `stack`, and returns where the line's content starts.
+ */
+function openContainers(line: string, at: number, stack: Container[]): number {
+  while (stack.length < MAX_CONTAINERS) {
+    const indent = spaces(line, at, 4);
+    const p = at + indent;
+    if (indent > 3) break;
+    const c = line.charCodeAt(p);
+    if (c === 0x3e) {
+      stack.push(QUOTE);
+      at = p + 1;
+      if (line.charCodeAt(at) === 0x20) at++;
+      continue;
+    }
+    let marker = 0;
+    if (c === 0x2d || c === 0x2a || c === 0x2b) marker = 1;
+    else {
+      let digits = 0;
+      while (digits < 10 && line.charCodeAt(p + digits) >= 0x30 && line.charCodeAt(p + digits) <= 0x39) digits++;
+      const end = line.charCodeAt(p + digits);
+      if (digits >= 1 && digits <= 9 && (end === 0x2e || end === 0x29)) marker = digits + 1;
+    }
+    if (marker === 0 || thematicBreak(line, at)) break;
+    const after = p + marker;
+    const gap = spaces(line, after, 5);
+    let width: number;
+    let next: number;
+    if (after === line.length) [width, next] = [indent + marker + 1, after];
+    else if (gap === 0) break;
+    else if (gap <= 4) [width, next] = [indent + marker + gap, after + gap];
+    // Five spaces or more: the item's content is an indented code block.
+    else [width, next] = [indent + marker + 1, after + 1];
+    stack.push(width);
+    at = next;
+  }
+  return at;
+}
+
+/**
+ * The references of a text, in document order. Fenced code blocks and inline code are skipped,
+ * including a fence inside a quote or a list item (as the core's `references`).
+ */
 export function scanReferences(text: string): ScannedReference[] {
   const out: ScannedReference[] = [];
-  let fence: Fence | null = null;
+  let fence: { fence: Fence; containers: Container[] } | null = null;
+  // The containers the last line left open, outside fences.
+  let stack: Container[] = [];
   for (let start = 0; start <= text.length; ) {
     const nl = text.indexOf('\n', start);
     const end = nl < 0 ? text.length : nl;
     const line = text.slice(start, end);
+    let at: number | null = null;
+    let code = false;
     if (fence) {
-      if (fenceClose(line, fence)) fence = null;
-    } else {
-      fence = fenceOpen(line);
-      if (!fence) for (const r of scanLine(line, start)) out.push(r);
+      const [k, after] = continueContainers(line, fence.containers);
+      if (k === fence.containers.length) {
+        code = true;
+        if (fenceClose(line.slice(after), fence.fence)) {
+          stack = fence.containers.slice();
+          fence = null;
+        }
+      } else {
+        // A container ended: so did the fence. The line is read as any other.
+        stack = fence.containers.slice(0, k);
+        at = after;
+        fence = null;
+      }
+    }
+    if (!code) {
+      if (at === null) {
+        const [k, after] = continueContainers(line, stack);
+        stack.length = k;
+        at = after;
+      }
+      at = openContainers(line, at, stack);
+      const f = fenceOpen(line.slice(at));
+      if (f) fence = { fence: f, containers: stack.slice() };
+      else for (const r of scanLine(line, start)) out.push(r);
     }
     if (nl < 0) break;
     start = nl + 1;

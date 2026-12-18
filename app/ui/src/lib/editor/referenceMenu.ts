@@ -14,7 +14,6 @@ import {
   type CompletionResult,
   type CompletionSource,
 } from '@codemirror/autocomplete';
-import { syntaxTree } from '@codemirror/language';
 import { Prec, StateEffect, StateField, type EditorState, type Extension } from '@codemirror/state';
 import { ViewPlugin, keymap, showTooltip, type Command, type EditorView, type Tooltip, type TooltipView } from '@codemirror/view';
 import { t } from '../i18n.svelte';
@@ -22,6 +21,7 @@ import { LINK_KINDS, formatAddress, titleLabel } from '../references';
 import type { LinkKind, LinkTarget } from '../types';
 import { FIND_LIMIT, TRIGGER_SCAN, narrowTargets } from './linkMatch';
 import { ICONS, dayMonth, icon, kindLabel, referencesIn, type ReferenceHost } from './references';
+import { CODE, insideNode } from './syntax';
 
 /** Where a reference is being typed: `[[` or `@`, its position and the text typed after it. */
 export type Trigger = { mark: '[[' | '@'; from: number; query: string };
@@ -33,15 +33,7 @@ const WIKI = /\[\[([^\[\]()\n]{0,60})$/;
 const MENTION = /(?:^|[\s(])@((?:[^\s@\[\]()][^@\[\]()\n]{0,59})?)$/u;
 
 /** No menu inside code, links, images and bare addresses. */
-const NO_MENU = new Set(['InlineCode', 'FencedCode', 'CodeBlock', 'Link', 'Image', 'URL']);
-
-type SyntaxNode = ReturnType<ReturnType<typeof syntaxTree>['resolveInner']>;
-
-function insideNoMenu(state: EditorState, pos: number): boolean {
-  for (let n: SyntaxNode | null = syntaxTree(state).resolveInner(pos, -1); n; n = n.parent)
-    if (NO_MENU.has(n.name)) return true;
-  return false;
-}
+const NO_MENU: ReadonlySet<string> = new Set([...CODE, 'Link', 'Image', 'URL']);
 
 /**
  * The reference being typed just before `pos`, or `null`. Reads at most `TRIGGER_SCAN` units
@@ -63,7 +55,7 @@ export function referenceTrigger(state: EditorState, pos: number): Trigger | nul
       mention?.index === 0 && before[0] === '@' && start > line.from && !/[\s(]/u.test(state.sliceDoc(start - 1, start));
     if (mention && !cut) trigger = { mark: '@', from: pos - mention[1].length - 1, query: mention[1] };
   }
-  if (!trigger || insideNoMenu(state, pos)) return null;
+  if (!trigger || insideNode(state, pos, NO_MENU)) return null;
   // Editing the label of a reference that is already there (read as the chips read it).
   if (referencesIn(state, [{ from: pos, to: pos }]).some((r) => r.from < pos && pos < r.to)) return null;
   return trigger;

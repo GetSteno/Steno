@@ -336,23 +336,154 @@ fn scan_line(line: &str, line_start: usize, out: &mut Vec<Reference>) {
     });
 }
 
-/// The references of a body, in document order. Fenced code blocks and inline code are skipped.
+/// A block that holds other blocks, as far as fences need: a quote, or a list item and the width
+/// a line needs in front of it to stay in that item.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Container {
+    Quote,
+    Item(usize),
+}
+
+/// Containers read on one line at most: past them, the rest of the line is text.
+const MAX_CONTAINERS: usize = 32;
+
+/// Spaces at `at`, counting at most `max`.
+fn spaces(line: &[u8], at: usize, max: usize) -> usize {
+    line.get(at..).unwrap_or_default().iter().take(max).take_while(|&&b| b == b' ').count()
+}
+
+/// Whether `line` is a thematic break (`---`, `* * *`), which is not a list item.
+fn thematic_break(line: &[u8]) -> bool {
+    let at = spaces(line, 0, 4);
+    let Some(&c) = line.get(at) else { return false };
+    if at > 3 || !matches!(c, b'-' | b'*' | b'_') {
+        return false;
+    }
+    let mut n = 0;
+    for &b in &line[at..] {
+        match b {
+            b' ' | b'\t' => {}
+            _ if b == c => n += 1,
+            _ => return false,
+        }
+    }
+    n >= 3
+}
+
+/// Goes through the line's part of `containers`: a quote needs its `>`, a list item its width in
+/// spaces (or a blank line). Returns how many of them the line continues and where they end.
+fn continue_containers(line: &[u8], containers: &[Container]) -> (usize, usize) {
+    let mut at = 0;
+    for (k, c) in containers.iter().enumerate() {
+        match *c {
+            Container::Quote => {
+                let p = at + spaces(line, at, 3);
+                if line.get(p) != Some(&b'>') {
+                    return (k, at);
+                }
+                at = p + 1;
+                if line.get(at) == Some(&b' ') {
+                    at += 1;
+                }
+            }
+            Container::Item(width) => {
+                if spaces(line, at, width) == width {
+                    at += width;
+                } else if line[at..].iter().all(u8::is_ascii_whitespace) {
+                    at = line.len();
+                } else {
+                    return (k, at);
+                }
+            }
+        }
+    }
+    (containers.len(), at)
+}
+
+/// Reads the quote marks and list markers that open new containers from `at`, pushes them on
+/// `stack`, and returns where the line's content starts.
+fn open_containers(line: &[u8], mut at: usize, stack: &mut Vec<Container>) -> usize {
+    while stack.len() < MAX_CONTAINERS {
+        let indent = spaces(line, at, 4);
+        let p = at + indent;
+        if indent > 3 {
+            break;
+        }
+        if line.get(p) == Some(&b'>') {
+            stack.push(Container::Quote);
+            at = p + 1;
+            if line.get(at) == Some(&b' ') {
+                at += 1;
+            }
+            continue;
+        }
+        let marker = match line.get(p) {
+            Some(b'-' | b'*' | b'+') => 1,
+            _ => {
+                let digits = line.get(p..).unwrap_or_default().iter().take(10).take_while(|b| b.is_ascii_digit()).count();
+                if (1..=9).contains(&digits) && matches!(line.get(p + digits), Some(b'.' | b')')) { digits + 1 } else { 0 }
+            }
+        };
+        if marker == 0 || thematic_break(&line[at..]) {
+            break;
+        }
+        let after = p + marker;
+        let gap = spaces(line, after, 5);
+        let (width, next) = match gap {
+            _ if after == line.len() => (indent + marker + 1, after),
+            0 => break,
+            1..=4 => (indent + marker + gap, after + gap),
+            // Five spaces or more: the item's content is an indented code block.
+            _ => (indent + marker + 1, after + 1),
+        };
+        stack.push(Container::Item(width));
+        at = next;
+    }
+    at
+}
+
+/// A fenced code block being read: its fence, and the containers it sits in.
+struct Fence {
+    fence: (u8, usize),
+    containers: Vec<Container>,
+}
+
+/// The references of a body, in document order. Fenced code blocks and inline code are skipped,
+/// including a fence inside a quote or a list item (as far as `Container` follows them).
 pub(crate) fn references(body: &str) -> Vec<Reference> {
     let mut out = Vec::new();
-    let mut fence: Option<(u8, usize)> = None;
+    let mut fence: Option<Fence> = None;
+    // The containers the last line left open, outside fences.
+    let mut stack: Vec<Container> = Vec::new();
     let mut offset = 0;
     for raw in body.split_inclusive('\n') {
         let line = raw.strip_suffix('\n').unwrap_or(raw);
-        match fence {
-            Some(f) => {
-                if fence_close(line, f) {
+        let bytes = line.as_bytes();
+        let mut from_containers = None;
+        if let Some(f) = &fence {
+            let (k, at) = continue_containers(bytes, &f.containers);
+            if k == f.containers.len() {
+                if fence_close(&line[at..], f.fence) {
+                    stack.clone_from(&f.containers);
                     fence = None;
                 }
+                offset += raw.len();
+                continue;
             }
-            None => match fence_open(line) {
-                Some(f) => fence = Some(f),
-                None => scan_line(line, offset, &mut out),
-            },
+            // A container ended: so did the fence. The line is read as any other.
+            stack = f.containers[..k].to_vec();
+            from_containers = Some(at);
+            fence = None;
+        }
+        let at = from_containers.unwrap_or_else(|| {
+            let (k, at) = continue_containers(bytes, &stack);
+            stack.truncate(k);
+            at
+        });
+        let at = open_containers(bytes, at, &mut stack);
+        match fence_open(&line[at..]) {
+            Some(f) => fence = Some(Fence { fence: f, containers: stack.clone() }),
+            None => scan_line(line, offset, &mut out),
         }
         offset += raw.len();
     }
@@ -504,6 +635,22 @@ mod tests {
         assert_eq!(search_text(&body), body);
         // A quadratic scan of 1 MiB takes minutes: the budget only has to tell that apart from a
         // slow debug build on a CI runner.
+        assert!(started.elapsed() < std::time::Duration::from_secs(10), "{:?}", started.elapsed());
+    }
+
+    #[test]
+    fn fences_in_containers_stay_fast() {
+        let started = std::time::Instant::now();
+        let size = 1 << 20;
+        // A fence inside 32 nested containers that never closes, over 1 MiB of code lines; then
+        // 1 MiB of blank lines under deep list items, and a 1 MiB line of list markers.
+        let line = "  ".repeat(31) + "> [a](steno:note/1)\n";
+        let body = "- ".repeat(31) + "> ```\n" + &line.repeat(size / line.len());
+        assert!(references(&body).is_empty());
+        let body = "- ".repeat(32) + "x\n" + &"\n".repeat(size) + "```\n[a](steno:note/1)";
+        assert!(references(&body).is_empty());
+        let body = "- ".repeat(size / 2) + "x\n```\n[a](steno:note/1)";
+        assert!(references(&body).is_empty());
         assert!(started.elapsed() < std::time::Duration::from_secs(10), "{:?}", started.elapsed());
     }
 
