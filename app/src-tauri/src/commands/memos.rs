@@ -1,10 +1,10 @@
 //! Notes outside meetings (`memos`, issue #1081): the user's own notes, main window only.
 
-use super::{CodedError, R, coded, er, main_window_only};
+use super::{CodedError, R, coded, e, er, main_window_only};
 use crate::AppState;
 use steno_core::core::MemoInput;
-use steno_core::model::{BacklinkPage, LinkKind, LinkRef, LinkTarget, Memo, MemoCursor, MemoFilter, MemoPage, MemoSummary, ResolvedLink};
-use tauri::State;
+use steno_core::model::{BacklinkPage, LinkKind, LinkRef, LinkTarget, Memo, MemoCursor, MemoFile, MemoFilesUsage, MemoFilter, MemoPage, MemoSummary, ResolvedLink};
+use tauri::{AppHandle, State};
 
 #[tauri::command(async)]
 pub(crate) fn list_memos(window: tauri::WebviewWindow, st: State<'_, AppState>, filter: Option<MemoFilter>) -> R<Vec<Memo>> {
@@ -80,6 +80,111 @@ pub(crate) fn delete_memo(window: tauri::WebviewWindow, st: State<'_, AppState>,
 pub(crate) fn set_memo_tags(window: tauri::WebviewWindow, st: State<'_, AppState>, id: i64, tags: Vec<String>) -> R<Vec<String>> {
     main_window_only(&window)?;
     st.core.set_memo_tags(id, &tags).map_err(er)
+}
+
+/// The files attached to a note (#1095), in the order they were added.
+#[tauri::command(async)]
+pub(crate) fn list_memo_files(window: tauri::WebviewWindow, st: State<'_, AppState>, memo_id: i64) -> R<Vec<MemoFile>> {
+    main_window_only(&window)?;
+    st.core.list_memo_files(memo_id).map_err(er)
+}
+
+/// Attaches a file sent by the interface (content in base64, 20 MB at most); decoded, hashed,
+/// stored and its text extracted off the main thread.
+#[tauri::command]
+pub(crate) async fn add_memo_file(
+    window: tauri::WebviewWindow,
+    st: State<'_, AppState>,
+    memo_id: i64,
+    name: String,
+    data_base64: String,
+) -> R<MemoFile> {
+    main_window_only(&window)?;
+    let core = st.core.clone();
+    tauri::async_runtime::spawn_blocking(move || core.add_memo_file(memo_id, &name, &data_base64))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(er)
+}
+
+/// Attaches the file at `path` (a file dropped on the note: Tauri gives its path), read by the core
+/// off the main thread.
+#[tauri::command]
+pub(crate) async fn add_memo_file_path(window: tauri::WebviewWindow, st: State<'_, AppState>, memo_id: i64, path: String) -> R<MemoFile> {
+    main_window_only(&window)?;
+    let core = st.core.clone();
+    tauri::async_runtime::spawn_blocking(move || core.add_memo_file_path(memo_id, &path)).await.map_err(|e| e.to_string())?.map_err(er)
+}
+
+#[tauri::command]
+pub(crate) async fn delete_memo_file(window: tauri::WebviewWindow, st: State<'_, AppState>, id: i64) -> R<()> {
+    main_window_only(&window)?;
+    let core = st.core.clone();
+    tauri::async_runtime::spawn_blocking(move || core.delete_memo_file(id)).await.map_err(|e| e.to_string())?.map_err(er)
+}
+
+/// The "Save as…" window, named after the attachment, then a copy written by the core: where it
+/// was written, or null if cancelled. The path is chosen by the user in that window, never given by
+/// the interface.
+#[tauri::command]
+pub(crate) async fn save_memo_file(window: tauri::WebviewWindow, app: AppHandle, st: State<'_, AppState>, id: i64) -> R<Option<String>> {
+    main_window_only(&window)?;
+    let name = st.core.memo_file(id).map_err(er)?.name;
+    let title = steno_core::i18n::tr(st.core.settings().lang(), "Enregistrer la pièce jointe", "Save the attachment");
+    let Some(path) = save_dialog(&app, title, &name).await? else { return Ok(None) };
+    let (core, target) = (st.core.clone(), path.clone());
+    tauri::async_runtime::spawn_blocking(move || core.save_memo_file(id, &target)).await.map_err(|e| e.to_string())?.map_err(er)?;
+    Ok(Some(path.display().to_string()))
+}
+
+/// Opens an attachment in the system's default app: the core writes a temporary copy (private
+/// folder, cleaned name, documents and media only), opened here from Rust (the interface's opener
+/// only opens web links). The copies are removed when Sténo quits.
+#[tauri::command]
+pub(crate) async fn open_memo_file(window: tauri::WebviewWindow, app: AppHandle, st: State<'_, AppState>, id: i64) -> R<()> {
+    main_window_only(&window)?;
+    use tauri_plugin_opener::OpenerExt;
+    let core = st.core.clone();
+    let copy =
+        tauri::async_runtime::spawn_blocking(move || core.memo_file_copy_to_open(id)).await.map_err(|e| e.to_string())?.map_err(er)?;
+    app.opener().open_path(copy.display().to_string(), None::<&str>).map_err(e)
+}
+
+/// The "Save as…" window, then the note and its attachments written by the core as a `.zip`
+/// (`<title>.md` and `files/<name>`): where it was written, or null if cancelled.
+#[tauri::command]
+pub(crate) async fn save_memo_archive(window: tauri::WebviewWindow, app: AppHandle, st: State<'_, AppState>, id: i64) -> R<Option<String>> {
+    main_window_only(&window)?;
+    let name = st.core.memo_archive_name(id).map_err(er)?;
+    let title =
+        steno_core::i18n::tr(st.core.settings().lang(), "Exporter la note et ses pièces jointes", "Export the note and its attachments");
+    let Some(path) = save_dialog(&app, title, &name).await? else { return Ok(None) };
+    let (core, target) = (st.core.clone(), path.clone());
+    tauri::async_runtime::spawn_blocking(move || core.save_memo_archive(id, &target)).await.map_err(|e| e.to_string())?.map_err(er)?;
+    Ok(Some(path.display().to_string()))
+}
+
+/// Space the attached files take on disk, read off the main thread.
+#[tauri::command]
+pub(crate) async fn memo_files_usage(window: tauri::WebviewWindow, st: State<'_, AppState>) -> R<MemoFilesUsage> {
+    main_window_only(&window)?;
+    let core = st.core.clone();
+    tauri::async_runtime::spawn_blocking(move || core.memo_files_usage()).await.map_err(|e| e.to_string())?.map_err(er)
+}
+
+/// A "Save as…" window titled `title`, proposing `name` in the Downloads folder: the path chosen,
+/// `None` if cancelled.
+async fn save_dialog(app: &AppHandle, title: String, name: &str) -> R<Option<std::path::PathBuf>> {
+    use tauri_plugin_dialog::DialogExt;
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    let mut dialog = app.dialog().file().set_title(title).set_file_name(name);
+    if let Some(dl) = dirs::download_dir().filter(|d| d.is_dir()) {
+        dialog = dialog.set_directory(dl);
+    }
+    dialog.save_file(move |f| {
+        let _ = tx.send(f);
+    });
+    Ok(rx.await.map_err(e)?.and_then(|p| p.into_path().ok()))
 }
 
 /// What a note can cite whose title matches `query` (the `[[` and `@` autocomplete).

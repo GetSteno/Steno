@@ -120,7 +120,7 @@ impl Core {
     /// Tells the lists that the note `id` changed (`steno://memos`), with its summary as stored
     /// now, the writer's `write_id` and whether what it cites changed; that several notes did if
     /// it cannot be read (deleted meanwhile).
-    fn emit_memo(&self, id: i64, change: MemoChangeKind, write_id: Option<i64>, links_changed: bool) {
+    pub(crate) fn emit_memo(&self, id: i64, change: MemoChangeKind, write_id: Option<i64>, links_changed: bool) {
         let changed = match self.inner.db.memo_summary(id) {
             Ok(Some(memo)) => MemosChanged { write_id, links_changed, ..MemosChanged::one(memo, change) },
             Ok(None) => MemosChanged::many(),
@@ -176,7 +176,8 @@ impl Core {
         Ok(summary)
     }
 
-    /// Deletes a note and its tags, and marks the backups outdated (as deleting a meeting does):
+    /// Deletes a note, its tags and its attachments (their files removed at once when no other
+    /// attachment has the same content), and marks the backups outdated (as deleting a meeting does):
     /// within a minute none of them still holds the note, pre-migration copies included (#1150).
     /// A note emptied and left by its editor is deleted here too, and its earlier text goes the
     /// same way.
@@ -185,9 +186,9 @@ impl Core {
     ///
     /// Refused for an unknown note.
     pub fn delete_memo(&self, id: i64) -> Result<()> {
-        if !self.inner.db.delete_memo(id)? {
-            bail!("note introuvable");
-        }
+        let Some(files) = self.inner.db.delete_memo_with_files(id)? else { bail!("note introuvable") };
+        // Its attachments went with it: their files are removed unless another note has the same.
+        crate::memo_files::release(&self.inner.db, &files);
         crate::maintenance::backups_outdated(&self.inner.db);
         self.inner.emit(CoreEvent::Memos(MemosChanged::deleted(id)));
         Ok(())

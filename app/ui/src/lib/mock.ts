@@ -5,7 +5,7 @@ import { checkShortcut, SHORTCUT_IDS, SHORTCUT_REFUSAL } from './shortcuts';
 import type { Backend, Unlisten } from './api';
 import type {
   Action, ActionFilter, DoctorItem, EventMap, EventName, LiveState, Meeting, MeetingAudio, MeetingDetail,
-  MeetingFilter, MeetingSummary, Memo, MemoFilter, MemoPage, MemoSummary, MemosChanged, Note, Repo, Request, SearchHit, Segment, Settings,
+  MeetingFilter, MeetingSummary, Memo, MemoFile, MemoFilesUsage, MemoFilter, MemoPage, MemoSummary, MemosChanged, Note, Repo, Request, SearchHit, Segment, Settings,
   PermissionKind, PermissionValue, VariantCheck, WakeCheck, WakeDetect,
   ContextFile, MeetingContext, ReportTemplate, SkillStatus, UpdateStatus, Participant, UpcomingEvent,
   ProjectDetail, ProjectFile, ProjectReport, ProjectSuggestion, ProjectSummary, LocalDownload, LocalModelStatus,
@@ -1482,6 +1482,34 @@ export function createMockBackend(): Backend {
     if (!m) throw 'Note introuvable.';
     return m;
   };
+  // --- Files attached to notes (#1095), as the core keeps them: content by SHA-256 (here: the base64 itself) ---
+  type MockMemoFile = MemoFile & { data: string; text: string };
+  let memoFiles: MockMemoFile[] = [];
+  let nextMemoFileId = 1;
+  const MEMO_FILE_MAX_BYTES = 20 * 1024 * 1024;
+  /** As `inbound::file_name::checked`: the last part of a path, control and invisible characters out, spaces and dots trimmed. */
+  const memoFileName = (v: unknown) => {
+    const last = String(v ?? '').split(/[/\\]/).pop() ?? '';
+    const name = last.replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g, '').replace(/[\u0000-\u001f\u007f\s]+/g, ' ').replace(/^[ .]+|[ .]+$/g, '');
+    if (!name) throw 'Nom de fichier manquant.';
+    if ([...name].length > 255) throw 'Nom de fichier trop long (255 caractères au plus).';
+    return name;
+  };
+  /** The bytes base64 holds, without decoding it all. */
+  const base64Size = (b64: string) => Math.floor((b64.length * 3) / 4) - (b64.endsWith('==') ? 2 : b64.endsWith('=') ? 1 : 0);
+  /** As the core: an inline image type only when the first bytes are one (never the name). */
+  const imageType = (b64: string): string | null => {
+    let head = '';
+    try { head = atob(b64.slice(0, 16)); } catch { return null; }
+    const at = (i: number) => head.charCodeAt(i);
+    if (head.startsWith('\x89PNG')) return 'image/png';
+    if (at(0) === 0xff && at(1) === 0xd8 && at(2) === 0xff) return 'image/jpeg';
+    if (head.startsWith('GIF87a') || head.startsWith('GIF89a')) return 'image/gif';
+    if (head.startsWith('RIFF') && head.slice(8, 12) === 'WEBP') return 'image/webp';
+    return null;
+  };
+  const fileView = ({ data: _data, text: _text, ...f }: MockMemoFile): MemoFile => clone(f);
+  const memoFileTouched = (m: Memo) => emit('steno://memos', { id: m.id, change: 'meta', memo: summaryOf(m), write_id: null, links_changed: false });
   /** The first two lines of a body with text, read as plain text and cut to 200 characters (as the core): not read past them. */
   const memoTextLines = (body: string) => {
     const lines: string[] = [];
@@ -2132,6 +2160,7 @@ export function createMockBackend(): Backend {
       memos = memos.filter((x) => x !== m);
       memoLinks.delete(m.id);
       searchIndex.delete(m.id);
+      memoFiles = memoFiles.filter((f) => f.memo_id !== m.id);
       emit('steno://memos', { id: m.id, change: 'deleted', memo: null, write_id: null, links_changed: false });
       return null;
     },
@@ -2145,6 +2174,48 @@ export function createMockBackend(): Backend {
       m.revision++;
       emit('steno://memos', { id: m.id, change: 'meta', memo: summaryOf(m), write_id: null, links_changed: false });
       return clone(m.tags);
+    },
+    list_memo_files: (a) => {
+      const m = findMemo(a.memoId);
+      return memoFiles.filter((f) => f.memo_id === m.id).map(fileView);
+    },
+    add_memo_file: (a) => {
+      const name = memoFileName(a.name);
+      const m = findMemo(a.memoId);
+      const data = String(a.dataBase64 ?? '').trim();
+      if (!/^[A-Za-z0-9+/]*={0,2}$/.test(data)) throw 'Contenu du fichier illisible (base64 attendu).';
+      const size = base64Size(data);
+      if (size > MEMO_FILE_MAX_BYTES) throw `« ${name} » dépasse 20 Mo.`;
+      const image = imageType(data);
+      const ext = name.includes('.') ? name.split('.').pop()!.toLowerCase() : '';
+      let text = '';
+      if (['txt', 'md', 'markdown', 'csv', 'json', 'log'].includes(ext)) {
+        try { text = new TextDecoder().decode(Uint8Array.from(atob(data), (c) => c.charCodeAt(0))); } catch { /* no text */ }
+      }
+      const f: MockMemoFile = {
+        id: nextMemoFileId++, memo_id: m.id, name, mime: image ?? (ext === 'pdf' ? 'application/pdf' : 'application/octet-stream'),
+        size, added_at: iso(new Date()), inline: image !== null, data, text,
+      };
+      memoFiles.push(f);
+      memoFileTouched(m);
+      return fileView(f);
+    },
+    // A dropped file's path, the "Save as…" window and the default app are the app's (as `steno serve`).
+    add_memo_file_path: () => null,
+    save_memo_file: () => null,
+    open_memo_file: () => null,
+    save_memo_archive: () => null,
+    delete_memo_file: (a) => {
+      const f = memoFiles.find((x) => x.id === Number(a.id));
+      if (!f) throw 'Pièce jointe introuvable.';
+      memoFiles = memoFiles.filter((x) => x !== f);
+      const m = memos.find((x) => x.id === f.memo_id);
+      if (m) memoFileTouched(m);
+      return null;
+    },
+    memo_files_usage: (): MemoFilesUsage => {
+      const stored = new Map(memoFiles.map((f) => [f.data, f.size]));
+      return { files: stored.size, bytes: [...stored.values()].reduce((n, b) => n + b, 0) };
     },
     find_link_targets: (a) => clone(findLinkTargets(a)),
     resolve_links: (a) => {
@@ -3097,7 +3168,16 @@ export function createMockBackend(): Backend {
         const line = referenceText(m.body).split('\n').find((l) => phrases && searchNotes([indexNote('', l)], phrases.slice(0, 1)).length) ?? m.title;
         hits.push({ meeting_id: '', title: m.title || null, started_at: m.updated_at, kind: 'memo', snippet: line, ts: null, segment_id: null, memo_id: m.id });
       }
-      return [...kind('segment'), ...kind('note'), ...kind('report'), ...kind('extract'), ...kind('memo')];
+      // The files attached to them, by name or text, under their note (their own index in the core).
+      for (const f of memoFiles) {
+        const m = memos.find((x) => x.id === f.memo_id);
+        if (!m || (a.projectId && m.project_id !== Number(a.projectId))) continue;
+        if (tag && !m.tags.some((t) => tagKey(t) === tagKey(tag))) continue;
+        if (!fold(`${f.name}\n${f.text}`).includes(fq)) continue;
+        const line = f.text.split('\n').find((l) => fold(l).includes(fq)) ?? f.name;
+        hits.push({ meeting_id: '', title: m.title || null, started_at: m.updated_at, kind: 'memo_file', snippet: line, ts: null, segment_id: null, memo_id: m.id, file_id: f.id, file_name: f.name });
+      }
+      return [...kind('segment'), ...kind('note'), ...kind('report'), ...kind('extract'), ...kind('memo'), ...kind('memo_file')];
     },
     list_actions: (a) => {
       const f = (a.filter ?? {}) as ActionFilter;
@@ -3886,10 +3966,11 @@ export function createMockBackend(): Backend {
       if (liveStore()) throw 'Arrêtez l’écoute avant de tout supprimer.';
       meetings = [];
       projects = [];
-      // As the core: the notes outside meetings, their tags and references go too.
+      // As the core: the notes outside meetings, their tags, references and attached files go too.
       memos = [];
       memoLinks.clear();
       searchIndex.clear();
+      memoFiles = [];
       extracts = [];
       historyRequests = [];
       repos = [];

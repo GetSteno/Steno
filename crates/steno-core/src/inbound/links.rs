@@ -15,10 +15,11 @@ pub(crate) const MAX_LABEL: usize = 1_000;
 /// Longest person key, in characters, once decoded.
 const MAX_PERSON: usize = 200;
 
-/// A reference found in a body.
+/// A reference found in a body: to something a note cites (`T` = [`LinkRef`]), or to one of the
+/// note's attached files (`T` = its id, [`file_references`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Reference {
-    pub link: LinkRef,
+pub(crate) struct Reference<T = LinkRef> {
+    pub link: T,
     pub embed: bool,
     /// The label, unescaped.
     pub label: String,
@@ -64,7 +65,7 @@ fn percent_decode(s: &str) -> Option<String> {
     String::from_utf8(out).ok()
 }
 
-fn percent_encode(s: &str) -> String {
+pub(crate) fn percent_encode(s: &str) -> String {
     const DIGITS: &[u8; 16] = b"0123456789ABCDEF";
     let mut out = String::with_capacity(s.len());
     for &b in s.as_bytes() {
@@ -90,6 +91,17 @@ fn valid_target(kind: LinkKind, target: &str) -> bool {
             (1..=MAX_PERSON).contains(&n) && !target.chars().any(char::is_control)
         }
     }
+}
+
+/// Parses the address of an attached file (`steno:file/<id>`, #1095): its id, `None` when it is
+/// not one. Not a [`LinkKind`]: a file belongs to one note, and only that note's own references to
+/// it resolve (the owner check of every reader).
+pub(crate) fn parse_file_address(dest: &str) -> Option<i64> {
+    if dest.len() > MAX_ADDRESS {
+        return None;
+    }
+    let id = dest.strip_prefix("steno:file/")?;
+    if valid_id(id) { id.parse().ok() } else { None }
 }
 
 /// Parses a whole link destination (`steno:meeting/…`). `None` when it is not a valid address.
@@ -173,23 +185,25 @@ fn bracket_matches(line: &str) -> Vec<usize> {
 
 /// A line being scanned: its text, where it starts in the body, and its bracket and backtick
 /// indexes (built once, so every scan of the line stays linear).
-struct Line<'a> {
+struct Line<'a, T> {
     text: &'a str,
     start: usize,
     matches: Vec<usize>,
     runs: HashMap<usize, Vec<usize>>,
+    /// What a destination is a reference to ([`parse_address`], [`parse_file_address`]).
+    parse: fn(&str) -> Option<T>,
 }
 
-impl<'a> Line<'a> {
-    fn new(text: &'a str, start: usize) -> Self {
-        Line { text, start, matches: bracket_matches(text), runs: backtick_runs(text) }
+impl<'a, T> Line<'a, T> {
+    fn new(text: &'a str, start: usize, parse: fn(&str) -> Option<T>) -> Self {
+        Line { text, start, matches: bracket_matches(text), runs: backtick_runs(text), parse }
     }
 
     /// Tries to read a reference whose `[` is at `open` (`start` is the `!` when embedded). Returns
     /// it and its end offset in the line. The destination is searched within its length limit
     /// only. With `check_label`, a candidate whose label itself holds a reference is not one (a
     /// link cannot contain a link): the caller goes on inside the label and finds the inner one.
-    fn parse_at(&self, start: usize, open: usize, embed: bool, check_label: bool) -> Option<(Reference, usize)> {
+    fn parse_at(&self, start: usize, open: usize, embed: bool, check_label: bool) -> Option<(Reference<T>, usize)> {
         let line = self.text;
         let bytes = line.as_bytes();
         let close = self.matches[open];
@@ -216,7 +230,7 @@ impl<'a> Line<'a> {
         if dest.chars().any(char::is_whitespace) {
             return None;
         }
-        let link = parse_address(dest)?;
+        let link = (self.parse)(dest)?;
         let raw = &line[label_start..close];
         // The label is at most `MAX_LABEL` bytes, and labels nest only a few dozen deep within
         // that limit (each level needs its own `](steno:…)`), so this stays linear.
@@ -239,7 +253,7 @@ impl<'a> Line<'a> {
     /// Reads the references lying within `text[from..to]`, in order, and gives each to `found`
     /// until it returns `false`. With `check_labels`, a candidate whose label holds a reference
     /// is skipped and the scan goes on inside its label.
-    fn scan(&self, from: usize, to: usize, check_labels: bool, found: &mut dyn FnMut(Reference) -> bool) {
+    fn scan(&self, from: usize, to: usize, check_labels: bool, found: &mut dyn FnMut(Reference<T>) -> bool) {
         let bytes = self.text.as_bytes();
         let mut i = from;
         while i < to {
@@ -329,8 +343,8 @@ fn backtick_runs(line: &str) -> HashMap<usize, Vec<usize>> {
     runs
 }
 
-fn scan_line(line: &str, line_start: usize, out: &mut Vec<Reference>) {
-    Line::new(line, line_start).scan(0, line.len(), true, &mut |r| {
+fn scan_line<T>(line: &str, line_start: usize, parse: fn(&str) -> Option<T>, out: &mut Vec<Reference<T>>) {
+    Line::new(line, line_start, parse).scan(0, line.len(), true, &mut |r| {
         out.push(r);
         true
     });
@@ -451,6 +465,22 @@ struct Fence {
 /// The references of a body, in document order. Fenced code blocks and inline code are skipped,
 /// including a fence inside a quote or a list item (as far as `Container` follows them).
 pub(crate) fn references(body: &str) -> Vec<Reference> {
+    scan_body(body, parse_address)
+}
+
+/// The references of a body to attached files (`steno:file/<id>`), in document order, read as
+/// [`references`] reads the others (code skipped, a link inside a label wins). Whose file each one
+/// names is for the reader to check: only the note's own files resolve.
+pub(crate) fn file_references(body: &str) -> Vec<Reference<i64>> {
+    // Most bodies cite no file: no scan for them.
+    if !body.contains("steno:file/") {
+        return Vec::new();
+    }
+    scan_body(body, parse_file_address)
+}
+
+/// The references `parse` reads in a body, in document order (see [`references`]).
+fn scan_body<T>(body: &str, parse: fn(&str) -> Option<T>) -> Vec<Reference<T>> {
     let mut out = Vec::new();
     let mut fence: Option<Fence> = None;
     // The containers the last line left open, outside fences.
@@ -483,7 +513,7 @@ pub(crate) fn references(body: &str) -> Vec<Reference> {
         let at = open_containers(bytes, at, &mut stack);
         match fence_open(&line[at..]) {
             Some(f) => fence = Some(Fence { fence: f, containers: stack.clone() }),
-            None => scan_line(line, offset, &mut out),
+            None => scan_line(line, offset, parse, &mut out),
         }
         offset += raw.len();
     }
@@ -491,10 +521,24 @@ pub(crate) fn references(body: &str) -> Vec<Reference> {
 }
 
 /// Replaces each reference's span by what `f` returns; everything else is unchanged.
-pub(crate) fn rewrite_references(body: &str, mut f: impl FnMut(&Reference) -> String) -> String {
+pub(crate) fn rewrite_references(body: &str, f: impl FnMut(&Reference) -> String) -> String {
+    rewrite(body, references(body), f)
+}
+
+/// [`rewrite_references`] for the references to attached files ([`file_references`]).
+pub(crate) fn rewrite_file_references(body: &str, f: impl FnMut(&Reference<i64>) -> String) -> String {
+    let refs = file_references(body);
+    if refs.is_empty() {
+        return body.to_string();
+    }
+    rewrite(body, refs, f)
+}
+
+/// `body` with the span of each of `refs` (in document order) replaced by what `f` returns.
+fn rewrite<T>(body: &str, refs: Vec<Reference<T>>, mut f: impl FnMut(&Reference<T>) -> String) -> String {
     let mut out = String::with_capacity(body.len());
     let mut last = 0;
-    for r in references(body) {
+    for r in refs {
         out.push_str(&body[last..r.span.start]);
         out.push_str(&f(&r));
         last = r.span.end;
@@ -673,5 +717,26 @@ mod tests {
         assert!(!checked_link(&LinkRef { kind: LinkKind::Note, target: "012".into() }));
         assert!(!checked_link(&LinkRef { kind: LinkKind::Person, target: "é".repeat(201) }));
         assert!(!checked_link(&LinkRef { kind: LinkKind::Person, target: "é".repeat(100) + "é".repeat(100).as_str() }));
+    }
+
+    #[test]
+    fn file_addresses_are_read_apart_from_links() {
+        assert_eq!(parse_file_address("steno:file/12"), Some(12));
+        for not in ["steno:file/0", "steno:file/012", "steno:file/-1", "steno:file/1/2", "steno:file/", "steno:files/1", "steno:file/x"] {
+            assert_eq!(parse_file_address(not), None, "{not}");
+        }
+        assert_eq!(parse_file_address(&format!("steno:file/{}", "9".repeat(30))), None, "beyond i64");
+        // A file is not a kind of reference: the links never see it, the files only see files.
+        assert_eq!(parse_address("steno:file/12"), None);
+        let body = "![plan](steno:file/3) et [devis](steno:file/4), voir [Nova](steno:project/2)\n`[x](steno:file/5)`\n```\n[y](steno:file/6)\n```";
+        let files: Vec<(i64, bool, String)> = file_references(body).into_iter().map(|r| (r.link, r.embed, r.label)).collect();
+        assert_eq!(files, [(3, true, "plan".to_string()), (4, false, "devis".to_string())]);
+        assert_eq!(references(body).len(), 1);
+        // Inside another reference's label, the outer one is the link and the file is the file.
+        let nested = "[![x](steno:file/1)](steno:note/2)";
+        assert_eq!(references(nested).len(), 1);
+        assert_eq!(file_references(nested).iter().map(|r| r.link).collect::<Vec<_>>(), [1]);
+        assert_eq!(rewrite_file_references("a ![p](steno:file/3) b", |r| format!("<{}>", r.link)), "a <3> b");
+        assert_eq!(rewrite_file_references("rien", |_| unreachable!()), "rien");
     }
 }

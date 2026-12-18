@@ -91,6 +91,16 @@ export type MemoCursor = { updated_at: string; id: number };
 /** A page of `list_memo_summaries`. `next`: null on the last page and for a ranked search; `total`: all pages together. */
 export type MemoPage = { memos: MemoSummary[]; next: MemoCursor | null; total: number };
 
+/**
+ * A file attached to a note (#1095). Its content is never in the API's data: shown or downloaded from
+ * `stenofile://localhost/<id>` (app) or `/api/files/<id>` (`steno serve`). `inline`: a PNG, JPEG, GIF or
+ * WebP image (read from its content) shown in the note; any other file is served as a download.
+ */
+export type MemoFile = { id: number; memo_id: number; name: string; mime: string; size: number; added_at: string; inline: boolean };
+
+/** Space the attached files take on disk (`files/` in the data folder), each content once. */
+export type MemoFilesUsage = { files: number; bytes: number };
+
 /** What a write did to a note: created or body changed (`body`), something else (`meta`), deleted. */
 export type MemoChangeKind = 'body' | 'meta' | 'deleted';
 
@@ -562,15 +572,19 @@ export type SearchHit = {
   meeting_id: string;
   title: string | null;
   started_at: string;
-  kind: 'segment' | 'report' | 'note' | 'extract' | 'memo';
+  kind: 'segment' | 'report' | 'note' | 'extract' | 'memo' | 'memo_file';
   snippet: string;
   ts: string | null;
   /** The sentence a `segment` hit comes from, or an `extract` hit's first one (the transcript opens at it); null for a report. */
   segment_id: number | null;
   /** The extract an `extract` hit is; absent for the other kinds. */
   extract_id?: number | null;
-  /** The note a `memo` hit is (its `meeting_id` is then empty); absent for the other kinds. */
+  /** The note a `memo` hit is (its `meeting_id` is then empty), or the note of a `memo_file` hit's file; absent for the other kinds. */
   memo_id?: number | null;
+  /** The attached file a `memo_file` hit is (its name or its text matched); absent for the other kinds. */
+  file_id?: number | null;
+  /** That file's name. */
+  file_name?: string | null;
 };
 
 export type LiveState = {

@@ -23,6 +23,7 @@ is left as it is. They stay out of the roaming `%APPDATA%`.
 | `logs/steno.log`, `logs/update.log` | The app's log and the update log. Each is renamed to `.1` (replacing the previous one) when it is over 10 MB, at the next start (next update for `update.log`). More detail with `RUST_LOG=debug`. | Yes. |
 | `runs/<meeting id>/`, `runs/_global/` | One folder per meeting for the agent (and one for questions about past meetings): its instructions in the CLI's format (`CLAUDE.md`, `AGENTS.md`, `GEMINI.md`, `INSTRUCTIONS.md`) and, in `.steno/`, the files of each run (Claude Code settings, read-only policy, prompt file for the CLIs that read it from a file). Kept so that the agent can resume its session. | Yes, with Sténo closed: it is written again at the next request. Deleting a meeting removes its folder. |
 | `audio/<meeting id>.m4a` (macOS), `audio/<meeting id>.ogg` (Linux), `audio/<meeting id>.wav` (Windows, not compressed) | A meeting's audio, kept only when you asked for it to play the meeting back (D-004, off by default): your mic and the call mixed, asides cut out. Never for a confidential meeting. | Use "Delete the audio" on the meeting's page; deleting the meeting or the transcript retention removes it too. |
+| `files/<sha256>` | Files attached to notes outside meetings (#1095), each named by the SHA-256 of its content (one file per content, mode 600). Not in the backups. | No: delete the attachment, or its note, in Sténo; the file goes at once when no other attachment has the same content. "Delete all data" removes the folder. |
 | `models/llm/` | Models of the local AI, downloaded from Settings → AI agent → Local AI. | Delete them from Settings. |
 | `models/` (Linux, Windows) | Speech models of the Linux audio sidecar, and of the future Windows one (`STENO_MODELS_DIR` to move them). | Yes; they are downloaded again at the next meeting (about 700 MB). |
 | `calendars.txt` (Linux) | Your `.ics` calendar files and addresses, one per line (README, Linux specifics). | Yes. |
@@ -49,6 +50,7 @@ version and edit it, rather than starting from an empty file.
 
 | Path | What |
 |---|---|
+| `opened/<random>/<name>` | A copy of a note's attached file, made to open it in another app (mode 600, folder 700). Removed when Sténo quits, or an hour later after a crash. |
 | `<meeting id>/me.wav`, `<meeting id>/them.wav` | The meeting's audio, your microphone and the others, recorded while listening for speaker identification and the end-of-meeting re-transcription. Deleted once the meeting is processed (after its summary, written or failed, or when a confidential meeting without a local summary ends), or later if you set an audio retention (0 days by default). Deleting the meeting deletes it too. When you asked to keep the meeting's audio, it stays until the compact copy in `audio/` is written. |
 
 ## Outside these folders

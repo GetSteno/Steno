@@ -275,6 +275,8 @@ impl Db {
                     segment_id: first.map(|s| s.segment_id),
                     extract_id: Some(e.id),
                     memo_id: None,
+                    file_id: None,
+                    file_name: None,
                 });
             }
             Ok(out)

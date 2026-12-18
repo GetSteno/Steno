@@ -67,9 +67,40 @@ tag or the latest `main`.
   the database; the original file is not kept. Reading one takes bounded memory: a document
   that would decompress to more than 200 MB, or an encrypted PDF (whose content cannot be
   checked first), is refused.
+- **Files attached to notes** (outside meetings, #1095): each file is stored in `files/` next to
+  the database (`~/Library/Application Support/Steno/files` on macOS,
+  `~/.local/share/Steno/files` on Linux; folder mode 700, files mode 600), named by the SHA-256 of
+  its content, so the same file attached twice is stored once; only Sténo's core writes there. The
+  database keeps its name, type, size and the text extracted from it (as for a meeting's
+  documents, to find it with the search). 20 MB at most per file.
+  - **Deletion**: deleting an attachment, or its note, removes the file at once when no other
+    attachment has the same content. A crash in between is cleaned up by the maintenance pass (20
+    seconds after the start, then every 6 hours), which also removes temporary files left by an
+    interrupted write. "Delete everything" removes `files/`.
+  - **Backups**: the files are **not** copied into the database backups; only their rows (name,
+    type, size, extracted text) are, and they leave the backups within a minute of the deletion,
+    as a deleted note does. A database restored from a backup finds the files still present,
+    unless they were deleted since.
+  - **Shown in the app**: only PNG, JPEG, GIF and WebP images (recognised from their content, not
+    their name) are shown in a note; every other file (HTML, SVG, PDF…) is only served as a
+    download, with `nosniff` and a sandboxing content security policy, so a web page or an SVG
+    attached to a note never runs as a page with the app's commands. The app serves them to its
+    main window only (`stenofile:` scheme); `steno serve` behind its token (`GET /api/files/<id>`).
+  - **Opened in another app**: Sténo writes a temporary copy in a private folder of its cache
+    (`~/Library/Caches/Steno/opened` on macOS, `~/.cache/Steno/opened` on Linux; mode 700, file
+    mode 600, a confidential note's files included) under a cleaned name, and opens it with the
+    system's default app. Only documents and media are opened; programs, scripts, `.app`,
+    `.command`, `.desktop`, `.exe`, `.sh`, web pages, SVG, archives and documents with macros are
+    refused (save them instead). The copies are removed when Sténo quits (or by the maintenance
+    pass an hour later after a crash) and by "Delete everything". The app you open the copy with may keep its own
+    history or recent-files list.
+  - **Never sent to an agent**: Sténo puts no attached file, nor its text, in a prompt. `steno
+    mcp` lists a public note's attachments by name and size only, never their content or text,
+    and nothing of a confidential note; a note's reference to another note's file reads as
+    missing everywhere (the export, `steno mcp`).
 - **"Delete everything"** (Settings → Privacy) deletes every meeting (transcript, speakers,
   notes, requests, summaries and their versions, decisions, actions, context, attached
-  documents, participants), every note outside meetings (with its tags and references), every
+  documents, participants), every note outside meetings (with its tags, references and attached files, `files/`), every
   project, the saved repositories and detected connectors,
   the pending jobs, the dismissed project suggestions, the automatic exports
   (`<folder>/<meeting id>.md` in the automatic export folder), the backups (`backups/`: daily and
