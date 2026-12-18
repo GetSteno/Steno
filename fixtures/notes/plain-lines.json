@@ -51,5 +51,9 @@
   {"line": "\ufeff# Titre", "text": "Titre"},
   {"line": "\u0085**x**", "text": "x"},
   {"line": "ⓐ_b_ⓒ et ⓐ*b*ⓒ", "text": "ⓐ_b_ⓒ et ⓐ*b*ⓒ"},
-  {"line": "\u00a0**Insécable**\u00a0", "text": "Insécable"}
+  {"line": "\u00a0**Insécable**\u00a0", "text": "Insécable"},
+  {"line": "Voir [a [b] c](steno:note/1) demain", "text": "Voir a [b] c demain"},
+  {"line": "Voir **https://example.org/a** demain", "text": "Voir https://example.org/a demain"},
+  {"line": "_https://example.org_", "text": "https://example.org"},
+  {"line": "\\``code`", "text": "`code"}
 ]

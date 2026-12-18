@@ -53,6 +53,13 @@ mod tests {
     }
 
     #[test]
+    fn lines_are_cut_at_200_characters_without_ellipsis() {
+        let l = memo_lines(&format!("{}\n{}", "é".repeat(250), "a".repeat(201)));
+        assert_eq!((l.first_line.chars().count(), l.excerpt.chars().count()), (200, 200));
+        assert!(!l.first_line.ends_with('…'));
+    }
+
+    #[test]
     fn title_key_uses_the_title_then_the_first_line_then_both_dated_titles() {
         assert_eq!(memo_title_key(" Idée Hublot ", "x", "2026-12-15T10:42:00+01:00"), "idee hublot");
         assert_eq!(memo_title_key("", "Point budget", "2026-12-15T10:42:00+01:00"), "point budget");

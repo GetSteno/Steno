@@ -106,8 +106,9 @@ fn inline_text(s: &str) -> String {
 /// line is read in linear time.
 struct Scan {
     chars: Vec<char>,
-    /// The first unescaped `]` at or after each index (`len` when none).
-    next_bracket: Vec<usize>,
+    /// The `]` that closes each unescaped `[` (balanced, as the core's reference scanner), or
+    /// [`NONE`].
+    bracket_close: Vec<usize>,
     /// The first `>` at or after each index (`len` when none).
     next_angle: Vec<usize>,
     /// The `)` that closes each unescaped `(` (balanced), or [`NONE`].
@@ -124,34 +125,40 @@ impl Scan {
         for i in 1..n {
             escaped[i] = chars[i - 1] == '\\' && !escaped[i - 1];
         }
-        let mut next_bracket = vec![n; n + 1];
         let mut next_angle = vec![n; n + 1];
         for i in (0..n).rev() {
-            next_bracket[i] = if chars[i] == ']' && !escaped[i] { i } else { next_bracket[i + 1] };
             next_angle[i] = if chars[i] == '>' { i } else { next_angle[i + 1] };
         }
-        let mut paren_close = vec![NONE; n];
-        let mut open = Vec::new();
-        for i in 0..n {
-            match chars[i] {
-                '(' if !escaped[i] => open.push(i),
-                ')' if !escaped[i] => {
-                    if let Some(o) = open.pop() {
-                        paren_close[o] = i;
-                    }
+        let pairs = |open: char, close: char| {
+            let mut closes = vec![NONE; n];
+            let mut stack = Vec::new();
+            for i in 0..n {
+                if escaped[i] {
+                    continue;
                 }
-                _ => {}
+                if chars[i] == open {
+                    stack.push(i);
+                } else if chars[i] == close
+                    && let Some(o) = stack.pop()
+                {
+                    closes[o] = i;
+                }
             }
-        }
+            closes
+        };
+        let (bracket_close, paren_close) = (pairs('[', ']'), pairs('(', ')'));
         // Backtick runs: a run opens a code span closed by the next run of the same length; the
-        // runs between are text. Each length's runs are walked once.
+        // runs between are text. An escaped backtick is text, the rest of its run a run. Each
+        // length's runs are walked once.
         let mut runs = Vec::new();
         let mut i = 0;
         while i < n {
             if chars[i] == '`' {
                 let len = chars[i..].iter().take_while(|c| **c == '`').count();
-                if !escaped[i] {
-                    runs.push((i, len));
+                match escaped[i] {
+                    false => runs.push((i, len)),
+                    true if len > 1 => runs.push((i + 1, len - 1)),
+                    true => {}
                 }
                 i += len;
             } else {
@@ -177,7 +184,7 @@ impl Scan {
                 after = close + len;
             }
         }
-        Scan { chars, next_bracket, next_angle, paren_close, code_close }
+        Scan { chars, bracket_close, next_angle, paren_close, code_close }
     }
 
     /// Appends the text of `chars[from..to]` to `out`.
@@ -242,7 +249,11 @@ impl Scan {
                     }
                 }
                 'h' if (i == from || !chars[i - 1].is_alphanumeric()) && bare_address(&chars[i..to]) => {
-                    let len = chars[i..to].iter().take_while(|x| !x.is_whitespace()).count();
+                    // To the next space, without the emphasis marks that close around it.
+                    let mut len = chars[i..to].iter().take_while(|x| !x.is_whitespace()).count();
+                    while matches!(chars[i + len - 1], '*' | '_' | '~') {
+                        len -= 1;
+                    }
                     out.extend(&chars[i..i + len]);
                     i += len;
                 }
@@ -254,7 +265,8 @@ impl Scan {
         }
     }
 
-    /// The link or image at `i` (`[label](…)`, `![alt](…)`, the address's parentheses balanced)
+    /// The link or image at `i` (`[label](…)`, `![alt](…)`, the label's brackets and the address's
+    /// parentheses balanced)
     /// ending before `to`: where its label ends, and where the text after it starts. A
     /// reference-style link (`[label][ref]`) is not read: in a line alone, `arr[i][j]` is text.
     fn link(&self, i: usize, to: usize) -> Option<(usize, usize)> {
@@ -262,8 +274,8 @@ impl Scan {
         if open >= to || self.chars[open] != '[' {
             return None;
         }
-        let close = self.next_bracket[open + 1];
-        if close + 1 >= to || self.chars[close + 1] != '(' {
+        let close = self.bracket_close[open];
+        if close == NONE || close + 1 >= to || self.chars[close + 1] != '(' {
             return None;
         }
         let end = self.paren_close[close + 1];
@@ -353,7 +365,7 @@ mod tests {
     /// line repeats, and a 1 MiB line takes well under a second.
     #[test]
     fn a_line_is_read_in_linear_time_whatever_it_holds() {
-        let shapes: [&dyn Fn(usize) -> String; 10] = [
+        let shapes: [&dyn Fn(usize) -> String; 13] = [
             &|n| "**a** [b](c) `d` ".repeat(n / 17),
             &|n| "[".repeat(n),
             &|n| "![a]".repeat(n / 4),
@@ -375,6 +387,9 @@ mod tests {
             &|n| "# ".repeat(n / 4) + "x" + &"#".repeat(n / 2),
             &|n| "> ".repeat(n / 4) + &"1".repeat(n / 2),
             &|n| "- ".repeat(n / 2),
+            &|n| "a".to_string() + &" ".repeat(n) + "b",
+            &|n| "# a".to_string() + &"#".repeat(n) + "x",
+            &|n| "[".repeat(n / 2) + &"]".repeat(n / 2) + "(x)",
         ];
         for (k, shape) in shapes.iter().enumerate() {
             // The best of 3 runs: a busy machine can stall one.

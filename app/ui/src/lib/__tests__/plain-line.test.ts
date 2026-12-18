@@ -27,6 +27,9 @@ describe('plainLine reads a line in linear time', () => {
     headings: (n) => '# '.repeat(n / 4) + 'x' + '#'.repeat(n / 2),
     quotes: (n) => '> '.repeat(n / 4) + '1'.repeat(n / 2),
     bullets: (n) => '- '.repeat(n / 2),
+    'inner spaces': (n) => 'a' + ' '.repeat(n) + 'b',
+    'inner hashes': (n) => '# a' + '#'.repeat(n) + 'x',
+    'nested brackets': (n) => '['.repeat(n / 2) + ']'.repeat(n / 2) + '(x)',
   };
   const perChar = (line: string) => {
     let best = Infinity;

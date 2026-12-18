@@ -10,9 +10,25 @@ const WORD = /^[\p{Alphabetic}\p{N}]$/u;
 const PUNCTUATION = /^[!-/:-@[-`{-~]$/;
 const isSpace = (c: string | undefined) => c === undefined || SPACE.test(c);
 const isWord = (c: string | undefined) => c !== undefined && WORD.test(c);
-const trimStart = (s: string) => s.replace(/^\p{White_Space}+/u, '');
-const trimEnd = (s: string) => s.replace(/\p{White_Space}+$/u, '');
+// Loops, not `/…+$/` regexes: V8 retries those from every position (quadratic on a long run of spaces).
+// White_Space characters are all in the Basic Multilingual Plane: one UTF-16 unit each.
+const trimStart = (s: string) => {
+  let i = 0;
+  while (i < s.length && SPACE.test(s[i])) i++;
+  return s.slice(i);
+};
+const trimEnd = (s: string) => {
+  let i = s.length;
+  while (i > 0 && SPACE.test(s[i - 1])) i--;
+  return s.slice(0, i);
+};
 const trim = (s: string) => trimEnd(trimStart(s));
+/** `s` without the run of `#` at its end. */
+const trimClosingHashes = (s: string) => {
+  let i = s.length;
+  while (i > 0 && s[i - 1] === '#') i--;
+  return s.slice(0, i);
+};
 
 /** At most this many digits make an ordered list mark, as CommonMark. */
 const LIST_DIGITS = 9;
@@ -39,7 +55,7 @@ function blockText(line: string): string | null {
   if (hashes >= 1 && hashes <= 6 && isSpace(firstChar(s.slice(hashes)))) {
     s = trim(s.slice(hashes));
     // A closing run: `# Titre ##`, not `# C#`.
-    const end = s.replace(/#+$/, '');
+    const end = trimClosingHashes(s);
     if (end === '' || isSpace(lastChar(end))) s = trimEnd(end);
   }
   return s;
@@ -90,25 +106,30 @@ function inlineText(s: string): string {
   const n = chars.length;
   const escaped = chars.map(() => false);
   for (let i = 1; i < n; i++) escaped[i] = chars[i - 1] === '\\' && !escaped[i - 1];
-  const nextBracket = new Array<number>(n + 1).fill(n);
   const nextAngle = new Array<number>(n + 1).fill(n);
-  for (let i = n - 1; i >= 0; i--) {
-    nextBracket[i] = chars[i] === ']' && !escaped[i] ? i : nextBracket[i + 1];
-    nextAngle[i] = chars[i] === '>' ? i : nextAngle[i + 1];
-  }
-  const parenClose = new Array<number>(n).fill(NONE);
-  const open: number[] = [];
-  for (let i = 0; i < n; i++) {
-    if (chars[i] === '(' && !escaped[i]) open.push(i);
-    else if (chars[i] === ')' && !escaped[i] && open.length) parenClose[open.pop()!] = i;
-  }
-  // Backtick runs: a run opens a code span closed by the next run of the same length.
+  for (let i = n - 1; i >= 0; i--) nextAngle[i] = chars[i] === '>' ? i : nextAngle[i + 1];
+  // The closing bracket of each unescaped opening one (balanced), or NONE.
+  const pairs = (open: string, close: string) => {
+    const closes = new Array<number>(n).fill(NONE);
+    const stack: number[] = [];
+    for (let i = 0; i < n; i++) {
+      if (escaped[i]) continue;
+      if (chars[i] === open) stack.push(i);
+      else if (chars[i] === close && stack.length) closes[stack.pop()!] = i;
+    }
+    return closes;
+  };
+  const bracketClose = pairs('[', ']');
+  const parenClose = pairs('(', ')');
+  // Backtick runs: a run opens a code span closed by the next run of the same length. An escaped
+  // backtick is text, the rest of its run a run.
   const runs: [number, number][] = [];
   for (let i = 0; i < n; ) {
     if (chars[i] === '`') {
       let len = 0;
       while (chars[i + len] === '`') len++;
       if (!escaped[i]) runs.push([i, len]);
+      else if (len > 1) runs.push([i + 1, len - 1]);
       i += len;
     } else i++;
   }
@@ -137,8 +158,8 @@ function inlineText(s: string): string {
   const link = (i: number, to: number): [number, number] | null => {
     const o = chars[i] === '!' ? i + 1 : i;
     if (o >= to || chars[o] !== '[') return null;
-    const close = nextBracket[o + 1];
-    if (close + 1 >= to || chars[close + 1] !== '(') return null;
+    const close = bracketClose[o];
+    if (close === NONE || close + 1 >= to || chars[close + 1] !== '(') return null;
     const end = parenClose[close + 1];
     return end < to ? [close, end + 1] : null;
   };
@@ -190,7 +211,12 @@ function inlineText(s: string): string {
           i++;
         }
       } else if (c === 'h' && (i === from || !isWord(chars[i - 1])) && bareAddress(chars, i, to)) {
-        while (i < to && !SPACE.test(chars[i])) out += chars[i++];
+        // To the next space, without the emphasis marks that close around it.
+        let end = i;
+        while (end < to && !SPACE.test(chars[end])) end++;
+        while (chars[end - 1] === '*' || chars[end - 1] === '_' || chars[end - 1] === '~') end--;
+        out += chars.slice(i, end).join('');
+        i = end;
       } else {
         out += c;
         i++;
