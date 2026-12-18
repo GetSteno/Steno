@@ -12,6 +12,8 @@ mod maintenance;
 mod meeting_audio;
 mod meetings;
 mod memo_lines;
+mod plain_line;
+pub(crate) use plain_line::plain_line;
 pub(crate) mod memos;
 mod merges;
 mod people;

@@ -1,7 +1,7 @@
 //! Notes outside meetings ("memos", issue #1081).
 
 use super::Db;
-use super::links::{INDEXED_KEY, MEMO_CONFIDENTIAL, reindex_links, spread};
+use super::links::{INDEXED_KEY, MEMO_CONFIDENTIAL, PLAIN_LINES_KEY, reindex_links, spread};
 use super::memo_lines::{memo_lines, memo_title_key};
 use super::privacy::{attach_memo, project_flags, set_memo_confidential};
 use super::search::fts_query;
@@ -20,8 +20,9 @@ use rusqlite::{Connection, OptionalExtension, Row, params_from_iter, types::Valu
 pub(super) enum MemoStore {
     /// Migration 035 and its one-time fill done: bodies in `memo_bodies`, summaries stored.
     Current,
-    /// Migration 035 done, its fill not yet (`reindex_memos_once` did not finish): the stored
-    /// summaries may be empty and are read from the bodies.
+    /// Migration 035 done, its fill not yet (`reindex_memos_once` did not finish), or its lines
+    /// not yet rewritten as plain text (filled by 1.2.0): the stored summaries may be empty or
+    /// marked, and are read from the bodies.
     Unfilled,
     /// Before migration 035: the body is still `memos.body`, no summary column.
     Legacy,
@@ -39,7 +40,10 @@ pub(super) fn memo_store(c: &Connection) -> rusqlite::Result<MemoStore> {
     if !bodies {
         return Ok(MemoStore::Legacy);
     }
-    let filled: bool = c.query_row("SELECT EXISTS (SELECT 1 FROM runtime WHERE key = ?1)", [INDEXED_KEY], |r| r.get(0))?;
+    // Filled, and as plain text: a database 1.2.0 filled has its lines with their Markdown marks
+    // until the app's next start rewrites them; its bodies are read until then.
+    let filled: bool =
+        c.query_row("SELECT count(*) = 2 FROM runtime WHERE key IN (?1, ?2)", [INDEXED_KEY, PLAIN_LINES_KEY], |r| r.get(0))?;
     Ok(if filled { MemoStore::Current } else { MemoStore::Unfilled })
 }
 

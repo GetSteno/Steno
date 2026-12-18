@@ -1,16 +1,16 @@
 // Notes outside meetings (#1081): what the list shows for a note.
 import { t } from './i18n.svelte';
-import { referenceText } from './references';
+import { plainLine } from './plainLine';
 import type { Memo, MemoSummary, MemosChanged, SearchHit } from './types';
 
 /**
- * First line of a body that holds text, trimmed, with its references shown as their labels;
- * `''` when there is none. Only for the editor's own label: a list reads `first_line` from the
- * note's summary.
+ * First line of a body that holds text, as plain text ([`plainLine`], as the core reads it);
+ * `''` when there is none. Only for the editor's own label and a search hit: a list reads
+ * `first_line` from the note's summary.
  */
 export function memoFirstLine(body: string): string {
   for (const line of body.split('\n')) {
-    const text = referenceText(line).trim();
+    const text = plainLine(line);
     if (text) return text;
   }
   return '';
@@ -27,24 +27,15 @@ export function memoLabel(m: Pick<MemoSummary, 'title' | 'first_line' | 'created
   return new Intl.DateTimeFormat(lang === 'en' ? 'en-GB' : 'fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }).format(d);
 }
 
-/** A line of a note's body as plain text: references as their labels, no block or emphasis markers. */
-function plainLine(line: string): string {
-  return referenceText(line)
-    .trim()
-    .replace(/^(?:>\s*|#{1,6}\s+|(?:[-*+]|\d+\.)\s+)+/, '')
-    .replace(/^\[[ xX]\]\s+/, '')
-    .replace(/\*\*|__|~~|[*_`]/g, '')
-    .trim();
-}
-
 /**
  * The second line of text of a note, for a list: its first line when the note has a title (the
- * label is then the title), its next one otherwise, as plain text, cut at `max` characters with
- * `…`. Empty for a confidential note: its text is never shown in a list.
+ * label is then the title), its next one otherwise, as the core gives them (plain text already: not
+ * read again, an escaped `\*` stays a star), cut at `max` characters with `…`. Empty for a
+ * confidential note: its text is never shown in a list.
  */
 export function memoExcerpt(m: Pick<MemoSummary, 'title' | 'first_line' | 'excerpt' | 'confidential'>, max = 80): string {
   if (m.confidential) return '';
-  const text = plainLine(m.title.trim() ? m.first_line : m.excerpt);
+  const text = (m.title.trim() ? m.first_line : m.excerpt).trim();
   return text.length > max ? text.slice(0, max) + '…' : text;
 }
 

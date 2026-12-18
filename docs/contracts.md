@@ -302,6 +302,12 @@ CREATE TABLE runtime (key TEXT PRIMARY KEY, value TEXT, updated_at TEXT);
   `memo_links_indexed`, in the same transaction as that pass, at the first start after the
   migration and before the first list; while it is missing, each start runs the pass again. The
   pass reads one body at a time.
+- `runtime` key `memo_lines_plain` (`1`): every note's `first_line`, `excerpt` and `title_key`
+  have been written as plain text (1.2.1: 1.2.0 kept the Markdown marks, `**test** bonjour`).
+  Written with the two keys above. A database that has `memo_summaries_indexed` but not this key
+  gets those three columns rewritten from its titles and bodies at the next start, once, in one
+  transaction, one body at a time; nothing else is rewritten. Until then, `steno mcp` (read-only)
+  reads the first lines from the bodies, as before the summaries were filled.
 - `runtime` key `settings_rev`: new random value on every settings save. A running core
   checks it every 5 s and reloads the settings (`steno://settings`) when another process
   (`steno settings import`, `steno init`, `steno serve`) saved them. The app then applies them
@@ -1265,9 +1271,14 @@ type Memo = { id: number; title: string; body: string; project_id: number | null
 // (keyset paging); `ranked` (with `query`, `list_memo_summaries` only) orders best match first.
 type MemoFilter = { query?: string; projectId?: number; noProject?: boolean; tag?: string; publicOnly?: boolean;
   limit?: number; offset?: number; after?: MemoCursor; createdFrom?: string; ranked?: boolean };
-// A note without its body (#1111), what lists show. `first_line`: the first line of the body with text, references read
-// as their labels (no address), trimmed, 200 characters at most (no `…`); `excerpt`: the next such line, read the same
-// way; both empty when there is none. Stored by the core with every write (migration 035): no body is read to list.
+// A note without its body (#1111), what lists show. `first_line`: the first line of the body with text once read as
+// plain text (`plain_line`, `crates/steno-core/src/db/plain_line.rs`, cases in `fixtures/notes/plain-lines.json`:
+// references and links as their labels, a code span as its text, no Markdown marks: quote, heading, list item, task
+// box, emphasis; a line that is only a mark, such as `---` or a code fence, has none; read in time linear in its
+// length), trimmed, 200 characters at most (no `…`);
+// `excerpt`: the next such line, read the same way; both empty when there is none. The interface shows them as given.
+// Stored by the core with every write (migration 035): no body is read to list. The title of a note without one
+// (links, export) is its first line read the same way.
 type MemoSummary = { id: number; title: string; first_line: string; excerpt: string; project_id: number | null;
   confidential: boolean; source: string; tags: string[]; created_at: string; updated_at: string };
 // Where a page of `list_memo_summaries` ends: its last note. Given back as `after` for the next page.
@@ -2949,8 +2960,8 @@ ones are not listed, and the page that reaches that end has `next_offset` `null`
 
 `list_notes` and `get_note` give the user's notes outside meetings (#1081). `list_notes` answers one
 page, most recently changed first, as `list_actions`: `{"notes": […], "next_offset"}`, each `{id,
-title, first_line, tags, project, created_at, updated_at}` (`first_line`: the first non-empty line of
-the text, references read as their labels (no address), trimmed, 200 characters at most; `project`: its name, or `null`). Optional `query` (words
+title, first_line, tags, project, created_at, updated_at}` (`first_line`: the first line of the text
+read as plain text, as `MemoSummary.first_line`, 200 characters at most; `project`: its name, or `null`). Optional `query` (words
 searched in the title and the body), `project` (as the other tools), `tag` (without case), `offset`
 and `limit` as `list_actions`. `get_note { id }` answers `{id, title, body, tags, project, source,
 created_at, updated_at}`. In `body`, a reference stays a link `[title](steno:<type>/<id>)` with the target's current title (the agent follows `steno:meeting/<id>` with `get_meeting`, `steno:note/<id>` with `get_note`); a person is the label typed, as text; a target gone, or confidential now, is its label as text; an action or a decision the report no longer holds is a link to its meeting (`steno:meeting/<id>`). No people lookup is made. A confidential note, even when its project was since deleted, moved or made

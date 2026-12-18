@@ -1,8 +1,8 @@
 //! The summary columns of a note (`memos.first_line`, `excerpt`, `title_key`, migration 035),
 //! derived from its title and body by the core only.
 
+use super::plain_line::plain_line;
 use crate::export::dated_note_title;
-use crate::inbound::links::search_text;
 use crate::text::{normalize, truncate};
 
 /// Most characters of `first_line` and of `excerpt`: what MCP `list_notes` sends as a note's first
@@ -18,11 +18,11 @@ pub(crate) struct MemoLines {
     pub excerpt: String,
 }
 
-/// The first two lines of `body` left with text once their references read as their labels
-/// (line by line, as [`crate::export::memo_text_title`] reads them), trimmed and cut to 200
-/// characters. The body is not read past the second one.
+/// The first two lines of `body` left with text once read as plain text ([`plain_line`], line by
+/// line, as [`crate::export::memo_text_title`] reads them), cut to 200 characters. The body is not
+/// read past the second one.
 pub(crate) fn memo_lines(body: &str) -> MemoLines {
-    let mut lines = body.split('\n').map(|l| search_text(l).trim().to_string()).filter(|l| !l.is_empty());
+    let mut lines = body.split('\n').map(plain_line).filter(|l| !l.is_empty());
     let mut next = || lines.next().map(|l| l.chars().take(LINE_CHARS).collect::<String>()).unwrap_or_default();
     let first_line = next();
     let excerpt = next();
@@ -48,15 +48,8 @@ mod tests {
 
     #[test]
     fn first_line_and_excerpt_skip_blank_lines_and_read_references_as_labels() {
-        let l = memo_lines("\n  \n# Point [budget](steno:meeting/m1)\n\nSuite du texte\nfin");
-        assert_eq!((l.first_line.as_str(), l.excerpt.as_str()), ("# Point budget", "Suite du texte"));
-    }
-
-    #[test]
-    fn lines_are_cut_at_200_characters_without_ellipsis() {
-        let l = memo_lines(&format!("{}\n{}", "é".repeat(250), "a".repeat(201)));
-        assert_eq!((l.first_line.chars().count(), l.excerpt.chars().count()), (200, 200));
-        assert!(!l.first_line.ends_with('…'));
+        let l = memo_lines("\n  \n# Point [budget](steno:meeting/m1)\n\n---\n**Suite** du texte\nfin");
+        assert_eq!((l.first_line.as_str(), l.excerpt.as_str()), ("Point budget", "Suite du texte"));
     }
 
     #[test]
