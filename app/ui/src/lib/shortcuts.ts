@@ -5,11 +5,17 @@
 // sidecar). An empty text is a shortcut that is off.
 
 import { tk } from './i18n.svelte';
+import { isLinux, isWindows } from './platform';
 
-/** The refusal text, as in the core (`ShortcutError::message`). */
-export const SHORTCUT_REFUSAL = tk(
-  'Un raccourci doit combiner une ou deux touches comme ⌃ ⌥ ⇧ ⌘ avec une autre touche, ou appuyer deux fois sur une touche comme ⌥ ou ⇧',
-);
+/**
+ * The refusal text, as in the core (`ShortcutError::message`): the keys as the system names them
+ * (#1121), as the settings screen's hint does; macOS symbols elsewhere.
+ */
+export const SHORTCUT_REFUSAL = isLinux
+  ? tk('Un raccourci doit combiner une ou deux touches comme Ctrl, Alt, Maj ou Super avec une autre touche, ou appuyer deux fois sur une touche comme Alt ou Maj')
+  : isWindows
+    ? tk('Un raccourci doit combiner une ou deux touches comme Ctrl, Alt, Maj ou Win avec une autre touche, ou appuyer deux fois sur une touche comme Alt ou Maj')
+    : tk('Un raccourci doit combiner une ou deux touches comme ⌃ ⌥ ⇧ ⌘ avec une autre touche, ou appuyer deux fois sur une touche comme ⌥ ou ⇧');
 
 /** The shortcuts, in the order of the settings screen (adding an id is one line here). */
 export const SHORTCUT_IDS = [

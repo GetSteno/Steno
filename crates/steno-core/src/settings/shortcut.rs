@@ -56,13 +56,29 @@ pub enum ShortcutError {
     Invalid,
 }
 
+/// The rule, as macOS names the keys (translated at the boundaries by `i18n_messages`).
+const RULE_MACOS: &str =
+    "Un raccourci doit combiner une ou deux touches comme ⌃ ⌥ ⇧ ⌘ avec une autre touche, ou appuyer deux fois sur une touche comme ⌥ ou ⇧";
+/// The rule, as Windows names the keys (`Cmd` is the Windows key there).
+const RULE_WINDOWS: &str = "Un raccourci doit combiner une ou deux touches comme Ctrl, Alt, Maj ou Win avec une autre touche, ou appuyer deux fois sur une touche comme Alt ou Maj";
+/// The rule, as Linux desktops name the keys (`Cmd` is Super there).
+const RULE_LINUX: &str = "Un raccourci doit combiner une ou deux touches comme Ctrl, Alt, Maj ou Super avec une autre touche, ou appuyer deux fois sur une touche comme Alt ou Maj";
+
+/// The rule's French text on the system `os` (`std::env::consts::OS`): the keys as that system
+/// names them (#1121).
+pub fn shortcut_rule(os: &str) -> &'static str {
+    match os {
+        "macos" => RULE_MACOS,
+        "windows" => RULE_WINDOWS,
+        _ => RULE_LINUX,
+    }
+}
+
 impl ShortcutError {
-    /// The French message (translated at the boundaries by `i18n_messages`).
+    /// The French message on this system (translated at the boundaries by `i18n_messages`).
     pub fn message(&self) -> &'static str {
         match self {
-            ShortcutError::Invalid => {
-                "Un raccourci doit combiner une ou deux touches comme ⌃ ⌥ ⇧ ⌘ avec une autre touche, ou appuyer deux fois sur une touche comme ⌥ ou ⇧"
-            }
+            ShortcutError::Invalid => shortcut_rule(std::env::consts::OS),
         }
     }
 }
@@ -165,6 +181,28 @@ impl Shortcuts {
 
 #[cfg(test)]
 mod tests {
+
+    /// The rule names the keys as each system does, in both languages (#1121).
+    #[test]
+    fn the_rule_names_the_keys_of_each_system() {
+        let mac = shortcut_rule("macos");
+        assert!(mac.contains("⌃ ⌥ ⇧ ⌘"), "{mac}");
+        for (os, meta) in [("windows", "Win"), ("linux", "Super")] {
+            let fr = shortcut_rule(os);
+            assert!(fr.contains(&format!("Ctrl, Alt, Maj ou {meta}")) && fr.ends_with("comme Alt ou Maj"), "{fr}");
+            assert!(!fr.contains(['⌃', '⌥', '⇧', '⌘']), "{fr}");
+            let en = crate::i18n_messages::localize("en", fr);
+            assert_eq!(
+                en,
+                format!(
+                    "A shortcut must combine one or two keys such as Ctrl, Alt, Shift or {meta} with another key, or press a key such as Alt or Shift twice"
+                )
+            );
+        }
+        assert!(crate::i18n_messages::localize("en", mac).starts_with("A shortcut must combine one or two keys such as ⌃ ⌥ ⇧ ⌘"));
+        assert_eq!(ShortcutError::Invalid.message(), shortcut_rule(std::env::consts::OS));
+    }
+
     use super::*;
 
     #[test]

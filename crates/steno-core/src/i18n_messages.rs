@@ -16,6 +16,14 @@ static TABLE: &[(&str, &str)] = &[
         "Un raccourci doit combiner une ou deux touches comme ⌃ ⌥ ⇧ ⌘ avec une autre touche, ou appuyer deux fois sur une touche comme ⌥ ou ⇧",
         "A shortcut must combine one or two keys such as ⌃ ⌥ ⇧ ⌘ with another key, or press a key such as ⌥ or ⇧ twice",
     ),
+    (
+        "Un raccourci doit combiner une ou deux touches comme Ctrl, Alt, Maj ou Win avec une autre touche, ou appuyer deux fois sur une touche comme Alt ou Maj",
+        "A shortcut must combine one or two keys such as Ctrl, Alt, Shift or Win with another key, or press a key such as Alt or Shift twice",
+    ),
+    (
+        "Un raccourci doit combiner une ou deux touches comme Ctrl, Alt, Maj ou Super avec une autre touche, ou appuyer deux fois sur une touche comme Alt ou Maj",
+        "A shortcut must combine one or two keys such as Ctrl, Alt, Shift or Super with another key, or press a key such as Alt or Shift twice",
+    ),
     ("Ce raccourci est déjà utilisé par « Démarrer / arrêter l’écoute »", "This shortcut is already used by “Start / stop listening”"),
     ("Ce raccourci est déjà utilisé par « Aparté (maintenir) »", "This shortcut is already used by “Aside (hold)”"),
     ("Ce raccourci est déjà utilisé par « Note rapide »", "This shortcut is already used by “Quick note”"),

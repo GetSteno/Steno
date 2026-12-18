@@ -311,11 +311,7 @@ fn newly_refused(previous: &[Refused], current: &[Refused]) -> Vec<Refused> {
 
 /// The rule every shortcut follows, as the settings screen words it.
 fn rule_text(lang: &str) -> String {
-    tr(
-        lang,
-        "Un raccourci doit combiner une ou deux touches comme ⌃ ⌥ ⇧ ⌘ avec une autre touche, ou appuyer deux fois sur une touche comme ⌥ ou ⇧",
-        "A shortcut must combine one or two keys such as ⌃ ⌥ ⇧ ⌘ with another key, or press a key such as ⌥ or ⇧ twice",
-    )
+    steno_core::i18n_messages::localize(lang, steno_core::settings::ShortcutError::Invalid.message())
 }
 
 /// Notification (title, body) naming the refused shortcuts and pointing to Settings. A value the
@@ -559,8 +555,21 @@ mod tests {
 
     #[test]
     fn a_value_the_rules_refuse_gets_its_own_notice() {
-        let rule_fr = "Un raccourci doit combiner une ou deux touches comme ⌃ ⌥ ⇧ ⌘ avec une autre touche, ou appuyer deux fois sur une touche comme ⌥ ou ⇧";
-        let rule_en = "A shortcut must combine one or two keys such as ⌃ ⌥ ⇧ ⌘ with another key, or press a key such as ⌥ or ⇧ twice";
+        // The keys as this system names them (#1121).
+        let (rule_fr, rule_en) = match std::env::consts::OS {
+            "macos" => (
+                "Un raccourci doit combiner une ou deux touches comme ⌃ ⌥ ⇧ ⌘ avec une autre touche, ou appuyer deux fois sur une touche comme ⌥ ou ⇧",
+                "A shortcut must combine one or two keys such as ⌃ ⌥ ⇧ ⌘ with another key, or press a key such as ⌥ or ⇧ twice",
+            ),
+            "windows" => (
+                "Un raccourci doit combiner une ou deux touches comme Ctrl, Alt, Maj ou Win avec une autre touche, ou appuyer deux fois sur une touche comme Alt ou Maj",
+                "A shortcut must combine one or two keys such as Ctrl, Alt, Shift or Win with another key, or press a key such as Alt or Shift twice",
+            ),
+            _ => (
+                "Un raccourci doit combiner une ou deux touches comme Ctrl, Alt, Maj ou Super avec une autre touche, ou appuyer deux fois sur une touche comme Alt ou Maj",
+                "A shortcut must combine one or two keys such as Ctrl, Alt, Shift or Super with another key, or press a key such as Alt or Shift twice",
+            ),
+        };
         let legacy = Refused { which: Which::QuickNote, text: "F5".into() };
         let (title, body) = refusal_notice("en", std::slice::from_ref(&legacy)).unwrap();
         assert_eq!(title, "Shortcut unavailable");
