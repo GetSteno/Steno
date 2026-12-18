@@ -454,7 +454,7 @@ impl Db {
         })
     }
 
-    /// Memos, most recently updated first ([`RECENT_FIRST`]), with their tags (one query).
+    /// Memos, most recently updated first (the instant of `updated_at`, then `id`), with their tags (one query).
     pub fn list_memos(&self, f: &MemoFilter) -> Result<Vec<Memo>> {
         let Some((conditions, mut args)) = memo_conditions(f, false) else { return Ok(Vec::new()) };
         self.with(|c| {
@@ -467,7 +467,7 @@ impl Db {
     }
 
     /// The summaries of the memos `f` keeps (one query, no body read): most recently updated first
-    /// ([`RECENT_FIRST`]: the instant of `updated_at`, then `id`), or best match first when `f.ranked` and
+    /// (the instant of `updated_at`, then `id`), or best match first when `f.ranked` and
     /// `f.query`. `after`, `offset` and `limit` (unlimited when unset) applied as given.
     pub fn list_memo_summaries(&self, f: &MemoFilter) -> Result<Vec<MemoSummary>> {
         self.with(|c| {
