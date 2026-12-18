@@ -96,14 +96,14 @@ const longBlocks: MarkdownExtension = {
 };
 
 /** The parts of `@lezer/common`'s trees and fragments read below. */
-type SyntaxNode = { name: string; from: number; to: number; prevSibling: SyntaxNode | null };
+type SyntaxNode = { name: string; from: number; to: number; prevSibling: SyntaxNode | null; childBefore(pos: number): SyntaxNode | null };
 type Fragment = {
   from: number;
   to: number;
   offset: number;
   openStart: boolean;
   openEnd: boolean;
-  tree: { topNode: { childBefore(pos: number): SyntaxNode | null } };
+  tree: { topNode: SyntaxNode };
 };
 type Input = { read(from: number, to: number): string };
 type MarkdownParser = typeof markdownLanguage.parser & { configure(ext: MarkdownExtension): MarkdownParser };
@@ -143,15 +143,50 @@ function blankLineWithin(input: Input, from: number, to: number): boolean {
   return false;
 }
 
+/** Whether `pos` starts a line of `input`. */
+const lineStartAt = (input: Input, pos: number) => pos === 0 || input.read(pos - 1, pos) === '\n';
+
+/**
+ * The start of the last item of the top-level list `list` that may be a cut: an item right after
+ * another of the same list, both at column 0 with one line break between, whose first line and the
+ * next lie before the edit. The parser then reuses the items before the previous one (`takeNodes`
+ * never stops right after a list item) and parses again from the previous item. What ended each
+ * reused item, and what ends the previous one, is the first line of the item after it, read with at
+ * most one line of lookahead: all of it lies before the edit, so a fresh parse ends them there too.
+ * Nothing spans the boundary: a fence, an HTML block, a table or a nested list inside an item ends
+ * with the item. `null` when there is no such item.
+ */
+function listCut(list: SyntaxNode, f: Fragment, input: Input): number | null {
+  let item = list.childBefore(f.to + f.offset);
+  for (let i = 0; item && i < CUT_LOOKBACK; i++, item = item.prevSibling) {
+    const prev = item.prevSibling;
+    if (!prev || item.name !== 'ListItem' || prev.name !== 'ListItem' || prev.from - f.offset <= f.from) return null;
+    const start = item.from - f.offset;
+    if (!lineStartAt(input, start) || !lineStartAt(input, prev.from - f.offset)) continue;
+    if (!/^[ \t]*\n$/.test(input.read(prev.to - f.offset, start))) continue;
+    if (twoLinesWithin(input, start, f.to)) return start;
+  }
+  return null;
+}
+
 /**
  * Where the parser may stop reusing a fragment of the old tree that ends at an edit: at the start
  * of the last cut paragraph before it (a top-level paragraph right after another, one line break
- * between), when that line and the next lie before the edit. Those two lines and the lines before
- * decided the cut, so a fresh parse cuts there too. `null` when there is no such cut.
+ * between), or of the last item of a top-level list that `listCut` accepts, when that line and the
+ * next lie before the edit. Those two lines and the lines before decided the cut, so a fresh parse
+ * cuts there too. Never inside a fenced code block (its end depends on every line after its start)
+ * nor a table (a top-level one is a block of its own, never a cut). `null` when there is no such cut.
  */
 function cutBefore(f: Fragment, input: Input): number | null {
+  // A blank line after the cut: lezer already reuses up to it, which is further.
+  const found = (start: number) => (blankLineWithin(input, start, f.to) ? null : start);
   let q = f.tree.topNode.childBefore(f.to + f.offset);
   for (let i = 0; q && i < CUT_LOOKBACK; i++, q = q.prevSibling) {
+    if (q.to - f.offset <= f.from) return null;
+    if (q.name === 'BulletList' || q.name === 'OrderedList') {
+      const start = listCut(q, f, input);
+      if (start !== null) return found(start);
+    }
     const p = q.prevSibling;
     if (!p) return null;
     const start = q.from - f.offset;
@@ -159,8 +194,7 @@ function cutBefore(f: Fragment, input: Input): number | null {
     if (q.name !== 'Paragraph' || p.name !== 'Paragraph') continue;
     if (!/^[ \t]*\n[ \t]*$/.test(input.read(p.to - f.offset, start))) continue;
     if (!twoLinesWithin(input, start, f.to)) continue;
-    // A blank line after the cut: lezer already reuses up to it, which is further.
-    return blankLineWithin(input, start, f.to) ? null : start;
+    return found(start);
   }
   return null;
 }
@@ -170,7 +204,12 @@ const extended = (markdownLanguage.parser as MarkdownParser).configure(longBlock
  * `extended`, told that a fragment ending at an edit can be reused up to the last cut before the
  * edit. `@lezer/markdown` reuses such a fragment only up to its last blank line, as a paragraph
  * could go on past it: without blank lines, everything before the edit was parsed again on each
- * key (about 40 ms at 512 KB). A cut paragraph ends where its text says, so it cannot go on.
+ * key (about 40 ms at 512 KB). A cut paragraph ends where its text says, so it cannot go on, and
+ * so does a top-level list item followed by another (`listCut`).
+ * A fragment whose edit lies in a top-level fenced code block first ends at the fence's start: no
+ * node of the fence can be reused anyway (its end depends on every line after its start), and
+ * `findBlankLine` would otherwise read the whole fence back from the edit on each key (3 ms at
+ * 1 MiB). Nothing before the fence changed, so lezer's rules hold for the shorter fragment.
  *
  * Checked against `@lezer/markdown` 1.8.3 and `@lezer/common` 1.5.7 (pinned in package-lock.json).
  * It relies on behaviour they do not document: `FragmentCursor` reuses a fragment with `openEnd`
@@ -182,12 +221,17 @@ const cutAware: MarkdownParser = Object.create(extended);
 cutAware.createParse = (input, fragments, ranges) =>
   extended.createParse(
     input,
-    fragments.map((f) => {
-      const end = f.openEnd ? cutBefore(f, input) : null;
-      if (end === null) return f;
+    fragments.flatMap((f) => {
+      if (!f.openEnd) return [f];
       // `TreeFragment`, from `@lezer/common`, which the app does not depend on directly.
       const TreeFragment = f.constructor as new (...a: unknown[]) => typeof f;
-      return new TreeFragment(f.from, end, f.tree, f.offset, f.openStart, false);
+      const q = f.tree.topNode.childBefore(f.to + f.offset);
+      if (q?.name === 'FencedCode' && f.to + f.offset <= q.to) {
+        if (q.from - f.offset <= f.from) return [];
+        f = new TreeFragment(f.from, q.from - f.offset, f.tree, f.offset, f.openStart, true);
+      }
+      const end = cutBefore(f, input);
+      return [end === null ? f : new TreeFragment(f.from, end, f.tree, f.offset, f.openStart, false)];
     }),
     ranges,
   );

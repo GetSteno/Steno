@@ -1,6 +1,7 @@
 // Notes performance (issue #1111), against the fake backend (mock.ts): with 5,000 notes and one
 // 1 MiB note, typing in the big note stays smooth and each save costs one small call. The big note
-// is tried on many short lines and on a single line, where a scan of the whole line would show.
+// is tried on many short lines and on a single line, where a scan of the whole line would show,
+// and as one tight list, one checklist and one fenced code block, without blank lines (#1147).
 import { expect, test } from '@playwright/test';
 
 // MEMO_SAVE_MAX_WAIT_MS in src/lib/memos.ts: the longest a save waits while typing goes on.
@@ -12,6 +13,7 @@ type Mock = {
   responseBytes(): number;
   callCount(cmd: string): number;
   memoBody(id: number): string;
+  createMemo(title: string, body: string): number;
 };
 type Perf = { long: number[]; keyDelays: number[] };
 
@@ -21,19 +23,49 @@ const TYPED = (
   'Prevoir un atelier de semis samedi prochain avec les voisins du quartier et un gouter partage.'
 ).padEnd(200, ' ');
 
-for (const bigSingleLine of [false, true])
+const BIG_BYTES = 1_048_576;
+/**
+ * A 1 MiB note (ASCII, so characters are bytes) without blank lines, of sentences numbered as the
+ * mock's big note is: one tight list, one checklist, or one fenced code block.
+ */
+function bigBody(kind: 'list' | 'checklist' | 'fence'): string {
+  const lines: string[] = [];
+  for (let k = 0, size = 0; size < BIG_BYTES; k++) {
+    const sentence = `Releve ${String(k).padStart(5, '0')} du grand carnet : arrosage, semis et outils du jardin partage.`;
+    const marker = kind === 'list' ? '- ' : kind === 'checklist' ? `- [${k % 3 ? ' ' : 'x'}] ` : '// ';
+    size += lines[lines.push(marker + sentence) - 1].length + 1;
+  }
+  if (kind !== 'fence') return lines.join('\n').slice(0, BIG_BYTES);
+  const close = '\n```';
+  return `\`\`\`\n${lines.join('\n')}`.slice(0, BIG_BYTES - close.length) + close;
+}
+
+/** The mock's big note on many lines or on one (`kind` null), or `bigBody(kind)`. */
+const SHAPES = [
+  { name: 'on many lines', single: false, kind: null },
+  { name: 'on a single line', single: true, kind: null },
+  { name: 'as one tight list', single: false, kind: 'list' },
+  { name: 'as one checklist', single: false, kind: 'checklist' },
+  { name: 'as one fenced code block', single: false, kind: 'fence' },
+] as const;
+
+for (const big of SHAPES)
   for (const middle of [false, true]) {
-    const shape = `${bigSingleLine ? 'on a single line' : 'on many lines'}, typed ${middle ? 'in its middle' : 'at its start'}`;
+    const shape = `${big.name}, typed ${middle ? 'in its middle' : 'at its start'}`;
     test(`5,000 notes and a 1 MiB note ${shape} stay responsive while typing, and each save costs one small call`, async ({ page }) => {
       test.setTimeout(60_000);
       expect(TYPED).toHaveLength(200);
       await page.goto('/#/notes');
       const main = page.locator('main');
       await expect(main.getByRole('heading', { name: 'Notes', exact: true })).toBeVisible();
-      const { bigId } = await page.evaluate(
-        (single) =>
-          (window as unknown as { __stenoMock: Mock }).__stenoMock.seedMemos(5000, { bigBytes: 1_048_576, bigSingleLine: single }),
-        bigSingleLine,
+      const bigId = await page.evaluate(
+        ([single, body]) => {
+          const mock = (window as unknown as { __stenoMock: Mock }).__stenoMock;
+          if (body === null) return mock.seedMemos(5000, { bigBytes: 1_048_576, bigSingleLine: single }).bigId;
+          mock.seedMemos(5000);
+          return mock.createMemo('Grand carnet du jardin', body);
+        },
+        [big.single, big.kind === null ? null : bigBody(big.kind)] as const,
       );
       expect(bigId).not.toBeNull();
       await page.goto(`/#/notes/${bigId}`);
@@ -49,8 +81,9 @@ for (const bigSingleLine of [false, true])
         const box = (await scroller.boundingBox())!;
         await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
       } else {
-        // At the end of the first (visual) line: on a single line, that is inside the megabyte.
-        await body.locator('.cm-line').first().click();
+        // At the end of the first (visual) line: on a single line, that is inside the megabyte. In
+        // the fence, of its first line of code, not of the opening fence.
+        await body.locator('.cm-line').nth(big.kind === 'fence' ? 1 : 0).click();
       }
       await page.keyboard.press('End');
       // The note is already at the core's limit (1 MiB): the text typed replaces as many characters,
