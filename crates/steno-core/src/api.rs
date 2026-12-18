@@ -421,7 +421,7 @@ async fn run(core: &Core, cmd: &str, args: Value) -> Result<Value, ApiError> {
         "get_memo" => ok(core.memo(a.get("id")?).map_err(e)?),
         "export_memo" => ok(core.export_memo(a.get("id")?).map_err(e)?),
         "create_memo" => ok(core.create_memo(a.memo_input()?).map_err(e)?),
-        "update_memo" => ok(core.update_memo(a.get("id")?, a.memo_input()?).map_err(e)?),
+        "update_memo" => ok(core.update_memo_as(a.get("id")?, a.memo_input()?, a.opt("writeId")?).map_err(e)?),
         "delete_memo" => ok(core.delete_memo(a.get("id")?).map_err(e)?),
         "set_memo_tags" => ok(core.set_memo_tags(a.get("id")?, &a.get::<Vec<String>>("tags")?).map_err(e)?),
         "find_link_targets" => {

@@ -96,7 +96,8 @@ export type MemoChangeKind = 'body' | 'meta' | 'deleted';
  * deleted). `id: null`: several notes changed at once (a project change, notes made confidential
  * by a reference); the lists read again.
  */
-export type MemosChanged = { id: number | null; change: MemoChangeKind; memo: MemoSummary | null };
+/** `write_id`: the `writeId` given to the `update_memo` that made the change (#1125), `null` for any other write. */
+export type MemosChanged = { id: number | null; change: MemoChangeKind; memo: MemoSummary | null; write_id?: number | null };
 
 /** What a note can cite (#1092): the kind of a `steno:` address. */
 export type LinkKind = 'note' | 'meeting' | 'extract' | 'person' | 'project' | 'action' | 'decision';

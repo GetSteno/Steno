@@ -145,7 +145,7 @@ describe('mock memos', () => {
     await b.listen('steno://memos', (e) => events.push(e));
     const { bigId } = mock.seedMemos(100, { bigBytes: 1_048_576 });
     expect((await b.invoke<MemoPage>('list_memo_summaries', { filter: { limit: 50 } })).total).toBe(before + 101);
-    expect(events).toEqual([{ id: null, change: 'meta', memo: null }]);
+    expect(events).toEqual([{ id: null, change: 'meta', memo: null, write_id: null }]);
     // The big note is exactly that size in bytes, the most recent, and on many lines.
     const big = await b.invoke<Memo>('get_memo', { id: bigId });
     expect(new TextEncoder().encode(big.body).length).toBe(1_048_576);
