@@ -164,6 +164,17 @@ export type MemoAutosaveIo = {
  * - A reload ([`merge`]) changes a field only when it has no unsaved change and no focus; the
  *   value for a focused field waits until it is left ([`blurred`]).
  */
+/** The note editors open now, and those still writing after being left (#1124). */
+const openSavers = new Set<MemoAutosave>();
+
+/**
+ * Writes now what was typed in every open note, without waiting for the save delay; resolves once
+ * those writes, and the ones already queued, are done. The app asks for it before quitting.
+ */
+export async function saveOpenNotes(): Promise<void> {
+  await Promise.all([...openSavers].map((s) => s.save()));
+}
+
 export class MemoAutosave {
   /** The note, once loaded or created; `null` before. */
   id: number | null = null;
@@ -189,6 +200,7 @@ export class MemoAutosave {
     opts: { creates?: boolean } = {},
   ) {
     this.creates = opts.creates ?? true;
+    openSavers.add(this);
   }
 
   /** The note as read from the core: what the editor shows from now on. */
@@ -230,6 +242,7 @@ export class MemoAutosave {
         this.removed = true;
       }
       this.done = true;
+      openSavers.delete(this);
     });
   }
 
@@ -258,6 +271,7 @@ export class MemoAutosave {
     return this.run(async () => {
       if (this.id !== null) await this.io.remove(this.id);
       this.removed = this.done = true;
+      openSavers.delete(this);
     });
   }
 

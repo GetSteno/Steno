@@ -770,6 +770,9 @@
   "EventMap['steno://opened-files']": [
     null
   ],
+  "EventMap['steno://quitting']": [
+    null
+  ],
   "EventMap['steno://recording-import']": [
     {
       "cancelled_by": "listening",

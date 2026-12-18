@@ -7,6 +7,7 @@
   import { recent, initRecent } from '../lib/meetings.svelte';
   import { recents, initRecentMemos, mergeRecents } from '../lib/recents.svelte';
   import { memoListLabel } from '../lib/memos';
+  import { initSaveOnQuit } from '../lib/saveOnQuit';
   import { initProjects } from '../lib/projects.svelte';
   import { markOpened, initOpened } from '../lib/opened.svelte';
   import { updates, initUpdates, updateBadge } from '../lib/updates.svelte';
@@ -171,6 +172,7 @@
     return initOpenedFiles();
   });
   onMount(() => initStopPrompt());
+  onMount(() => initSaveOnQuit());
   onMount(() => {
     // Recordings and transcripts dropped on the window are imported (the first transcript when several
     // are dropped), a Granola export (`.csv`) opens the batch window; a dropped `.steno` file opens

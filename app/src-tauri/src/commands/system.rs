@@ -49,6 +49,15 @@ pub(crate) fn open_main(app: AppHandle, route: Option<String>) {
     crate::tray::show_main(&app, route.as_deref());
 }
 
+/// The main window saved its open notes after `steno://quitting`: the quit under way goes on
+/// (`quit::save_open_notes`). Synchronous: it only wakes the waiting quit.
+#[tauri::command]
+pub(crate) fn notes_saved(window: tauri::WebviewWindow) -> R<()> {
+    main_window_only(&window)?;
+    crate::quit::notes_saved();
+    Ok(())
+}
+
 /// The main window's page has changes the user has not saved (Settings), or no longer does: the
 /// window is then kept while hidden (`windows.rs`). Synchronous, so that "on" then "off" apply in
 /// the order they were sent.

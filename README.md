@@ -316,7 +316,7 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
   the button) leaves a narrow icon rail (search, new note, the sections, listening) instead of
   hiding it.
 - **Notes outside meetings**: the "Notes" section (second in the sidebar, after "Today") keeps what is not a
-  meeting: a title, a Markdown text saved as you type and shown formatted in place (live preview), with a
+  meeting: a title, a Markdown text saved as you type (and when you quit or restart Sténo) and shown formatted in place (live preview), with a
   formatting bar, ⌘B / ⌘I / ⌘K / ⌘E (Ctrl on Linux and Windows), lists that continue on Enter and a `/` menu,
   your own tags (the same list as meetings),
   an optional project and a "Confidential" switch. A note in a confidential project is
