@@ -2,6 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { CompletionContext, completionStatus, currentCompletions, startCompletion } from '@codemirror/autocomplete';
+import { ensureSyntaxTree } from '@codemirror/language';
+import { markdownLanguage } from '@codemirror/lang-markdown';
 import { slashMenu, slashSource } from '../editor/slashMenu';
 import { createNoteEditor } from '../editor/noteEditor';
 
@@ -79,6 +81,21 @@ describe('slashSource', () => {
   });
   it('has no result when nothing matches', () => {
     expect(slashSource(ctxAt('/zzz'))).toBeNull();
+  });
+  it('does not open in code, where a / is text', () => {
+    const at = (doc: string, pos = doc.length) => {
+      const state = EditorState.create({ doc, extensions: [markdownLanguage] });
+      ensureSyntaxTree(state, doc.length);
+      return slashSource(new CompletionContext(state, pos, false));
+    };
+    expect(at('```\n/s')).toBeNull();
+    expect(at('- a\n\n  ~~~\n  /s')).toBeNull();
+    expect(at('> ```\n> /s')).toBeNull();
+    expect(at('    /s')).toBeNull();
+    expect(at('`a\n/s`', 5)).toBeNull();
+    // Out of the block, it opens again.
+    expect(at('```\nx\n```\n/s')).not.toBeNull();
+    expect(at('texte\n/s')).not.toBeNull();
   });
 });
 

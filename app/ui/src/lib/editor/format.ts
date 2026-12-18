@@ -1,8 +1,9 @@
 // Formatting commands for the note editor: pure state commands (no view needed) plus the
 // keymap that binds them. The document stays markdown text; these only edit that text.
-import { EditorSelection, type EditorState, type Transaction } from '@codemirror/state';
+import { EditorSelection, type ChangeSpec, type EditorState, type Transaction } from '@codemirror/state';
 import type { KeyBinding } from '@codemirror/view';
 import { t } from '../i18n.svelte';
+import { CODE, insideNode } from './syntax';
 
 export type StateCommand = (target: {
   state: EditorState;
@@ -202,18 +203,21 @@ export function setBlock(kind: Block): StateCommand {
 }
 
 // Inserts `text` on the current line when it is empty, otherwise on a new line after it.
-// `cursor` is the offset inside `text` where the cursor goes.
-function insertBlock(text: string, cursor: number): StateCommand {
+// `cursor` is the offset inside `text` where the cursor goes. With `blankBefore`, a blank line
+// separates it from a line of text above it.
+function insertBlock(text: string, cursor: number, blankBefore = false): StateCommand {
   return ({ state, dispatch }) => {
-    const line = state.doc.lineAt(state.selection.main.head);
+    const doc = state.doc;
+    const line = doc.lineAt(state.selection.main.head);
     const empty = line.text.trim() === '';
+    // The line the block lands under: this one when it holds text, else the one before it.
+    const above = !empty ? line : line.number > 1 ? doc.line(line.number - 1) : null;
+    const lead = (empty ? '' : '\n') + (blankBefore && above && above.text.trim() !== '' ? '\n' : '');
     const from = empty ? line.from : line.to;
-    const insert = empty ? text : `\n${text}`;
-    const at = from + (empty ? 0 : 1) + cursor;
     dispatch(
       state.update({
-        changes: { from, to: line.to, insert },
-        selection: EditorSelection.cursor(at),
+        changes: { from, to: line.to, insert: lead + text },
+        selection: EditorSelection.cursor(from + lead.length + cursor),
         userEvent: 'input.format',
         scrollIntoView: true,
       }),
@@ -235,7 +239,126 @@ export const insertTable: StateCommand = (target) => {
   return insertBlock(`${header}\n${separator}\n${body}`, cursor)(target);
 };
 
-export const insertDivider: StateCommand = (target) => insertBlock('---', 3)(target);
+// A blank line above the rule: right under a line of text, `---` makes that line a heading.
+export const insertDivider: StateCommand = (target) => insertBlock('---', 3, true)(target);
+
+/** How much of a line the list commands read: its indentation and its list marker. */
+const LINE_HEAD = 64;
+/** Lines read above the cursor to find the item a list item nests under or comes back to. */
+const LOOK_BACK = 200;
+/** A list item: its indentation, its marker (`-`, `*`, `+`, `1.`, `1)`) and the spaces after it. */
+const LIST_ITEM = /^( *)([-*+]|\d{1,9}[.)])( +|$)/;
+/** A task item's box, after any quote marks and its list marker: `[ ]` or `[x]`. */
+const TASK = /^((?: {0,3}> ?)*\s*(?:[-*+]|\d{1,9}[.)]) +)\[([ xX])\](?=\s|$)/;
+
+type Line = { from: number; to: number; number: number };
+
+const lineHead = (state: EditorState, l: Line) => state.sliceDoc(l.from, Math.min(l.to, l.from + LINE_HEAD));
+
+/**
+ * A list item's indentation and the width of its marker with the space after it (`- ` is 2,
+ * `1. ` 3, `10. ` 4): what a line needs in front of it to nest under that item. Five spaces or
+ * more after the marker are an indented code block, so the marker's content starts after one.
+ */
+function listItem(head: string): { indent: number; width: number } | null {
+  const m = LIST_ITEM.exec(head);
+  if (!m) return null;
+  const spaces = m[3].length === 0 || m[3].length > 4 ? 1 : m[3].length;
+  return { indent: m[1].length, width: m[2].length + spaces };
+}
+
+/** The lines the main selection touches (a triple-click's trailing line break is not one). */
+function selectedLines(state: EditorState): Line[] {
+  const doc = state.doc;
+  const { from, to } = state.selection.main;
+  const first = doc.lineAt(from).number;
+  const last = doc.lineAt(to > from && doc.lineAt(to).from === to ? to - 1 : to).number;
+  const out: Line[] = [];
+  for (let n = first; n <= last; n++) out.push(doc.line(n));
+  return out;
+}
+
+/**
+ * The item `item` (on line `number`) nests under, or comes back out of: going up, the nearest list
+ * item at the same indentation (`sibling`) or at a smaller one (`parent`). Reads `LOOK_BACK` lines
+ * at most, and only the start of each.
+ */
+function neighbour(state: EditorState, number: number, item: { indent: number }, want: 'sibling' | 'parent') {
+  for (let n = number - 1; n >= Math.max(1, number - LOOK_BACK); n--) {
+    const prev = listItem(lineHead(state, state.doc.line(n)));
+    if (!prev) continue;
+    if (prev.indent < item.indent) return want === 'parent' ? prev : null;
+    if (prev.indent === item.indent && want === 'sibling') return prev;
+  }
+  return null;
+}
+
+function shiftLines(state: EditorState, dispatch: (tr: Transaction) => void, lines: Line[], delta: number): void {
+  const changes = lines.flatMap((l): ChangeSpec[] => {
+    const head = lineHead(state, l);
+    if (delta > 0) return head.trim() === '' && l.to - l.from <= LINE_HEAD ? [] : [{ from: l.from, insert: ' '.repeat(delta) }];
+    const spaces = /^ */.exec(head)?.[0].length ?? 0;
+    return spaces ? [{ from: l.from, to: l.from + Math.min(spaces, -delta) }] : [];
+  });
+  const set = state.changes(changes);
+  dispatch(
+    state.update({ changes: set, selection: state.selection.map(set, 1), userEvent: delta > 0 ? 'input.indent' : 'delete.dedent' }),
+  );
+}
+
+/**
+ * Tab on a list item: nests it, and the other selected lines with it, under the item above it at
+ * the same indentation, by that item's marker width (3 under `1. `, 4 under `10. `), which is what
+ * Markdown needs to read it as nested; the first item of a list moves by its own marker's width.
+ * `false` on a line that is not a list item, so Tab indents it as usual.
+ */
+export const indentListItem: StateCommand = ({ state, dispatch }) => {
+  const lines = selectedLines(state);
+  const item = listItem(lineHead(state, lines[0]));
+  if (!item) return false;
+  const sibling = neighbour(state, lines[0].number, item, 'sibling');
+  shiftLines(state, dispatch, lines, (sibling ?? item).width);
+  return true;
+};
+
+/**
+ * Shift-Tab on a nested list item: brings it, and the other selected lines with it, back to the
+ * indentation of the item it is nested under, undoing `indentListItem`. `false` when there is no
+ * such item above it, so Shift-Tab unindents as usual.
+ */
+export const outdentListItem: StateCommand = ({ state, dispatch }) => {
+  const lines = selectedLines(state);
+  const item = listItem(lineHead(state, lines[0]));
+  if (!item || item.indent === 0) return false;
+  const parent = neighbour(state, lines[0].number, item, 'parent');
+  if (!parent) return false;
+  shiftLines(state, dispatch, lines, parent.indent - item.indent);
+  return true;
+};
+
+/**
+ * Ticks or unticks the task boxes (`- [ ]`, `- [x]`) of the selected lines, in one undoable change:
+ * the keyboard's way to the boxes the live preview draws. Several boxes are all ticked when one of
+ * them is not, else all unticked. Boxes in code are text. `false` when no selected line has a box.
+ */
+export const toggleTasks: StateCommand = ({ state, dispatch }) => {
+  const boxes: { at: number; checked: boolean }[] = [];
+  for (const l of selectedLines(state)) {
+    const m = TASK.exec(lineHead(state, l));
+    if (!m) continue;
+    const at = l.from + m[1].length + 1;
+    if (!insideNode(state, at, CODE)) boxes.push({ at, checked: m[2] !== ' ' });
+  }
+  if (boxes.length === 0) return false;
+  const tick = boxes.some((b) => !b.checked) ? 'x' : ' ';
+  dispatch(
+    state.update({
+      changes: boxes.map((b) => ({ from: b.at, to: b.at + 1, insert: tick })),
+      userEvent: 'input.toggle',
+    }),
+  );
+  return true;
+};
 
 export const formatKeymap: KeyBinding[] = [
   { key: 'Mod-b', run: toggleMark('bold') },

@@ -864,6 +864,7 @@ const en: Record<string, string> = {
   'Bloc de code': 'Code block',
   'Tableau': 'Table',
   'Tâche': 'Task',
+  'Cocher ou décocher ({key})': 'Tick or untick ({key})',
   'Séparateur': 'Divider',
   'Mise en forme': 'Formatting',
   'Gras': 'Bold',

@@ -55,6 +55,32 @@ test('lists continue and tasks toggle', async ({ page }) => {
   await expect(body).toContainText('- [x] relire');
 });
 
+test('a task box ticks by keyboard and is named after its task as read', async ({ page }) => {
+  const body = await newNote(page);
+  await page.keyboard.type('- [ ] relire **vite** [la doc](https://exemple.org)');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('fin');
+  const box = body.getByRole('checkbox', { name: 'relire vite la doc', exact: true });
+  await expect(box).not.toBeChecked();
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('ControlOrMeta+Enter');
+  await page.keyboard.press('ArrowDown');
+  await expect(box).toBeChecked();
+  await page.keyboard.press('ArrowUp');
+  await expect(body).toContainText('- [x] relire');
+});
+
+test('Tab nests a numbered item, Shift-Tab brings it back', async ({ page }) => {
+  const body = await newNote(page);
+  await page.keyboard.type('1. semis');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('arrosage');
+  await page.keyboard.press('Tab');
+  await expect(body.locator('.cm-line').nth(1)).toHaveText('   2. arrosage');
+  await page.keyboard.press('Shift+Tab');
+  await expect(body.locator('.cm-line').nth(1)).toHaveText('2. arrosage');
+});
+
 test('the / menu inserts a table by keyboard', async ({ page }) => {
   const body = await newNote(page);
   await page.keyboard.type('/tab');

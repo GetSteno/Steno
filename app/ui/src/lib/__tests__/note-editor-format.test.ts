@@ -1,13 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import { EditorSelection, EditorState, type Transaction } from '@codemirror/state';
+import { ensureSyntaxTree } from '@codemirror/language';
+import { markdownLanguage } from '@codemirror/lang-markdown';
 import {
   formatKeymap,
   insertCodeBlock,
   insertDivider,
   insertLink,
   insertTable,
+  indentListItem,
+  outdentListItem,
   setBlock,
   toggleMark,
+  toggleTasks,
   type StateCommand,
 } from '../editor/format';
 
@@ -141,11 +146,28 @@ describe('setBlock', () => {
 });
 
 describe('block insertions', () => {
-  it('adds a divider after the current line', () => {
-    expect(run(insertDivider, 'a', cur(1))).toBe('a\n---');
+  it('adds a divider after the current line, a blank line apart so the line stays text', () => {
+    // `a\n---` would make « a » a heading.
+    const { state } = exec(insertDivider, 'a', cur(1));
+    expect(state.doc.toString()).toBe('a\n\n---');
+    expect(state.selection.main.head).toBe(state.doc.length);
   });
-  it('uses an empty line in place', () => {
-    expect(run(insertDivider, 'a\n\nb', cur(2))).toBe('a\n---\nb');
+  it('uses an empty line in place, after a blank line when text is right above it', () => {
+    expect(run(insertDivider, 'a\n\nb', cur(2))).toBe('a\n\n---\nb');
+    expect(run(insertDivider, 'a\n\n\nb', cur(3))).toBe('a\n\n---\nb');
+    expect(run(insertDivider, '', cur(0))).toBe('---');
+    expect(run(insertDivider, '  ', cur(1))).toBe('---');
+  });
+  it('makes a divider that the Markdown parser reads as a rule, not as a heading', () => {
+    for (const [doc, at] of [['Budget', 6], ['Budget\n', 7]] as const) {
+      const state = EditorState.create({ doc, selection: cur(at), extensions: [markdownLanguage] });
+      let next = state;
+      insertDivider({ state, dispatch: (tr) => (next = tr.state) });
+      const names: string[] = [];
+      ensureSyntaxTree(next, next.doc.length)?.iterate({ enter: (n) => void names.push(n.name) });
+      expect(names, doc).toContain('HorizontalRule');
+      expect(names.some((n) => n.startsWith('SetextHeading')), doc).toBe(false);
+    }
   });
   it('inserts a code block with the cursor on the middle line', () => {
     const { state } = exec(insertCodeBlock, '', cur(0));
@@ -159,6 +181,83 @@ describe('block insertions', () => {
     const { state } = exec(insertTable, '', cur(0));
     expect(state.doc.toString()).toBe('| Colonne | Colonne |\n| --- | --- |\n|  |  |');
     expect(state.selection.main.head).toBe(state.doc.length - 5);
+  });
+});
+
+describe('list nesting (Tab, Shift-Tab)', () => {
+  const indent = (doc: string, at: number) => exec(indentListItem, doc, cur(at));
+  const outdent = (doc: string, at: number) => exec(outdentListItem, doc, cur(at));
+
+  it('nests a numbered item under the one above by that item marker width', () => {
+    expect(indent('1. a\n2. b', 9).state.doc.toString()).toBe('1. a\n   2. b');
+    expect(indent('9. a\n10. b', 10).state.doc.toString()).toBe('9. a\n   10. b');
+    expect(indent('10. a\n11. b', 11).state.doc.toString()).toBe('10. a\n    11. b');
+    // A bullet under a numbered item, a numbered item under a bullet, a task.
+    expect(indent('1. a\n- b', 8).state.doc.toString()).toBe('1. a\n   - b');
+    expect(indent('- a\n1. b', 8).state.doc.toString()).toBe('- a\n  1. b');
+    expect(indent('- [ ] a\n- [ ] b', 15).state.doc.toString()).toBe('- [ ] a\n  - [ ] b');
+  });
+  it('nests one level deeper on a second Tab, under the item above at the same depth', () => {
+    const doc = '1. a\n   1. b\n   2. c';
+    expect(indent(doc, doc.length).state.doc.toString()).toBe('1. a\n   1. b\n      2. c');
+  });
+  it('makes a list that the Markdown parser reads as nested', () => {
+    const { state } = indent('1. a\n2. b', 9);
+    const tree = ensureSyntaxTree(EditorState.create({ doc: state.doc.toString(), extensions: [markdownLanguage] }), state.doc.length);
+    let lists = 0;
+    tree?.iterate({ enter: (n) => void (n.name === 'OrderedList' && lists++) });
+    expect(lists).toBe(2);
+  });
+  it('keeps the cursor on the same text and moves the selected lines together', () => {
+    const { state } = indent('1. a\n2. b', 9);
+    expect(state.selection.main.head).toBe(state.doc.length);
+    const doc = '1. a\n2. b\n   suite\n3. c';
+    expect(exec(indentListItem, doc, sel(5, 19)).state.doc.toString()).toBe('1. a\n   2. b\n      suite\n3. c');
+  });
+  it('Shift-Tab brings a nested item back to the item it was under, undoing Tab', () => {
+    for (const [doc, at] of [
+      ['1. a\n2. b', 9],
+      ['9. a\n10. b', 10],
+      ['1. a\n- b', 8],
+      ['1. a\n   1. b\n   2. c', 20],
+    ] as const) {
+      const nested = indent(doc, at).state;
+      const back = exec(outdentListItem, nested.doc.toString(), nested.selection);
+      expect(back.state.doc.toString(), doc).toBe(doc);
+      expect(back.state.selection.main.head, doc).toBe(at);
+    }
+  });
+  it('leaves Tab and Shift-Tab to the default indent elsewhere', () => {
+    expect(indent('texte', 2).handled).toBe(false);
+    expect(outdent('1. a', 2).handled).toBe(false);
+    expect(outdent('   texte', 4).handled).toBe(false);
+    // A nested item with no item above it: nothing to come back to.
+    expect(outdent('   2. b', 4).handled).toBe(false);
+  });
+});
+
+describe('toggleTasks (Mod-Enter)', () => {
+  it('ticks and unticks the task box of the current line, in one change', () => {
+    expect(run(toggleTasks, '- [ ] relire', cur(8))).toBe('- [x] relire');
+    expect(run(toggleTasks, '- [x] relire', cur(0))).toBe('- [ ] relire');
+    expect(run(toggleTasks, '  * [X] relire', cur(14))).toBe('  * [ ] relire');
+    expect(run(toggleTasks, '1. [ ] relire', cur(3))).toBe('1. [x] relire');
+    expect(run(toggleTasks, '> - [ ] relire', cur(3))).toBe('> - [x] relire');
+  });
+  it('ticks every selected box when one is not ticked, else unticks them all', () => {
+    const doc = '- [x] a\n- [ ] b\ntexte\n- [x] c';
+    expect(run(toggleTasks, doc, sel(0, doc.length))).toBe('- [x] a\n- [x] b\ntexte\n- [x] c');
+    const done = '- [x] a\n- [x] b';
+    expect(run(toggleTasks, done, sel(0, done.length))).toBe('- [ ] a\n- [ ] b');
+  });
+  it('does nothing on a line without a box, nor in code, so Mod-Enter keeps its default', () => {
+    expect(exec(toggleTasks, 'texte', cur(2)).handled).toBe(false);
+    expect(exec(toggleTasks, '- relire [ ]', cur(2)).handled).toBe(false);
+    expect(exec(toggleTasks, '-[ ] relire', cur(2)).handled).toBe(false);
+    const code = '```\n- [ ] relire\n```';
+    const state = EditorState.create({ doc: code, selection: cur(6), extensions: [markdownLanguage] });
+    ensureSyntaxTree(state, code.length);
+    expect(toggleTasks({ state, dispatch: () => {} })).toBe(false);
   });
 });
 

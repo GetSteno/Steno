@@ -199,5 +199,130 @@
       }
     ],
     "search_text": "[voir Budget gelé](steno:note/2) ensuite"
+  },
+  {
+    "body": "> ```\n> [a](steno:note/1)\n> ```\n> [b](steno:note/2)",
+    "refs": [
+      {
+        "label": "b",
+        "kind": "note",
+        "target": "2",
+        "embed": false
+      }
+    ],
+    "search_text": "> ```\n> [a](steno:note/1)\n> ```\n> b"
+  },
+  {
+    "body": "> ```\n> [a](steno:note/1)\n[b](steno:note/2)",
+    "refs": [
+      {
+        "label": "b",
+        "kind": "note",
+        "target": "2",
+        "embed": false
+      }
+    ],
+    "search_text": "> ```\n> [a](steno:note/1)\nb"
+  },
+  {
+    "body": "- ```\n  [a](steno:note/1)\n  ```\n- [b](steno:note/2)",
+    "refs": [
+      {
+        "label": "b",
+        "kind": "note",
+        "target": "2",
+        "embed": false
+      }
+    ],
+    "search_text": "- ```\n  [a](steno:note/1)\n  ```\n- b"
+  },
+  {
+    "body": "- ```\n  [a](steno:note/1)\n\n  [c](steno:note/3)\n  ```\n\n[b](steno:note/2)",
+    "refs": [
+      {
+        "label": "b",
+        "kind": "note",
+        "target": "2",
+        "embed": false
+      }
+    ],
+    "search_text": "- ```\n  [a](steno:note/1)\n\n  [c](steno:note/3)\n  ```\n\nb"
+  },
+  {
+    "body": "- ```\n  [a](steno:note/1)\n[b](steno:note/2)",
+    "refs": [
+      {
+        "label": "b",
+        "kind": "note",
+        "target": "2",
+        "embed": false
+      }
+    ],
+    "search_text": "- ```\n  [a](steno:note/1)\nb"
+  },
+  {
+    "body": "10. Budget\n    ```\n    [a](steno:note/1)\n    ```\n[b](steno:note/2)",
+    "refs": [
+      {
+        "label": "b",
+        "kind": "note",
+        "target": "2",
+        "embed": false
+      }
+    ],
+    "search_text": "10. Budget\n    ```\n    [a](steno:note/1)\n    ```\nb"
+  },
+  {
+    "body": "- Budget\n  - Cygne\n    ~~~\n    [a](steno:note/1)\n    ~~~\n    [b](steno:note/2)",
+    "refs": [
+      {
+        "label": "b",
+        "kind": "note",
+        "target": "2",
+        "embed": false
+      }
+    ],
+    "search_text": "- Budget\n  - Cygne\n    ~~~\n    [a](steno:note/1)\n    ~~~\n    b"
+  },
+  {
+    "body": "- > ```\n  > [a](steno:note/1)\n  > ```\n[b](steno:note/2)",
+    "refs": [
+      {
+        "label": "b",
+        "kind": "note",
+        "target": "2",
+        "embed": false
+      }
+    ],
+    "search_text": "- > ```\n  > [a](steno:note/1)\n  > ```\nb"
+  },
+  {
+    "body": "    ```\n[a](steno:note/1)",
+    "refs": [
+      {
+        "label": "a",
+        "kind": "note",
+        "target": "1",
+        "embed": false
+      }
+    ],
+    "search_text": "    ```\na"
+  },
+  {
+    "body": "-     ```\n  [a](steno:note/1)",
+    "refs": [
+      {
+        "label": "a",
+        "kind": "note",
+        "target": "1",
+        "embed": false
+      }
+    ],
+    "search_text": "-     ```\n  a"
+  },
+  {
+    "body": "* * *\n  ```\n[a](steno:note/1)",
+    "refs": [],
+    "search_text": "* * *\n  ```\n[a](steno:note/1)"
   }
 ]

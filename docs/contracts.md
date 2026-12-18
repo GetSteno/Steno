@@ -2694,7 +2694,12 @@ Grammar:
     or `(`.
   - A link with a title (`[a](steno:note/1 "t")`) is not a reference.
 - Text inside fenced code blocks (```` ``` ```` or `~~~` after at most 3 spaces, closed by the same
-  character repeated at least as many times; an unclosed block runs to the end) is skipped.
+  character repeated at least as many times; an unclosed block runs to the end) is skipped. A fence
+  inside quotes and list items counts too, as the editor reads it: each line of the block repeats
+  the quote's `>` and is indented by the list item's width (its marker and the spaces after it;
+  a blank line stays in the item), and a line that does not ends the block with its container. Up
+  to 32 containers are read on a line; tabs and lazy continuation lines are not read as
+  indentation, so a block they would open is not skipped (the reference counts).
 - Inline code spans on one line (a run of n backticks closed by a run of exactly n) are skipped.
 - A backslash before an ASCII punctuation character escapes it outside code spans: `\[a](steno:note/1)` is not a reference, `\\[a](steno:note/1)` is, and `` \` `` does not open a code span. Known limit: label matching does not know about code spans, so `` [a `]` b](x) `` closes at the inner `]`.
 - Known limit: indented (4-space) code blocks are not detected. A reference there counts, which

@@ -6,7 +6,8 @@ import { runScopeHandlers, type EditorView } from '@codemirror/view';
 import { createNoteEditor } from '../editor/noteEditor';
 import { citationNotice, references, referencesIn, retitle, setResolved, updateTitles, type ReferenceHost } from '../editor/references';
 import { REFERENCE_SCAN } from '../editor/linkMatch';
-import { LONG_BLOCK } from '../editor/noteMarkdown';
+import { LONG_BLOCK, noteMarkdown } from '../editor/noteMarkdown';
+import { ensureSyntaxTree } from '@codemirror/language';
 import { EditorState } from '@codemirror/state';
 import { markdownLanguage } from '@codemirror/lang-markdown';
 import { toasts } from '../ui.svelte';
@@ -144,6 +145,36 @@ describe('references grammar', () => {
       }
       expect(referenceText(c.body), c.body).toBe(c.search_text);
     }
+  });
+
+  it('shows a chip in the editor for exactly the references the scanner (and the core) counts', () => {
+    // The editor hides chips in the syntax tree's fenced code, the scanner skips the fences it
+    // follows itself: a fence in a quote or a list item must be code for both.
+    for (const c of table<BodyCase[]>('bodies.json')) {
+      const state = EditorState.create({ doc: c.body, extensions: [noteMarkdown] });
+      ensureSyntaxTree(state, state.doc.length, 5_000);
+      const chips = referencesIn(state, [{ from: 0, to: state.doc.length }]);
+      expect(chips.map((r) => [r.from, r.to]), c.body).toEqual(scanReferences(c.body).map((r) => [r.from, r.to]));
+    }
+  });
+
+  it('skips a fence in a quote or a list item in linear time', () => {
+    const scan = (body: string) => {
+      const start = performance.now();
+      expect(scanReferences(body)).toEqual([]);
+      return performance.now() - start;
+    };
+    const size = 1 << 20;
+    // A fence inside 32 nested containers that never closes, over 1 MiB of code lines; then
+    // 1 MiB of blank lines under deep list items, and a 1 MiB line of list markers.
+    const deep = '- '.repeat(31) + '> ```\n';
+    const line = '  '.repeat(31) + '> [a](steno:note/1)\n';
+    const times = [
+      scan(deep + line.repeat(Math.floor(size / line.length))),
+      scan('- '.repeat(32) + 'x\n' + '\n'.repeat(size) + '```\n[a](steno:note/1)'),
+      scan('- '.repeat(size / 2) + 'x\n```\n[a](steno:note/1)'),
+    ];
+    for (const t of times) expect(t).toBeLessThan(2_000);
   });
 });
 
@@ -390,6 +421,24 @@ describe('reference chips', () => {
     modEnter();
     expect(h.open).not.toHaveBeenCalled();
     expect(v.state.doc.toString()).toBe(`${doc}\n`);
+  });
+
+  it('Mod-Enter on a task line opens a reference under the cursor, and ticks the box elsewhere on the line', async () => {
+    const task = '- [ ] relire [Ancien](steno:meeting/m1) demain';
+    const h = host();
+    const v = make(task, task.indexOf('Ancien') + 1, h);
+    v.dispatch({ effects: setResolved.of([MEETING]) });
+    await focus(v);
+    const mac = /Mac/.test(navigator.platform);
+    const modEnter = () =>
+      runScopeHandlers(v, new KeyboardEvent('keydown', { key: 'Enter', metaKey: mac, ctrlKey: !mac }), 'editor');
+    expect(modEnter()).toBe(true);
+    expect(h.open).toHaveBeenCalledWith(MEETING);
+    expect(v.state.doc.toString()).toBe(task);
+
+    v.dispatch({ selection: { anchor: task.length } });
+    expect(modEnter()).toBe(true);
+    expect(v.state.doc.toString()).toBe(task.replace('[ ]', '[x]'));
   });
 
   it('resolves visible references in one call', async () => {

@@ -6,6 +6,7 @@ import { Decoration, EditorView, ViewPlugin, WidgetType, keymap, type Decoration
 import { defaultKeymap, history, historyKeymap, indentLess, indentMore } from '@codemirror/commands';
 import { LanguageSupport } from '@codemirror/language';
 import { markdownKeymap, pasteURLAsLink } from '@codemirror/lang-markdown';
+import { indentListItem, outdentListItem, toggleTasks } from './format';
 import { livePreview } from './livePreview';
 import { noteMarkdown, parseToEnd } from './noteMarkdown';
 
@@ -149,8 +150,13 @@ export function createNoteEditor(parent: HTMLElement, o: NoteEditorOptions): Edi
         historyCompartment.of(history()),
         keymap.of([
           ...markdownKeymap,
+          // A list item nests by its marker's width; any other line by the indent unit.
+          { key: 'Tab', run: indentListItem },
           { key: 'Tab', run: indentMore },
+          { key: 'Shift-Tab', run: outdentListItem },
           { key: 'Shift-Tab', run: indentLess },
+          // Before the default Mod-Enter (a blank line), after the references' (opening one).
+          { key: 'Mod-Enter', run: toggleTasks },
           ...defaultKeymap,
           ...historyKeymap,
         ]),
