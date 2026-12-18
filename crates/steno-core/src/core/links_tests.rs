@@ -339,6 +339,33 @@ fn untitled_and_textless_notes_are_found_without_bodies() {
     check(&core);
 }
 
+/// An untitled note's title key is its shown title, normalized, even when its first line holds an
+/// escaped label that reads like a reference (#1128): both come from the stored `first_line`,
+/// never read again, so the `[[` menu narrowing on the shown title (`linkMatch.ts`) agrees with the
+/// core.
+#[test]
+fn an_untitled_note_s_title_key_is_its_shown_title() {
+    let core = core();
+    for body in [
+        "\\[budget\\](steno:note/1) Cygne",
+        "[\\[Hublot\\]](steno:meeting/m1) suite",
+        "\\*\\*gras\\*\\* et [lien](https://example.com/a_b)",
+        "`[code](steno:note/2)` Nova",
+    ] {
+        let id = note(&core, "x").id;
+        core.update_memo(id, MemoInput { title: Some(String::new()), body: Some(body.into()), ..Default::default() }).unwrap();
+        let (first_line, key): (String, String) = core
+            .db()
+            .with(|c| c.query_row("SELECT first_line, title_key FROM memos WHERE id=?1", [id], |r| Ok((r.get(0)?, r.get(1)?))))
+            .unwrap();
+        let shown = resolve(&core, &[(LinkKind::Note, &id.to_string())])[0].title.clone().unwrap();
+        assert_eq!(shown, first_line, "{body}");
+        assert_eq!(key, crate::text::normalize(&shown), "{body}");
+        let found = find(&core, &key, Some(&[LinkKind::Note]), None, None);
+        assert_eq!(found.first().map(|t| (t.target.clone(), t.title.clone())), Some((id.to_string(), shown)), "{body}");
+    }
+}
+
 /// The note candidates are a window of 200: the project's notes are taken first, however many
 /// newer notes elsewhere match.
 #[test]
