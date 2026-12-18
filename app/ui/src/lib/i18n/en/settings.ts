@@ -501,6 +501,10 @@ const en: Record<string, string> = {
   'Modifiable pour chaque réunion. Informez les participants que la réunion est enregistrée et obtenez leur accord. Supprimé avec la réunion et par la durée de conservation des transcriptions.': 'Can be changed for each meeting. Tell the participants the meeting is recorded and get their consent. Deleted with the meeting and by the transcript retention.',
   'Un raccourci doit combiner une ou deux touches comme ⌃ ⌥ ⇧ ⌘ avec une autre touche, ou appuyer deux fois sur une touche comme ⌥ ou ⇧':
     'A shortcut must combine one or two keys such as ⌃ ⌥ ⇧ ⌘ with another key, or press a key such as ⌥ or ⇧ twice',
+  'Un raccourci doit combiner une ou deux touches comme Ctrl, Alt, Maj ou Super avec une autre touche, ou appuyer deux fois sur une touche comme Alt ou Maj':
+    'A shortcut must combine one or two keys such as Ctrl, Alt, Shift or Super with another key, or press a key such as Alt or Shift twice',
+  'Un raccourci doit combiner une ou deux touches comme Ctrl, Alt, Maj ou Win avec une autre touche, ou appuyer deux fois sur une touche comme Alt ou Maj':
+    'A shortcut must combine one or two keys such as Ctrl, Alt, Shift or Win with another key, or press a key such as Alt or Shift twice',
   'Ce raccourci est déjà utilisé par « {label} »': 'This shortcut is already used by “{label}”',
   'Appuyez sur les touches…': 'Press the keys…',
   'Effacer': 'Clear',
