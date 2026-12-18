@@ -6,9 +6,9 @@
   import { onDestroy, onMount, tick, untrack } from 'svelte';
   import { api, onEvent } from '../../lib/api';
   import type { LinkRef, Memo, MemosChanged } from '../../lib/types';
-  import { MemoAutosave, memoFirstLine, memoLabel, type MemoField, type MemoMeta } from '../../lib/memos';
+  import { MEMO_MAX_BODY_BYTES, MEMO_NEAR_FULL_BYTES, MemoAutosave, memoFirstLine, memoLabel, type MemoField, type MemoMeta } from '../../lib/memos';
   import { confirmDialog, copyText, downloadText, slug, toast, toastError } from '../../lib/ui.svelte';
-  import { navigate } from '../../lib/router.svelte';
+  import { navigate, setLeaveGuard, type Route } from '../../lib/router.svelte';
   import { noteHost } from '../../lib/editor/noteHost';
   import { refKey, scanReferences } from '../../lib/references';
   import { RESOLVE_BATCH, citationNotice, retitle as retitleNote } from '../../lib/editor/references';
@@ -42,6 +42,10 @@
   let loadError = $state<string | null>(null);
   /** The note was deleted elsewhere while open here: its text as shown then, to create it again. */
   let deletedText = $state<{ title: string; body: string } | null>(null);
+  /** Why the text shown is not saved, while writes fail (kept, and tried again: #1149). */
+  let unsaved = $state<string | null>(null);
+  /** The body's size in bytes when it nears the limit, `null` otherwise. */
+  let bodyBytes = $state<number | null>(null);
   // A new note's project and confidentiality, chosen before it exists: sent with its creation.
   // `project` (from `/notes/new?project=<id>`) counts only for an active project we know: a stale
   // or pasted id would make the core refuse the note. It applies once the projects are loaded.
@@ -85,9 +89,31 @@
         if (fields.includes('body')) void explainConfidential();
       },
       failed: toastError,
+      unsaved: (e) => (unsaved = e === null ? null : e instanceof Error ? e.message : String(e)),
+      bytes: (n) => (bodyBytes = n),
     },
     { creates: initialId === null },
   );
+  const fullPercent = $derived(bodyBytes !== null && bodyBytes >= MEMO_NEAR_FULL_BYTES ? Math.min(999, Math.floor((bodyBytes * 100) / MEMO_MAX_BODY_BYTES)) : null);
+
+  /**
+   * Leaving while the text is not saved: one more try, then the user chooses between staying and
+   * losing what was not saved. Going on to this same note (a new note getting its address) is not
+   * leaving it.
+   */
+  function leaving(next: Route): boolean | Promise<boolean> {
+    if (!saver.failing || (saver.id !== null && next.parts[0] === 'notes' && next.parts[1] === String(saver.id))) return true;
+    return saver.save().then(
+      () =>
+        !saver.failing ||
+        confirmDialog({
+          title: t('Quitter sans enregistrer ?'),
+          message: t('La note n’a pas pu être enregistrée : ce qui a été écrit depuis le dernier enregistrement sera perdu.'),
+          confirm: t('Quitter sans enregistrer'),
+          danger: true,
+        }),
+    );
+  }
 
   const isConfidentialProject = (pid: number | null) => pid !== null && !!projects.list.find((p) => p.id === pid)?.confidential;
   const projectId = $derived(memo ? memo.project_id : draftProject);
@@ -266,10 +292,12 @@
       await tick();
       bodyEditor?.focus();
     });
+    const offGuard = setLeaveGuard(leaving);
     const off = onEvent('steno://memos', changed);
     const offMeetings = onEvent('steno://meetings', meetingsChanged);
     document.addEventListener('visibilitychange', onvisibilitychange);
     return () => {
+      offGuard();
       off();
       offMeetings();
       clearTimeout(citedRefresh);
@@ -503,6 +531,18 @@
         {#if lockedByProject}<span id="memo-conf-reason" class="cites">{t('Le projet de cette note est confidentiel.')}</span>{:else if citedText}<span id="memo-conf-cites" class="cites">{citedText}</span>{/if}
       </div>
     </header>
+    {#if unsaved !== null}
+      <div class="unsaved" role="alert" data-memo-unsaved>
+        <Icon name="warn" size={14} />
+        <span class="grow">{t('Pas enregistrée')}{' · '}{unsaved}</span>
+        <button type="button" class="btn sm" onclick={() => void saver.save()}>{t('Réessayer')}</button>
+      </div>
+    {:else if fullPercent !== null}
+      <div class="unsaved near" role="status" data-memo-full>
+        <Icon name="info" size={14} />
+        <span class="grow">{t('Note presque pleine : {n} % de la taille maximale (1 Mo).', { n: fullPercent })}</span>
+      </div>
+    {/if}
     <FormatBar view={bodyView} />
     <NoteEditor
       bind:this={bodyEditor}
@@ -541,4 +581,6 @@
   .conf { cursor: pointer; }
   .cites { flex-basis: 100%; color: var(--text-2); }
   .empty.full { height: 100%; }
+  .unsaved { display: flex; align-items: center; gap: 8px; padding: 6px 28px; font-size: var(--fs-meta); color: var(--err-text); background: var(--err-soft); border-bottom: 1px solid var(--line); }
+  .unsaved.near { color: var(--warn-text); background: var(--warn-soft); }
 </style>

@@ -6,7 +6,7 @@ import { EditorView } from '@codemirror/view';
 import { undo } from '@codemirror/commands';
 import { slashSource } from '../editor/slashMenu';
 import type { Memo, MemoChangeKind, MemoSummary } from '../types';
-import { router } from '../router.svelte';
+import { navigate, router } from '../router.svelte';
 import { projects } from '../projects.svelte';
 import { dialogs, toasts } from '../ui.svelte';
 import { noteHost } from '../editor/noteHost';
@@ -918,5 +918,70 @@ describe('Note routes', () => {
     expect(mocks.updateMemo).toHaveBeenLastCalledWith(1, expect.objectContaining({ body: bodyText() }));
     undo(bodyView());
     expect(bodyText()).toBe('[Ancien](steno:meeting/m1) [Inès](steno:person/ines)');
+  });
+});
+
+describe('Note editor, a save that fails (#1149)', () => {
+  const banner = () => target.querySelector<HTMLElement>('[data-memo-unsaved]');
+
+  it('says the note is not saved, keeps the text, and asks before it is left', async () => {
+    router.route = { path: '/notes/1', parts: ['notes', '1'], query: {} };
+    location.hash = '#/notes/1';
+    mocks.updateMemo.mockRejectedValue(new Error('Disque plein.'));
+    await edit(1);
+    typeInBody('Un atelier plus long.');
+    await settle(400);
+    expect(banner()?.textContent).toContain('Pas enregistrée · Disque plein.');
+    expect(toastTexts()).toEqual(['Disque plein.']);
+    expect(bodyText()).toBe('Un atelier plus long.');
+
+    // Leaving: one more try, then the user decides; staying keeps everything.
+    const tries = mocks.updateMemo.mock.calls.length;
+    navigate('/notes');
+    await settle();
+    expect(mocks.updateMemo.mock.calls.length).toBe(tries + 1);
+    expect(dialogs.current?.title).toBe('Quitter sans enregistrer ?');
+    dialogs.current!.resolve(false);
+    await settle();
+    expect(router.route.path).toBe('/notes/1');
+    expect(bodyText()).toBe('Un atelier plus long.');
+
+    // « Réessayer » once the disk has room: saved, the banner goes, and leaving asks nothing.
+    mocks.updateMemo.mockReset().mockImplementation(async (_id: number, patch: Partial<Memo>) => ({ ...(stored = { ...stored, ...patch }) }));
+    [...banner()!.querySelectorAll('button')].find((b) => b.textContent === 'Réessayer')!.click();
+    await settle();
+    expect(mocks.updateMemo).toHaveBeenCalledWith(1, { body: 'Un atelier plus long.' });
+    expect(banner()).toBeNull();
+    dialogs.current = null;
+    navigate('/notes');
+    await settle();
+    expect(dialogs.current).toBeNull();
+    expect(router.route.path).toBe('/notes');
+  });
+
+  it('leaving without saving goes on once the user says so', async () => {
+    router.route = { path: '/notes/1', parts: ['notes', '1'], query: {} };
+    location.hash = '#/notes/1';
+    mocks.updateMemo.mockRejectedValue(new Error('Disque plein.'));
+    await edit(1);
+    typeIn(titleField(), 'Atelier du vendredi');
+    await settle(400);
+    navigate('/notes');
+    await settle();
+    dialogs.current!.resolve(true);
+    await settle();
+    expect(router.route.path).toBe('/notes');
+  });
+
+  it('a note nearing 1 MB says how full it is', async () => {
+    await edit(1);
+    typeInBody('é'.repeat(480_000));
+    await settle(5_000);
+    expect(target.querySelector('[data-memo-full]')?.textContent).toContain('Note presque pleine : 91 %');
+    expect(banner()).toBeNull();
+    typeInBody('é'.repeat(600_000));
+    await settle(5_000);
+    expect(banner()?.textContent).toContain('Note trop longue pour être enregistrée');
+    expect(mocks.updateMemo).toHaveBeenCalledTimes(1);
   });
 });

@@ -126,6 +126,25 @@ export function memoSaveDelay(chars: number): number {
   return Math.round(MEMO_SAVE_AFTER_MS + at * (MEMO_SAVE_AFTER_MAX_MS - MEMO_SAVE_AFTER_MS));
 }
 
+/** While the user keeps typing, a note is still saved at least this often (#1149). */
+export const MEMO_SAVE_MAX_WAIT_MS = 5_000;
+/** Waits before a failed write is tried again, the last one repeated (#1149). */
+export const MEMO_RETRY_MS: readonly number[] = [5_000, 15_000, 60_000];
+/** The core's limit for a note's text, in UTF-8 bytes (`MAX_BODY_BYTES`). */
+export const MEMO_MAX_BODY_BYTES = 1_048_576;
+/** From this many bytes the editor says how full the note is. */
+export const MEMO_NEAR_FULL_BYTES = Math.floor(MEMO_MAX_BODY_BYTES * 0.9);
+
+/**
+ * The size of a body in UTF-8 bytes, as the core counts it, when it may be near the limit; `null`
+ * when it is surely below [`MEMO_NEAR_FULL_BYTES`] (a UTF-16 unit is 3 bytes at most): a small
+ * note is never encoded to be measured.
+ */
+export function memoBodyBytes(body: string): number | null {
+  if (body.length * 3 < MEMO_NEAR_FULL_BYTES) return null;
+  return new TextEncoder().encode(body).length;
+}
+
 /** A note with neither a title nor a body (white space aside): the core refuses to create one. */
 export const blankMemo = (x: MemoText) => !x.title.trim() && !x.body.trim();
 
@@ -149,7 +168,15 @@ export type MemoAutosaveIo = {
    * created it; `fields`, the text fields it wrote.
    */
   stored: (m: MemoMeta, created: boolean, fields: readonly MemoField[]) => void;
+  /** A write failed after the ones before went through: reported once, not at every try. */
   failed: (e: unknown) => void;
+  /**
+   * Whether the text is saved: the error of the last write while writes fail (the text is kept
+   * and tried again), `null` once one goes through.
+   */
+  unsaved?: (e: unknown) => void;
+  /** The body's size in bytes at each write when it may be near the limit ([`memoBodyBytes`]). */
+  bytes?: (n: number | null) => void;
 };
 
 /**
@@ -192,6 +219,12 @@ export class MemoAutosave {
   private createFailed = false;
   /** The user changed the text in this editor (a note only looked at is never deleted). */
   private touched = false;
+  /** When the text typed since the last save must be written at the latest (0: nothing waits). */
+  private due = 0;
+  /** The error of the last write, while writes fail; `null` once one goes through. */
+  private failure: unknown = null;
+  private retries = 0;
+  private retryTimer: ReturnType<typeof setTimeout> | undefined;
   /** Deleted, or left for good: nothing more is written. */
   private done = false;
   /** Deleted, by the user or when left emptied. */
@@ -222,12 +255,22 @@ export class MemoAutosave {
       void this.save();
       return;
     }
-    this.timer = setTimeout(() => void this.save(), memoSaveDelay(this.io.size()));
+    // After the pause in typing, but never later than the longest wait since the first key.
+    const now = Date.now();
+    if (!this.due) this.due = now + MEMO_SAVE_MAX_WAIT_MS;
+    this.timer = setTimeout(() => void this.save(), Math.min(memoSaveDelay(this.io.size()), Math.max(0, this.due - now)));
+  }
+
+  /** Whether the last write failed: the text shown is not saved (kept, and tried again). */
+  get failing(): boolean {
+    return this.failure !== null;
   }
 
   /** Writes the text now (after the writes already queued), if it changed. */
   save(): Promise<void> {
     clearTimeout(this.timer);
+    clearTimeout(this.retryTimer);
+    this.due = 0;
     if (this.id === null && this.creates && !blankMemo(this.io.read())) this.creating = true;
     return this.run(() => this.write()).finally(() => (this.creating = false));
   }
@@ -235,6 +278,7 @@ export class MemoAutosave {
   /** The editor goes away: the text is written, or the note deleted if the user emptied it. */
   leave(): Promise<void> {
     clearTimeout(this.timer);
+    clearTimeout(this.retryTimer);
     return this.run(async () => {
       if (this.done) return;
       if (!blankMemo(this.io.read())) await this.write();
@@ -276,6 +320,7 @@ export class MemoAutosave {
   /** The note was deleted elsewhere: nothing more is written, and leaving deletes nothing. */
   lost(): void {
     clearTimeout(this.timer);
+    clearTimeout(this.retryTimer);
     this.removed = this.done = true;
     openSavers.delete(this);
   }
@@ -283,6 +328,7 @@ export class MemoAutosave {
   /** "Supprimer": deletes the note, after the writes already queued; nothing is written after. */
   remove(): Promise<void> {
     clearTimeout(this.timer);
+    clearTimeout(this.retryTimer);
     return this.run(async () => {
       if (this.id !== null) await this.io.remove(this.id);
       this.removed = this.done = true;
@@ -329,8 +375,17 @@ export class MemoAutosave {
   private async write(): Promise<void> {
     if (this.done) return;
     const text = this.io.read();
-    if (blankMemo(text)) return;
+    // Emptied: nothing to write (leaving deletes it).
+    if (blankMemo(text)) return this.succeeded();
     try {
+      // Measured here, not at each key: a save of a large note waits 1 s or more already.
+      const bytes = memoBodyBytes(text.body);
+      this.io.bytes?.(bytes);
+      if (bytes !== null && bytes > MEMO_MAX_BODY_BYTES && text.body !== this.saved.body) {
+        // The core would refuse it: not sent (a megabyte over IPC for nothing), nor tried again
+        // before the user shortens it.
+        return this.failedWrite(new Error(t('Note trop longue pour être enregistrée : raccourcissez-la sous 1 Mo.')), false);
+      }
       if (this.id === null) {
         if (!this.creates) return;
         let m: Memo;
@@ -345,21 +400,47 @@ export class MemoAutosave {
         this.saved = text;
         // What the user wrote is now the newest version: nothing from elsewhere waits for a blur.
         this.later = {};
+        this.succeeded();
         this.io.stored(m, true, FIELDS);
         // What was typed while the core was creating it.
         return await this.write();
       }
       const patch: Partial<MemoText> = {};
       const fields = FIELDS.filter((f) => text[f] !== this.saved[f]);
-      if (!fields.length) return;
+      if (!fields.length) return this.succeeded();
       for (const f of fields) patch[f] = text[f];
       const m = await this.io.update(this.id, patch);
       Object.assign(this.saved, patch);
       // A value from elsewhere waiting for these fields to be left is older than this write.
       for (const f of fields) delete this.later[f];
       this.io.stored(m, false, fields);
+      this.succeeded();
     } catch (e) {
-      this.io.failed(e);
+      this.failedWrite(e);
     }
+  }
+
+  /** A write went through, or nothing was left to write: the text shown is saved. */
+  private succeeded(): void {
+    this.retries = 0;
+    if (this.failure === null) return;
+    this.failure = null;
+    this.io.unsaved?.(null);
+  }
+
+  /**
+   * A write failed: the text is kept, the failure shown (reported once in a row) and the write
+   * tried again a little later ([`MEMO_RETRY_MS`]), unless the user types first.
+   */
+  private failedWrite(e: unknown, retry = true): void {
+    const first = this.failure === null;
+    this.failure = e;
+    this.io.unsaved?.(e);
+    if (first) this.io.failed(e);
+    if (this.done || !retry) return;
+    clearTimeout(this.retryTimer);
+    const wait = MEMO_RETRY_MS[Math.min(this.retries, MEMO_RETRY_MS.length - 1)];
+    this.retries++;
+    this.retryTimer = setTimeout(() => void this.save(), wait);
   }
 }
