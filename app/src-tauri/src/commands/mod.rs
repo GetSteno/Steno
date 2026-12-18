@@ -30,7 +30,8 @@ pub(crate) fn init(core: &steno_core::core::Core) {
 /// Erreur rendue à l'interface, dans la langue des réglages.
 fn e(err: impl std::fmt::Display) -> String {
     let s = format!("{err:#}");
-    tracing::warn!("commande en échec : {s}");
+    // Without what the message quotes: a refusal may name confidential content (#1154).
+    tracing::warn!("commande en échec : {}", steno_core::i18n_messages::for_log(&s));
     match CORE.get() {
         Some(core) => steno_core::i18n_messages::localize(core.settings().lang(), &s),
         None => s,
@@ -72,4 +73,39 @@ pub(crate) fn reserved_to_main_window() -> String {
 /// not listed for the menu bar panel or the island.
 fn main_window_only(window: &tauri::WebviewWindow) -> R<()> {
     if window.label() == "main" { Ok(()) } else { Err(reserved_to_main_window()) }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Write;
+    use std::sync::{Arc, Mutex};
+
+    /// The log, in memory.
+    #[derive(Clone, Default)]
+    struct Log(Arc<Mutex<Vec<u8>>>);
+
+    impl Write for Log {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(buf);
+            Ok(buf.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn a_refused_command_logs_no_quoted_title_and_still_shows_it() {
+        let log = Log::default();
+        let writer = log.clone();
+        let subscriber = tracing_subscriber::fmt().with_writer(move || writer.clone()).with_ansi(false).finish();
+        let shown = tracing::subscriber::with_default(subscriber, || {
+            super::e("cette note cite du contenu confidentiel : « Revue secrète », « Paie de Léa »")
+        });
+        // The interface still names what blocks the change.
+        assert!(shown.contains("« Revue secrète »"), "{shown}");
+        let written = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
+        assert!(written.contains("commande en échec : cette note cite du contenu confidentiel : «…», «…»"), "{written}");
+        assert!(!written.contains("Revue") && !written.contains("Paie"), "{written}");
+    }
 }
