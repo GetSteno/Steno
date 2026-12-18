@@ -27,6 +27,7 @@
   import PasswordDialog from '../lib/components/PasswordDialog.svelte';
   import ContextDialog from '../lib/components/ContextDialog.svelte';
   import { initStopPrompt, stopDialog, stopNow } from '../lib/stop.svelte';
+  import { newNoteClick } from '../lib/newNote.svelte';
   import { initOpenedFiles, openStenoPath } from '../lib/stenoFiles.svelte';
   import { initRecordingDrop, initRecordingImport, recordings } from '../lib/recordingImport.svelte';
   import RecordingImportDialog from '../lib/components/RecordingImportDialog.svelte';
@@ -321,7 +322,7 @@
     {/if}
 
     <div class="nav scroll">
-      <a class="item new-note" href={href('/notes/new')} aria-keyshortcuts={`${ariaMod}+N`} title={rail ? `${t('Nouvelle note')} (${modKey}N)` : `${modKey}N`}>
+      <a class="item new-note" href={href('/notes/new')} onclick={newNoteClick} aria-keyshortcuts={`${ariaMod}+N`} title={rail ? `${t('Nouvelle note')} (${modKey}N)` : `${modKey}N`}>
         <Icon name="plus" size={17} />
         <span class="grow ellipsis">{t('Nouvelle note')}</span>
         <span class="kbd-hint" aria-hidden="true">{modKey}N</span>

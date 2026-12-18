@@ -11,6 +11,7 @@
   import { pickable, projectName, projects } from '../lib/projects.svelte';
   import { memoTags, tagKey } from '../lib/tags';
   import MemoEditor from './notes/MemoEditor.svelte';
+  import { newNote, newNoteClick } from '../lib/newNote.svelte';
 
   let query = $state('');
   /** `all`, `none` (sans projet) ou l'identifiant d'un projet. */
@@ -52,6 +53,8 @@
   $effect.pre(() => {
     const part = selected;
     const id = selectedId;
+    // « Nouvelle note » on a new note already shown: a fresh editor (`newNote.svelte.ts`).
+    void newNote.asked;
     untrack(() => {
       if (id !== null && id === adoptedId) return;
       adoptedId = null;
@@ -242,7 +245,7 @@
     <header class="lhead">
       <div class="row">
         <h1 class="grow">{t('Notes')}</h1>
-        <a class="btn sm" href={href('/notes/new')}><Icon name="notes" size={14} /> {t('Nouvelle note')}</a>
+        <a class="btn sm" href={href('/notes/new')} onclick={newNoteClick}><Icon name="notes" size={14} /> {t('Nouvelle note')}</a>
       </div>
       <label class="searchbox">
         <Icon name="search" size={14} />

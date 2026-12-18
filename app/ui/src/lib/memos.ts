@@ -265,6 +265,18 @@ export class MemoAutosave {
     });
   }
 
+  /** Whether the note was deleted, here or elsewhere ([`lost`]). */
+  get gone(): boolean {
+    return this.removed;
+  }
+
+  /** The note was deleted elsewhere: nothing more is written, and leaving deletes nothing. */
+  lost(): void {
+    clearTimeout(this.timer);
+    this.removed = this.done = true;
+    openSavers.delete(this);
+  }
+
   /** "Supprimer": deletes the note, after the writes already queued; nothing is written after. */
   remove(): Promise<void> {
     clearTimeout(this.timer);

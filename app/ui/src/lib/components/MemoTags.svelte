@@ -6,24 +6,19 @@
   import { api, onEvent } from '../api';
   import { t } from '../i18n.svelte';
   import { MAX_TAG_CHARS } from '../tags';
-  import { toastError } from '../ui.svelte';
+  import { TagSaves } from '../tagSaves.svelte';
   import TagInput from './TagInput.svelte';
 
   let { memoId, tags = [] }: { memoId: number | null; tags?: string[] } = $props();
 
   // Chosen before the note exists.
   let draft = $state<string[]>([]);
-  // What was just saved, shown until the note is read again with it. A reload that comes while a
-  // save is on its way leaves it alone: the save's answer is newer.
-  let pending = $state<string[] | null>(null);
-  let saving = 0;
+  const saves = new TagSaves((next) => api.setMemoTags(memoId!, next));
   $effect(() => {
     void tags;
-    untrack(() => {
-      if (!saving) pending = null;
-    });
+    untrack(() => saves.reread());
   });
-  const values = $derived(memoId === null ? draft : (pending ?? tags));
+  const values = $derived(memoId === null ? draft : (saves.pending ?? tags));
 
   // The note was just created: the tags chosen before join it.
   $effect(() => {
@@ -57,27 +52,9 @@
     return () => offs.forEach((off) => off());
   });
 
-  // Saves are queued: a tag added right after another one never overtakes it.
-  let queue: Promise<unknown> = Promise.resolve();
   function save(next: string[]) {
-    const id = memoId;
-    if (id === null) {
-      draft = next;
-      return;
-    }
-    const before = values;
-    pending = next;
-    saving++;
-    queue = queue.then(async () => {
-      try {
-        pending = await api.setMemoTags(id, next);
-      } catch (e) {
-        pending = before;
-        toastError(e);
-      } finally {
-        saving--;
-      }
-    });
+    if (memoId === null) draft = next;
+    else saves.save(next, values);
   }
 </script>
 

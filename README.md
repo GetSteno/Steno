@@ -315,29 +315,30 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
   asks for the calendar permission. Collapsing the sidebar (⌘\, Ctrl+\ on Linux and Windows, or
   the button) leaves a narrow icon rail (search, new note, the sections, listening) instead of
   hiding it.
-- **Notes outside meetings**: the "Notes" section (second in the sidebar, after "Today") keeps what is not a
-  meeting: a title, a Markdown text saved as you type (and when you quit or restart Sténo) and shown formatted in place (live preview), with a
-  formatting bar, ⌘B / ⌘I / ⌘K / ⌘E (Ctrl on Linux and Windows), lists that continue on Enter and a `/` menu,
-  your own tags (the same list as meetings),
-  an optional project and a "Confidential" switch. A note in a confidential project is
-  confidential, and stays so if the project is deleted, moved or made public. Search, the tag
-  filter and project pages find them, and "Export as Markdown" saves one as a file. Retention
-  never deletes notes; "Delete everything" does. Your agent reads the non-confidential ones
-  through `steno mcp` (`list_notes`, `get_note`). Saving a note only redoes what changed, and the
-  `[[` menu never reads note texts; the `@` menu reads the people of your meetings once, then
-  again only after something changed. The Notes list loads 50 notes at a time and a project's page
-  100, with "Show older notes"; a search shows the 200 best matches. Lists show the start of each
-  note as plain text, without its Markdown marks. A note is saved 400 ms after
-  the last key; past 100,000 characters the wait grows, up to 1.5 s from 500,000. Leaving the note
-  still saves it at once. In a very large note, formatting past about 20,000 characters of one
-  paragraph shows as plain text, while references still show as chips.
+- **Notes outside meetings**: the "Notes" section (second in the sidebar, after "Today") keeps what
+  is not a meeting: a title, a Markdown text saved as you type (and when you quit or restart Sténo)
+  and shown formatted in place (live preview), with a formatting bar, ⌘B / ⌘I / ⌘K / ⌘E (Ctrl on
+  Linux and Windows), lists that continue on Enter and a `/` menu, your own tags (the same list as
+  meetings), an optional project and a "Confidential" switch. A note in a confidential project is
+  confidential, and stays so if the project is deleted, moved or made public. Search, the tag filter
+  and project pages find them, and "Export as Markdown" saves one as a file. Retention never deletes
+  notes; "Delete everything" does. Your agent reads the non-confidential ones through `steno mcp`
+  (`list_notes`, `get_note`). Saving a note only redoes what changed, and the `[[` menu never reads
+  note texts; the `@` menu reads the people of your meetings once, then again only after something
+  changed. The Notes list loads 50 notes at a time and a project's page 100, with "Show older
+  notes"; a search shows the 200 best matches. Lists show the start of each note as plain text,
+  without its Markdown marks. A note is saved 400 ms after the last key; past 100,000 characters the
+  wait grows, up to 1.5 s from 500,000. Leaving the note still saves it at once. A note deleted
+  elsewhere while it is open says so at once, saves nothing more, and can be created again with the
+  text it showed. In a very large note, formatting past about 20,000 characters of one paragraph
+  shows as plain text, while references still show as chips.
   A note can cite other content: type `[[` to cite a note, or `@` to cite a meeting, an extract, a
-  person, a project, an action or a decision, and pick it from the menu (filter by kind with
-  Alt-← / Alt-→). The reference shows as a chip with the target's current title, and a click opens
-  it (⌘-click or Ctrl-click edits it instead). `[[` also creates a note on the fly when none
-  matches, and cites it even if you leave the page before it exists. A target that was deleted
-  stays in the text, struck through. "Update titles" in the note's menu rewrites the labels to the
-  current titles; nothing else ever rewrites them.
+  person, a project, an action or a decision, and pick it from the menu (filter by kind with Alt-← /
+  Alt-→). The reference shows as a chip with the target's current title, and a click opens it
+  (⌘-click or Ctrl-click edits it instead). `[[` also creates a note on the fly when none matches,
+  and cites it even if you leave the page before it exists. A target that was deleted stays in the
+  text, struck through. "Update titles" in the note's menu rewrites the labels to the current
+  titles; nothing else ever rewrites them.
 - **Sténo in your agent**: a skill and the MCP server installed in one click in Claude Code,
   Codex… ("*rewrite yesterday's summary as a client email*", "*what are my open actions?*",
   "*where does project Cygne stand?*", "*stick to project Cygne*").

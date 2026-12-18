@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
   import { router, navigate } from './lib/router.svelte';
+  import { openNewNote } from './lib/newNote.svelte';
   import { initLive } from './lib/live.svelte';
   import { initCapabilities } from './lib/capabilities.svelte';
   import { hideCurrent, onEvent } from './lib/api';
@@ -71,7 +72,7 @@
     }
     if (mod && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'n' && !isTray && !editable(document.activeElement)) {
       e.preventDefault();
-      navigate('/notes/new');
+      openNewNote();
     }
     if (mod && e.key === ',' && !isTray) {
       e.preventDefault();
