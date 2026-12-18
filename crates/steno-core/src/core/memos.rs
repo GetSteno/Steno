@@ -129,7 +129,10 @@ impl Core {
         Ok(summary)
     }
 
-    /// Deletes a note and its tags.
+    /// Deletes a note and its tags, and marks the backups outdated (as deleting a meeting does):
+    /// within a minute none of them still holds the note, pre-migration copies included (#1150).
+    /// A note emptied and left by its editor is deleted here too, and its earlier text goes the
+    /// same way.
     ///
     /// # Errors
     ///
@@ -138,6 +141,7 @@ impl Core {
         if !self.inner.db.delete_memo(id)? {
             bail!("note introuvable");
         }
+        crate::maintenance::backups_outdated(&self.inner.db);
         self.inner.emit(CoreEvent::Memos(MemosChanged::deleted(id)));
         Ok(())
     }

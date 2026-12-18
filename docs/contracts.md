@@ -317,8 +317,9 @@ CREATE TABLE runtime (key TEXT PRIMARY KEY, value TEXT, updated_at TEXT);
   maintenance task, at most 7, none older than 7 days or than `transcript_retention_days` if
   shorter; `avant-migration-v{N}-{YYYYmmdd-HHMMSS}.db`, the last 2 (none older than the
   retention either). `runtime` key `backups_outdated` (new random value): set when meetings
-  are deleted (`delete_meeting`, `delete_project` with its meetings) or a retention purge
-  deletes transcripts. Within a minute (or at the next start), the maintenance task takes
+  are deleted (`delete_meeting`, `delete_project` with its meetings), a note is deleted
+  (`delete_memo`, also used when an emptied note is left), or a retention purge deletes
+  transcripts. Within a minute (or at the next start), the maintenance task takes
   today's backup again, deletes every other backup of both kinds, then clears the key if it
   still holds the value it read.
 - Maintenance pass (20 s after start, then every 6 h): transcript retention (settings, then
