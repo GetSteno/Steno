@@ -409,3 +409,65 @@ fn autocomplete_among_2000_untitled_50kb_notes() {
         assert!(!found.is_empty(), "{q}");
     }
 }
+
+// ------------------------------------------------------------------ people in the `@` menu (#1116)
+
+/// 5,000 meetings, each with 4 guests out of 2,000 made-up people and 2 actions owned by them.
+fn fill_5000_meetings_2000_people(core: &steno_core::core::Core) {
+    use steno_core::model::NewAction;
+    use steno_core::planning::Participant;
+    let first = ["Inès", "Paul", "Léa", "Hugo", "Zoé", "Jules", "Chloé", "Louis", "Maël", "Nina"];
+    let person = |n: usize| format!("{} Martin{}", first[n % first.len()], n / first.len());
+    let mut rng = Rng(11);
+    for m in 0..5000 {
+        let id = format!("p{m:04}");
+        core.db()
+            .insert_meeting(&Meeting {
+                id: id.clone(),
+                title: Some(format!("Point {m}")),
+                title_source: None,
+                started_at: format!("20{:02}-{:02}-{:02}T10:00:00+01:00", 20 + m / 400, 1 + m % 12, 1 + m % 28),
+                ended_at: None,
+                status: "done".into(),
+                confidential: false,
+                agent_provider: None,
+                agent_session_id: None,
+                correlation: None,
+                call_app: None,
+                project_id: None,
+            })
+            .unwrap();
+        let guests: Vec<Participant> =
+            (0..4).map(|_| Participant { name: person(rng.below(2000)), email: None, source: "calendar".into() }).collect();
+        core.set_participants(&id, &guests).unwrap();
+        let actions: Vec<NewAction> =
+            (0..2).map(|i| NewAction { owner: Some(person(rng.below(2000))), text: format!("Relire {m}-{i}"), due: None }).collect();
+        core.db().replace_decisions_actions(&id, &[], &actions).unwrap();
+    }
+}
+
+#[test]
+#[ignore]
+fn people_menu_among_5000_meetings() {
+    use steno_core::model::LinkKind;
+    use steno_core::planning::Participant;
+    let dir = tempfile::tempdir().unwrap();
+    let core = steno_core::core::Core::new(Db::open(&dir.path().join("perf.db")).unwrap(), Default::default()).unwrap();
+    let t = Instant::now();
+    fill_5000_meetings_2000_people(&core);
+    eprintln!("fill: {:?} (5,000 meetings, 2,000 people)", t.elapsed());
+    let people = |q: &str| core.find_link_targets(q, Some(&[LinkKind::Person]), None, None).unwrap();
+    // The first `@` after a change reads every name once (about 27 ms here)…
+    let found = timed("@ « i », people read again", 200, || people("i"));
+    assert_eq!(found.len(), 20);
+    // …then each key only scores them (about 0.15 ms here; 27 ms before #1116).
+    for q in ["in", "ine", "inès mar", "zz"] {
+        best_of(&format!("@ « {q} », people"), 10, 3, || people(q));
+        // Every kind: meetings, notes, extracts… (about 12 ms here).
+        best_of(&format!("@ « {q} », every kind"), 100, 3, || core.find_link_targets(q, None, None, None).unwrap());
+    }
+    // A name added since is found at once.
+    core.set_participants("p0000", &[Participant { name: "Ophélie Zébulon".into(), email: None, source: "calendar".into() }]).unwrap();
+    let found = timed("@ « zébu », after a change", 200, || people("zébu"));
+    assert_eq!(found.iter().map(|t| t.title.as_str()).collect::<Vec<_>>(), ["Ophélie Zébulon"]);
+}

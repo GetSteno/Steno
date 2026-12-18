@@ -324,7 +324,8 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
   filter and project pages find them, and "Export as Markdown" saves one as a file. Retention
   never deletes notes; "Delete everything" does. Your agent reads the non-confidential ones
   through `steno mcp` (`list_notes`, `get_note`). Saving a note only redoes what changed, and the
-  `[[` menu never reads note texts. The Notes list loads 50 notes at a time and a project's page
+  `[[` menu never reads note texts; the `@` menu reads the people of your meetings once, then
+  again only after something changed. The Notes list loads 50 notes at a time and a project's page
   100, with "Show older notes"; a search shows the 200 best matches. Lists show the start of each
   note as plain text, without its Markdown marks. A note is saved 400 ms after
   the last key; past 100,000 characters the wait grows, up to 1.5 s from 500,000. Leaving the note
