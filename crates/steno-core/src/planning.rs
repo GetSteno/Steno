@@ -273,13 +273,8 @@ pub(crate) fn plan_meeting(inner: &Inner, title: &str, scheduled_at: &str, event
     let title = Some(title.trim()).filter(|t| !t.is_empty()).map(String::from).or_else(|| event.as_ref().map(|e| e.title.clone()));
     let title = title.unwrap_or_else(|| inner.tr("Réunion prévue", "Planned meeting"));
     let local = start.to_zoned_datetime(jiff::tz::TimeZone::system());
-    let base = format!("{}-{}", local.strftime("%Y-%m-%d-%H%M"), crate::text::slugify(&title));
-    let mut id = base.trim_end_matches('-').to_string();
-    let mut n = 2;
-    while inner.db.meeting_exists(&id)? {
-        id = format!("{base}-{n}");
-        n += 1;
-    }
+    // As any new meeting: never an id a note still cites (it would point at this meeting).
+    let id = inner.db.new_meeting_id(&local, Some(&title))?;
     let s = inner.settings();
     // Excluded meeting (Settings → Privacy): confidential from the start.
     let confidential = s.privacy.title_excluded(&title);

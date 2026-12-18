@@ -353,8 +353,9 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
   current title (a very long one, such as an action's text, cut to 240 characters), and a click
   opens it (⌘-click or Ctrl-click edits it instead). `[[` also creates a note on the fly when none matches,
   and cites it even if you leave the page before it exists. A target that was deleted stays in the
-  text, struck through. "Update titles" in the note's menu rewrites the labels to the current
-  titles; nothing else ever rewrites them.
+  text, struck through, and a new meeting, planned or imported, never takes its address. "Update
+  titles" in the note's menu rewrites the labels to the current titles; nothing else ever rewrites
+  them.
 - **Sténo in your agent**: a skill and the MCP server installed in one click in Claude Code,
   Codex… ("*rewrite yesterday's summary as a client email*", "*what are my open actions?*",
   "*where does project Cygne stand?*", "*stick to project Cygne*").
