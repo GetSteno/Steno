@@ -302,8 +302,9 @@ CREATE TABLE runtime (key TEXT PRIMARY KEY, value TEXT, updated_at TEXT);
   `memo_links_indexed`, in the transaction that ends that pass, at the first start after the
   migration and before the first list; while it is missing, each start goes on with the pass.
   The pass reads one body at a time, and runs only when the database is opened to write (never
-  by `steno mcp`), in write transactions of at most 400 ms or 5,000 notes with a pause of 110 ms
-  between them (#1147): each transaction reads these keys and where the pass stands itself, so
+  by `steno mcp`; an open that finds the keys reads them without taking the write lock), in write
+  transactions of at most 400 ms or 5,000 notes with a pause of 110 ms between them (#1147): each
+  transaction reads these keys and where the pass stands itself, so
   two processes started together share the pass instead of running it twice, and another
   process's write never waits for the whole pass (50,000 notes: about 6 s in all, 0.5 s at most
   for a write meanwhile; one transaction of 4 s before).
