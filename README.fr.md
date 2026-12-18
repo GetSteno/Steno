@@ -747,9 +747,11 @@ consentement sont partagés quand le fichier les contient. Toutes les règles :
   d'elle : une par jour d'utilisation, gardée 7 jours au plus (moins avec une rétention des
   transcriptions plus courte), et les deux dernières faites avant une mise à jour de la base.
   Quand vous supprimez une réunion ou une note, ou que la rétention supprime des transcriptions,
-  Sténo les remplace toutes dans la minute par une copie neuve qui ne les contient plus.
+  Sténo les remplace toutes dans la minute (au prochain démarrage si Sténo était fermé) par une
+  copie neuve qui ne les contient plus.
   Une sauvegarde qui échoue (disque plein…) n'empêche jamais la rétention ni la suppression des
-  anciens fichiers audio ; vous êtes prévenu par une notification (une fois par jour) et
+  anciens fichiers audio, mais tant qu'aucune n'a pu être refaite, les anciennes gardent ce que
+  vous avez supprimé ; vous êtes prévenu par une notification (une fois par jour) et
   `steno doctor` en donne la cause.
 - **Supprimer une réunion** supprime aussi les sessions que Claude Code et Codex en ont gardées
   dans leur propre historique (`~/.claude/projects/`, `~/.codex/sessions/`) ; l'historique des

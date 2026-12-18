@@ -54,7 +54,11 @@ tag or the latest `main`.
   Backups never outlive deleted data for long: after you delete a meeting (or a project with
   its meetings) or a note (including a note you emptied and left), or once the retention deleted
   transcripts, Sténo takes today's backup again and deletes every other one, pre-migration copies
-  included, within a minute (or at the next start if it was closed first).
+  included. While Sténo runs (the app or `steno serve`) it looks for such a deletion every
+  minute, so a deleted note stays in the backups for about a minute; if Sténo was closed first,
+  until about 20 seconds after its next start. If today's copy cannot be written (full disk,
+  `backups/` not writable), the older backups are kept, with what was deleted, and Sténo tries
+  again every minute until one is written.
 
   A failed backup (full disk, `backups/` not writable) does not stop the rest of the
   maintenance: transcripts past their retention and old audio are still deleted. The failure
@@ -124,6 +128,24 @@ tag or the latest `main`.
   automatic export stay off, and its actions and decisions are never carried into the project's
   other meetings. The project's Markdown export (Projects → Export) leaves confidential meetings
   out, and a notification never shows a confidential meeting's title.
+- **Confidential note** (outside meetings): a note is confidential through its own switch,
+  through its project (a note filed in a confidential project is, and stays so if the project is
+  deleted, moved or made public), or through what it cites: a note citing a confidential meeting,
+  project or note, or an extract, action or decision of a confidential meeting, becomes
+  confidential, and so do the notes citing it, in turn. This is checked whenever a note is saved
+  and whenever a meeting's or a project's confidentiality changes (a `.steno` import included). A
+  note never becomes public on its own: only you make it public, which is refused while its
+  project is confidential or one of its references still is. Sténo itself sends no note outside
+  meetings to any AI, cloud or local; your agent reads notes only through `steno mcp`, which
+  neither lists nor returns a confidential one: `list_notes` leaves it out before the page is
+  cut, and `get_note` answers « note introuvable » exactly as for an unknown id. "Export as
+  Markdown" writes a confidential note too, since you asked for it. An agent that can read your
+  disk is not stopped by this (next point).
+  What `steno mcp` does let through (accepted): a note's id is never given to another note, so a
+  gap in the ids `list_notes` answers (1, 2, 4) tells your agent that a note 3 exists or existed.
+  That id says nothing of the note: not its title, text, tags or project, nor whether it was
+  deleted or is confidential (both answer the same); ids follow creation order, so at most it
+  was created between its neighbours. `steno mcp` runs on this computer and only reads.
 - **What this does not cover: an agent that can read your disk.** The rule above is about the
   runs Sténo makes **for** a confidential meeting. A run for another, ordinary meeting is given
   nothing of it, but some agents can read any file your account can, including Sténo's database,

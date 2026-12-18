@@ -688,10 +688,11 @@ The interface language and the consent message are shared when the file has them
 - **Backups** (full copies of the database, mode 600) sit in the `backups/` folder next to it:
   one per day of use, kept 7 days at most (less with a shorter transcript retention), and the
   last two taken before a database update. When you delete a meeting or a note, or the retention
-  deletes transcripts, Sténo replaces them all within a minute with a fresh copy that no longer
-  holds them.
-  A backup that fails (full disk…) never stops the retention or the deletion of old audio; you
-  get a notification (once a day) and `steno doctor` shows the cause.
+  deletes transcripts, Sténo replaces them all within a minute (at the next start if Sténo was
+  closed first) with a fresh copy that no longer holds them.
+  A backup that fails (full disk…) never stops the retention or the deletion of old audio, but
+  until one is written again the older backups keep what you deleted; you get a notification
+  (once a day) and `steno doctor` shows the cause.
 - **Deleting a meeting** also removes the sessions Claude Code and Codex kept of it in their own
   history (`~/.claude/projects/`, `~/.codex/sessions/`); the other agents' history is not cleaned
   (see `SECURITY.md`).
