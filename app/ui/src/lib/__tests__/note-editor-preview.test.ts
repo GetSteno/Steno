@@ -434,9 +434,11 @@ describe('live preview', () => {
 
   /**
    * Keys typed one after the other at `from` in `doc`, parsed whole first: a line break every third
-   * key, `x` otherwise. `complete` tells whether the tree stayed complete after each.
+   * key, `x` otherwise. `complete` tells whether the tree stayed complete after each, within the
+   * time an update gives the parser. With `finish`, a parse an update left unfinished (a slow
+   * machine) is finished at once, so what each key costs in work does not depend on the machine.
    */
-  const typist = (doc: string, from: number, language: Language = noteMarkdown) => {
+  const typist = (doc: string, from: number, language: Language = noteMarkdown, finish = false) => {
     let state = EditorState.create({ doc, extensions: [language] });
     expect(ensureSyntaxTree(state, state.doc.length, 10_000)).not.toBeNull();
     state = state.update({}).state;
@@ -445,6 +447,10 @@ describe('live preview', () => {
     const key = () => {
       state = state.update({ changes: { from: from + i, insert: i % 3 === 1 ? '\n' : 'x' } }).state;
       i++;
+      if (finish && syntaxTree(state).length < state.doc.length) {
+        expect(ensureSyntaxTree(state, state.doc.length, 10_000)).not.toBeNull();
+        state = state.update({}).state;
+      }
       // Still complete: the next keys reuse it too.
       complete &&= syntaxTree(state).length === state.doc.length;
     };
@@ -463,41 +469,33 @@ describe('live preview', () => {
       expect(big, `1 MiB ${big} ms, 64 KiB ${small} ms`).toBeLessThanOrEqual(2 * small + 1);
     }, 30_000);
 
-  const [, atStart] = wheres[0];
-  for (const [shape, line, fenced] of otherShapes)
-    for (const [where, at] of wheres.slice(1))
-      it(`a key or a line break typed ${where} in a parsed 1 MiB note ${shape} costs about what it costs at its start`, () => {
-        // Compared with keys at the start of the same note, not with a 64 KiB one: there, lezer reads
-        // nothing again before the key, but it still adds the list's items after it one by one (2 ms
-        // at 1 MiB) or reads the whole fence again (0.5 ms), so that cost grows with the note. Before
-        // a key, the list is reused up to a cut between two items (it was parsed again from its start:
-        // 18 ms), and nothing is read back through the fence for a blank line (3 ms).
-        const doc = longNote(1024 * 1024, line, fenced);
-        const startNote = typist(doc, atStart(doc.length));
-        const hereNote = typist(doc, at(doc.length));
-        const [start, here] = bestOfEach(startNote.key, hereNote.key);
-        expect(startNote.complete() && hereNote.complete()).toBe(true);
-        expect(here, `${where} ${here} ms, at its start ${start} ms`).toBeLessThanOrEqual(2 * start + 1);
-      }, 30_000);
-
   for (const [shape, line, fenced] of otherShapes)
     it(`a key typed in a parsed 1 MiB note ${shape} reads only the text around it, or the fence once`, () => {
-      // Counted in characters the parser reads, so the check does not depend on the speed of the
-      // machine. A key in the list reads the items around it; one in the fence reads the fence
-      // again (its end depends on every line), but nothing back from the key to a blank line.
+      // Counted in characters the parser reads, not timed, so the check does not depend on the speed
+      // of the machine (a CI runner is several times slower and noisier). Each parse is finished
+      // before the next key, so a slow machine counts the same work. A key in the list reads the
+      // items around it wherever it is (before the cuts between items, from the list's start: about
+      // 2,000,000 characters a key in its middle); one in the fence reads the fence again (its end
+      // depends on every line), but nothing back from the key to a blank line (up to 1.55 MB).
       const doc = longNote(1024 * 1024, line, fenced);
+      const most: Record<string, number> = {};
       for (const [where, at] of wheres) {
         const counted = countingMarkdown();
-        const note = typist(doc, at(doc.length), counted.language);
-        let most = 0;
+        const note = typist(doc, at(doc.length), counted.language, true);
+        most[where] = 0;
         for (let i = 0; i < 10; i++) {
           counted.reset();
           note.key();
-          most = Math.max(most, counted.read());
+          most[where] = Math.max(most[where], counted.read());
         }
         expect(note.complete(), where).toBe(true);
-        expect(most, where).toBeLessThan(fenced ? 1.1 * doc.length : 20_000);
+        expect(most[where], where).toBeLessThan(fenced ? 1.1 * doc.length : 20_000);
       }
+      // Wherever the key is, about what it costs at the note's start.
+      for (const [where] of wheres.slice(1))
+        expect(most[where], `${where}: ${most[where]} characters, at its start ${most['at its start']}`).toBeLessThanOrEqual(
+          2 * most['at its start'] + 2_000,
+        );
     }, 30_000);
 
   // Seed 7: a note without blank lines. The others mix in blank lines and runs of list items after
