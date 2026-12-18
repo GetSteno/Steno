@@ -135,9 +135,11 @@ tag or the latest `main`.
   confidential, and so do the notes citing it, in turn. This is checked whenever a note is saved
   and whenever a meeting's or a project's confidentiality changes (a `.steno` import included). A
   note never becomes public on its own: only you make it public, which is refused while its
-  project is confidential or one of its references still is. Sténo itself sends no note outside
-  meetings to any AI, cloud or local; your agent reads notes only through `steno mcp`, which
-  neither lists nor returns a confidential one: `list_notes` leaves it out before the page is
+  project is confidential or one of its references still is. Sténo itself puts no note outside
+  meetings in a prompt to any AI, cloud or local. Your agent reads notes only through `steno mcp`
+  (when you use it, or when `steno` is ticked as a connector of Sténo's runs), so a public note it
+  reads reaches its model like any text it reads; `steno mcp` neither lists nor returns a
+  confidential one: `list_notes` leaves it out before the page is
   cut, and `get_note` answers « note introuvable » exactly as for an unknown id. "Export as
   Markdown" writes a confidential note too, since you asked for it. An agent that can read your
   disk is not stopped by this (next point).
