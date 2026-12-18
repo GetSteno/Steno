@@ -39,6 +39,16 @@ describe('applyMemoChange', () => {
     expect(ids(applyMemoChange(list(), ev(old), { complete: true }))).toEqual([3, 2, 1, 9]);
   });
 
+  it('places a note by the instant it changed, not by the text of its date (#1151)', () => {
+    // Clocks go back: 02:10+01:00 is twenty minutes after 02:50+02:00. Travel: 09:00-05:00 is
+    // after 10:00+01:00. As text, each pair sorts the other way.
+    const autumn = [memo(5, '2026-10-25T02:50:00+02:00')];
+    expect(ids(applyMemoChange(autumn, ev(memo(6, '2026-10-25T02:10:00+01:00'))))).toEqual([6, 5]);
+    const trip = [memo(5, '2026-11-03T10:00:00+01:00')];
+    expect(ids(applyMemoChange(trip, ev(memo(6, '2026-11-03T09:00:00-05:00'))))).toEqual([6, 5]);
+    expect(ids(applyMemoChange([memo(6, '2026-11-03T09:00:00-05:00')], ev(memo(5, '2026-11-03T10:00:00+01:00')), { complete: true }))).toEqual([6, 5]);
+  });
+
   it('inserts a new note at its place by (updated_at, id)', () => {
     expect(ids(applyMemoChange(list(), ev(memo(8, '2026-12-09T12:00:00Z'))))).toEqual([3, 8, 2, 1]);
   });

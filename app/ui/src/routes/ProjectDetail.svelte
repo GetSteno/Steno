@@ -270,7 +270,7 @@
     if (notesNext === null) return is ? 1 : 0;
     const last = before.at(-1);
     // Created after the last row loaded was changed: it was never on an older page.
-    if (is && ev.memo && last && ev.memo.created_at > last.updated_at) return 1;
+    if (is && ev.memo && last && Date.parse(ev.memo.created_at) > Date.parse(last.updated_at)) return 1;
     // A body change never moves a note to or from a project. This relies on the interface
     // (`MemoEditor`) saving a project change apart from a body change: one `update_memo` with both
     // is emitted as `body`, and would leave `notesTotal` off by one.

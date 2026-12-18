@@ -141,26 +141,34 @@ fn summaries_query(f: &MemoFilter, store: MemoStore) -> Option<(String, Vec<Valu
     let ranked = f.ranked && f.query.is_some();
     let (conditions, mut args) = memo_conditions(f, ranked)?;
     let (from, order) = if ranked {
-        ("memos_fts JOIN memos m ON m.id = memos_fts.rowid", "bm25(memos_fts), m.updated_at DESC, m.id DESC")
+        ("memos_fts JOIN memos m ON m.id = memos_fts.rowid", "bm25(memos_fts), unixepoch(m.updated_at) DESC, m.id DESC")
     } else {
-        ("memos m", "m.updated_at DESC, m.id DESC")
+        ("memos m", RECENT_FIRST)
     };
     let mut sql = format!("SELECT {} FROM {from} WHERE 1=1{conditions}", summary_cols(store));
     push_paging(f, order, &mut sql, &mut args);
     Some((sql, args))
 }
 
+/// The lists' order: the instant each note last changed, most recent first, then the highest id. An
+/// instant, not the text of `updated_at`: it carries the local offset of when it was written, and
+/// those strings do not sort across a clock change or a time zone (#1151). The expression of the
+/// `memos_updated` and `memos_project_updated` indexes (migration `036`).
+const RECENT_FIRST: &str = "unixepoch(m.updated_at) DESC, m.id DESC";
+
 /// Adds to `sql` the paging of `f` after its conditions: `after` (the notes after that one in the
-/// order `updated_at DESC, id DESC`, ranked or not), then `LIMIT` (none when unset) and `OFFSET`.
+/// order [`RECENT_FIRST`], ranked or not), then `LIMIT` (none when unset) and `OFFSET`.
 /// `order`: the `ORDER BY` to put between them.
 fn push_paging(f: &MemoFilter, order: &str, sql: &mut String, args: &mut Vec<Value>) {
     if let Some(after) = &f.after {
         args.push(Value::Text(after.updated_at.clone()));
         args.push(Value::Integer(after.id));
         let (at, id) = (args.len() - 1, args.len());
-        // `updated_at <= ?` bounds the walk of the `memos_updated` index (`memos_project_updated`
-        // for one project); the rest breaks ties.
-        sql.push_str(&format!(" AND m.updated_at <= ?{at} AND (m.updated_at < ?{at} OR m.id < ?{id})"));
+        // `unixepoch(updated_at) <= ?` bounds the walk of the `memos_updated` index
+        // (`memos_project_updated` for one project); the rest breaks ties.
+        sql.push_str(&format!(
+            " AND unixepoch(m.updated_at) <= unixepoch(?{at}) AND (unixepoch(m.updated_at) < unixepoch(?{at}) OR m.id < ?{id})"
+        ));
     }
     args.push(Value::Integer(f.limit.unwrap_or(-1)));
     sql.push_str(&format!(" ORDER BY {order} LIMIT ?{}", args.len()));
@@ -446,12 +454,12 @@ impl Db {
         })
     }
 
-    /// Memos, most recently updated first, with their tags (one query).
+    /// Memos, most recently updated first (the instant of `updated_at`, then `id`), with their tags (one query).
     pub fn list_memos(&self, f: &MemoFilter) -> Result<Vec<Memo>> {
         let Some((conditions, mut args)) = memo_conditions(f, false) else { return Ok(Vec::new()) };
         self.with(|c| {
             let mut sql = format!("{} WHERE 1=1{conditions}", select_memos(memo_store(c)?));
-            push_paging(f, "m.updated_at DESC, m.id DESC", &mut sql, &mut args);
+            push_paging(f, RECENT_FIRST, &mut sql, &mut args);
             let mut st = c.prepare(&sql)?;
             let rows = st.query_map(params_from_iter(args.iter()), memo_row)?;
             rows.collect::<rusqlite::Result<Vec<Memo>>>()
@@ -459,7 +467,7 @@ impl Db {
     }
 
     /// The summaries of the memos `f` keeps (one query, no body read): most recently updated first
-    /// (`updated_at`, then `id`, both descending), or best match first when `f.ranked` and
+    /// (the instant of `updated_at`, then `id`), or best match first when `f.ranked` and
     /// `f.query`. `after`, `offset` and `limit` (unlimited when unset) applied as given.
     pub fn list_memo_summaries(&self, f: &MemoFilter) -> Result<Vec<MemoSummary>> {
         self.with(|c| {
@@ -488,11 +496,11 @@ impl Db {
             let store = memo_store(c)?;
             let sql = format!(
                 "WITH hits AS (\
-                   SELECT m.id AS id, memos_fts.rank AS score, m.updated_at AS updated_at, count(*) OVER () AS total \
+                   SELECT m.id AS id, memos_fts.rank AS score, unixepoch(m.updated_at) AS at, count(*) OVER () AS total \
                    FROM memos_fts JOIN memos m ON m.id = memos_fts.rowid WHERE 1=1{conditions} \
-                   ORDER BY score, m.updated_at DESC, m.id DESC LIMIT ?{limit_arg}) \
+                   ORDER BY score, at DESC, m.id DESC LIMIT ?{limit_arg}) \
                  SELECT {}, h.total FROM hits h JOIN memos m ON m.id = h.id \
-                 ORDER BY h.score, h.updated_at DESC, h.id DESC",
+                 ORDER BY h.score, h.at DESC, h.id DESC",
                 summary_cols(store)
             );
             let mut st = c.prepare_cached(&sql)?;
@@ -818,6 +826,69 @@ mod tests {
         unique.sort_unstable();
         unique.dedup();
         assert_eq!(unique.len(), 25, "no repeats");
+    }
+
+    /// The lists order by the instant a note last changed: its date carries the local offset of
+    /// when it was written, so the strings do not sort across a clock change or a time zone, and
+    /// the pages, the ranked search and the whole list agree (#1151).
+    #[test]
+    fn lists_order_by_instant_across_offsets() {
+        let db = Db::open_in_memory().unwrap();
+        // Same title and body: the ranked search scores them alike and orders them by date.
+        let ids: Vec<i64> = (0..4).map(|_| db.insert_memo(&new("Atelier", "atelier Cygne")).unwrap().id).collect();
+        // Clocks go back: 02:50+02:00 is 00:50 UTC, and 02:10+01:00, twenty minutes later, 01:10 UTC.
+        set_updated(&db, ids[0], "2026-10-25T02:50:00+02:00");
+        set_updated(&db, ids[1], "2026-10-25T02:10:00+01:00");
+        // Travel: 09:00-05:00 is 14:00 UTC, after 10:00+01:00 (09:00 UTC).
+        set_updated(&db, ids[2], "2026-11-03T09:00:00-05:00");
+        set_updated(&db, ids[3], "2026-11-03T10:00:00+01:00");
+        let newest_first = vec![ids[2], ids[3], ids[1], ids[0]];
+
+        let listed: Vec<i64> = db.list_memos(&MemoFilter::default()).unwrap().into_iter().map(|m| m.id).collect();
+        assert_eq!(listed, newest_first);
+        let summaries: Vec<i64> = db.list_memo_summaries(&MemoFilter::default()).unwrap().into_iter().map(|m| m.id).collect();
+        assert_eq!(summaries, newest_first);
+
+        let mut paged = Vec::new();
+        let mut after = None;
+        loop {
+            let page = db.list_memo_summaries(&MemoFilter { limit: Some(1), after: after.clone(), ..Default::default() }).unwrap();
+            let Some(last) = page.last() else { break };
+            after = Some(MemoCursor { updated_at: last.updated_at.clone(), id: last.id });
+            paged.extend(page.iter().map(|m| m.id));
+        }
+        assert_eq!(paged, newest_first);
+
+        let f = MemoFilter { query: Some("atelier".into()), ranked: true, ..Default::default() };
+        let ranked: Vec<i64> = db.list_memo_summaries(&f).unwrap().into_iter().map(|m| m.id).collect();
+        assert_eq!(ranked, newest_first);
+        let (hits, total) = db.ranked_memo_summaries(&f, 10).unwrap();
+        assert_eq!(hits.into_iter().map(|m| m.id).collect::<Vec<_>>(), newest_first);
+        assert_eq!(total, 4);
+    }
+
+    /// The whole list, and the list `steno mcp` reads, walk `memos_updated` in the list's order and
+    /// stop at the page: no sort of every note, on the first page and after a cursor (#1111, #1151).
+    #[test]
+    fn the_whole_list_walks_its_index() {
+        let db = Db::open_in_memory().unwrap();
+        let after = MemoCursor { updated_at: "2026-03-12T12:00:00+01:00".into(), id: 7 };
+        for public_only in [false, true] {
+            for after in [None, Some(after.clone())] {
+                let f = MemoFilter { limit: Some(51), after, public_only, ..Default::default() };
+                let (sql, args) = summaries_query(&f, MemoStore::Current).unwrap();
+                let plan: Vec<String> = db
+                    .with(|c| {
+                        let mut st = c.prepare(&format!("EXPLAIN QUERY PLAN {sql}"))?;
+                        let rows = st.query_map(params_from_iter(args.iter()), |r| r.get(3))?;
+                        rows.collect()
+                    })
+                    .unwrap();
+                let main = plan.first().cloned().unwrap_or_default();
+                assert!(main.contains(" m USING INDEX memos_updated"), "{plan:?}");
+                assert!(!plan.iter().any(|p| p.contains("TEMP B-TREE")), "{plan:?}");
+            }
+        }
     }
 
     /// `created_from` compares instants: dates carry local offsets, so their strings do not sort.
