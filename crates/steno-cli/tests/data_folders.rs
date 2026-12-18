@@ -250,6 +250,46 @@ fn check_folder(name: &str, folder: &Path, latest: i64) {
             assert!(body.contains(&format!("](steno:meeting/{id})")) && body.contains("](steno:person/marie)"), "{name}: {body}");
             let found = api.call("list_memo_summaries", serde_json::json!({ "filter": { "query": "verrou" } }));
             assert_eq!(texts(&found["memos"], "title"), ["Carnet Brindille"], "{name}: {found}");
+            // What the list shows of them: the first two lines with text, read as plain text (the
+            // references as their labels, no Markdown marks), rewritten from what 1.2.0 stored.
+            let first = "Suite du Daily CYGNE : voir avec Marie pour la reprise.";
+            assert_eq!(
+                (carnet["first_line"].as_str(), carnet["excerpt"].as_str()),
+                (Some(first), Some("Relire le verrou de créneau")),
+                "{name}"
+            );
+            assert_eq!(find("Budget à revoir")["first_line"], "Chiffres du point budget.", "{name}");
+            // The export reads the references as text: no address is left.
+            let md = api.call("export_memo", serde_json::json!({ "id": carnet["id"] }));
+            assert_eq!(
+                md.as_str(),
+                Some(
+                    format!("# Carnet Brindille\n\nProjet : Brindille · #suivi\n\n{first}\n\n- [ ] Relire le verrou de créneau\n").as_str()
+                ),
+                "{name}"
+            );
+            // The chips: the meetings and the person cited, the confidential one flagged.
+            let secret_id = secret["id"].as_str().unwrap();
+            let links = serde_json::json!([
+                { "kind": "meeting", "target": id },
+                { "kind": "person", "target": "marie" },
+                { "kind": "meeting", "target": secret_id },
+            ]);
+            let resolved = api.call("resolve_links", serde_json::json!({ "links": links }));
+            let shown: Vec<(&str, &str, bool)> = resolved
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|r| (r["status"].as_str().unwrap(), r["title"].as_str().unwrap_or_default(), r["confidential"].as_bool().unwrap()))
+                .collect();
+            assert_eq!(
+                shown,
+                [("found", "Daily CYGNE", false), ("found", "Marie", false), ("found", "Point budget Brindille", true)],
+                "{name}: {resolved}"
+            );
+            // The note's tag, counted apart from the meetings'.
+            let tags = api.call("list_tags", serde_json::json!({}));
+            assert_eq!(tags, serde_json::json!([{ "tag": "suivi", "meetings": 0, "memos": 1 }]), "{name}");
         } else {
             assert_eq!(page["total"], 0, "{name}: {page}");
         }

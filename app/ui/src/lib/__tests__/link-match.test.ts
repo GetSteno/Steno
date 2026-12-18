@@ -1,8 +1,16 @@
 // The TypeScript port of the core's reference match (`crates/steno-core/src/core/link_match.rs`,
-// `text::normalize`): the same vectors as the Rust tests, and the local narrowing of the `[[` menu.
+// `text::normalize`): the same vectors as the Rust tests, the cases shared with the core and the
+// fake backend (`fixtures/link-match/`), and the local narrowing of the `[[` menu.
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { linkKey, linkScore, narrowTargets } from '../editor/linkMatch';
-import type { LinkTarget } from '../types';
+import { createMockBackend } from '../mock';
+import type { LinkTarget, Memo } from '../types';
+
+// The cases the core runs too (`link_match::tests::shared_cases`).
+type Cases = { keys: { text: string; key: string }[]; scores: { query: string; title: string; score: 0 | 1 | null }[] };
+const cases: Cases = JSON.parse(readFileSync(join(__dirname, '../../../../../fixtures/link-match/cases.json'), 'utf8'));
 
 const score = (q: string, title: string) => linkScore(q, linkKey(title));
 
@@ -13,6 +21,23 @@ const target = (over: Partial<LinkTarget> & Pick<LinkTarget, 'kind' | 'target' |
   project: null,
   confidential: false,
   ...over,
+});
+
+describe('the shared cases of fixtures/link-match', () => {
+  it('has them', () => expect(Math.min(cases.keys.length, cases.scores.length)).toBeGreaterThanOrEqual(10));
+  it.each(cases.keys)('linkKey($text)', ({ text, key }) => expect(linkKey(text)).toBe(key));
+  it.each(cases.scores)('linkScore($query, $title)', ({ query, title, score: want }) => expect(score(query, title)).toBe(want));
+  it('the fake backend finds a note by the same match', async () => {
+    const b = createMockBackend();
+    // A note per titled case; the query finds it exactly when the core's match does.
+    const titled = cases.scores.filter((c) => c.title.trim());
+    const ids: number[] = [];
+    for (const c of titled) ids.push((await b.invoke<Memo>('create_memo', { title: c.title, body: 'Texte.' })).id);
+    for (const [i, c] of titled.entries()) {
+      const found = await b.invoke<LinkTarget[]>('find_link_targets', { query: c.query, kinds: ['note'], limit: 50 });
+      expect(found.some((t) => t.target === String(ids[i])), `${c.query} in ${c.title}`).toBe(c.score !== null);
+    }
+  });
 });
 
 describe('linkKey', () => {
