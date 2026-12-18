@@ -7,6 +7,7 @@ import { defaultKeymap, history, historyKeymap, indentLess, indentMore } from '@
 import { LanguageSupport } from '@codemirror/language';
 import { markdownKeymap, pasteURLAsLink } from '@codemirror/lang-markdown';
 import { livePreview } from './livePreview';
+import { tablePreview } from './tablePreview';
 import { noteMarkdown, parseToEnd } from './noteMarkdown';
 
 export type NoteEditorOptions = {
@@ -159,6 +160,7 @@ export function createNoteEditor(parent: HTMLElement, o: NoteEditorOptions): Edi
         EditorView.contentAttributes.of({ 'aria-label': o.label, 'data-memo-body': '' }),
         theme,
         livePreview(o.openLink),
+        tablePreview(),
         EditorView.updateListener.of((u) => {
           if (u.docChanged && !silent.has(u.view)) o.onChange();
         }),
