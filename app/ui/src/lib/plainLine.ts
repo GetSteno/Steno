@@ -33,9 +33,20 @@ const trimClosingHashes = (s: string) => {
 /** At most this many digits make an ordered list mark, as CommonMark. */
 const LIST_DIGITS = 9;
 
-/** One line of a note as plain text, trimmed: see the core's `plain_line`. */
+/** A line is read up to this many characters (code points), as the core's `READ_CHARS`. */
+export const READ_CHARS = 4_096;
+
+/** One line of a note as plain text, trimmed: its first `READ_CHARS` characters (see the core's `plain_line`). */
 export function plainLine(line: string): string {
-  const rest = blockText(trim(line.startsWith('﻿') ? line.slice(1) : line));
+  const s = line.startsWith('\ufeff') ? line.slice(1) : line;
+  let end = 0;
+  for (let k = 0; k < READ_CHARS && end < s.length; k++) end += (s.codePointAt(end) ?? 0) > 0xffff ? 2 : 1;
+  return readLine(s.slice(0, end));
+}
+
+/** `line` as plain text, read whole: see `plainLine`. Exported for its tests. */
+export function readLine(line: string): string {
+  const rest = blockText(trim(line));
   if (rest === null) return '';
   return trim(inlineText(rest));
 }

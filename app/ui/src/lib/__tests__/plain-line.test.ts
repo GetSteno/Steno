@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { plainLine } from '../plainLine';
+import { plainLine, READ_CHARS, readLine } from '../plainLine';
 
 // The core's `plain_line` (`crates/steno-core/src/db/plain_line.rs`) follows the same cases.
 type Case = { line: string; text: string };
@@ -11,6 +11,18 @@ describe('plainLine', () => {
   it('has the shared cases', () => expect(cases.length).toBeGreaterThan(30));
   it.each(cases)('$line', ({ line, text }) => {
     expect(plainLine(line)).toBe(text);
+  });
+});
+
+describe('plainLine reads a line up to its first READ_CHARS characters', () => {
+  // As the core's test: characters (code points), not UTF-16 units; a mark past them is left as typed.
+  it('cuts after them', () => {
+    expect(plainLine('é'.repeat(READ_CHARS - 1) + ' **gras**')).toBe('é'.repeat(READ_CHARS - 1));
+    expect(plainLine('𝄞'.repeat(READ_CHARS + 5))).toBe('𝄞'.repeat(READ_CHARS));
+    expect(plainLine('\ufeff' + 'x'.repeat(READ_CHARS))).toBe('x'.repeat(READ_CHARS));
+    expect(plainLine('**a** ' + 'x'.repeat(2 * READ_CHARS))).toBe('a ' + 'x'.repeat(READ_CHARS - 6));
+    const link = `[label](${'x'.repeat(READ_CHARS)})`;
+    expect(plainLine(link)).toBe(link.slice(0, READ_CHARS));
   });
 });
 
@@ -35,7 +47,7 @@ describe('plainLine reads a line in linear time', () => {
     let best = Infinity;
     for (let k = 0; k < 3; k++) {
       const start = performance.now();
-      plainLine(line);
+      readLine(line);
       best = Math.min(best, (performance.now() - start) / line.length);
     }
     return best;

@@ -7,8 +7,13 @@ use std::collections::{HashMap, VecDeque};
 /// At most this many digits make an ordered list mark (`123456789.`), as CommonMark.
 const LIST_DIGITS: usize = 9;
 
-/// One line of a note as plain text, trimmed. Read once, in time linear in its length whatever it
-/// holds (a note can be one 1 MiB line).
+/// A line is read up to this many characters. Lists show 200 of them; reading a 1 MiB line whole
+/// on each save cost about 100 ms in the interface's mirror. A mark or a link that runs past it is
+/// left as typed.
+const READ_CHARS: usize = 4_096;
+
+/// One line of a note as plain text, trimmed: its first [`READ_CHARS`] characters, read once, in
+/// time linear in their number whatever they hold (a note can be one 1 MiB line).
 ///
 /// - Block marks at its start, read once each: quotes `>` and list items (`-` `+` `*` `1.` `1)`,
 ///   then a task box `[ ]` `[x]`), in any order, then a heading `#` with its closing run. A
@@ -24,6 +29,11 @@ const LIST_DIGITS: usize = 9;
 /// reference definition) is not read.
 pub(crate) fn plain_line(line: &str) -> String {
     let line = line.strip_prefix('\u{feff}').unwrap_or(line);
+    read_line(line.char_indices().nth(READ_CHARS).map_or(line, |(end, _)| &line[..end]))
+}
+
+/// `line` as plain text, read whole: see [`plain_line`].
+fn read_line(line: &str) -> String {
     let Some(rest) = block_text(line.trim()) else { return String::new() };
     inline_text(rest).trim().to_string()
 }
@@ -361,8 +371,20 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_line_is_read_up_to_its_first_4096_characters() {
+        // Characters, not bytes; a mark past them is left as typed.
+        let long = "é".repeat(READ_CHARS - 1) + " **gras**";
+        assert_eq!(plain_line(&long), "é".repeat(READ_CHARS - 1));
+        assert_eq!(plain_line(&"𝄞".repeat(READ_CHARS + 5)), "𝄞".repeat(READ_CHARS));
+        assert_eq!(plain_line(&format!("\u{feff}{}", "x".repeat(READ_CHARS))), "x".repeat(READ_CHARS));
+        assert_eq!(plain_line(&format!("**a** {}", "x".repeat(2 * READ_CHARS))), "a ".to_string() + &"x".repeat(READ_CHARS - 6));
+        let link = format!("[label]({})", "x".repeat(READ_CHARS));
+        assert_eq!(plain_line(&link), link.chars().take(READ_CHARS).collect::<String>());
+    }
+
     /// Linear: the time per character stays flat from an 8 KiB line to a 64 KiB one, whatever the
-    /// line repeats, and a 1 MiB line takes well under a second.
+    /// line repeats, and a 1 MiB line takes well under a second. Read whole ([`read_line`]), not cut.
     #[test]
     fn a_line_is_read_in_linear_time_whatever_it_holds() {
         let shapes: [&dyn Fn(usize) -> String; 13] = [
@@ -398,7 +420,7 @@ mod tests {
                 (0..3)
                     .map(|_| {
                         let t = std::time::Instant::now();
-                        let _ = plain_line(&line);
+                        let _ = read_line(&line);
                         t.elapsed().as_secs_f64() / line.len().max(1) as f64
                     })
                     .fold(f64::MAX, f64::min)
@@ -408,7 +430,7 @@ mod tests {
             let (small, big) = (per_char(8 * 1024), per_char(64 * 1024));
             assert!(big < 4.0 * small.max(2e-8), "shape {k}: {small:e} s/char at 8 KiB, {big:e} at 64 KiB");
             let t = std::time::Instant::now();
-            let _ = plain_line(&shape(1024 * 1024));
+            let _ = read_line(&shape(1024 * 1024));
             assert!(t.elapsed().as_secs() < 5, "shape {k}: {:?} for 1 MiB", t.elapsed());
         }
     }
