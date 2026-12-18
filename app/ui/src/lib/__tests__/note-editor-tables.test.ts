@@ -113,7 +113,11 @@ describe('note editor tables', () => {
   it('finds the tables of a 1 MiB note by walking its top-level blocks only', () => {
     const line = 'Releve 00000 du grand carnet, avec quelques mots de plus pour remplir la ligne.\n';
     const parts: string[] = [];
-    for (let i = 0; parts.join('').length < 1_048_576; i++) parts.push(i % 2000 === 0 ? `\n${TABLE}\n\n` : line);
+    for (let i = 0, size = 0; size < 1_048_576; i++) {
+      const part = i % 2000 === 0 ? `\n${TABLE}\n\n` : line;
+      parts.push(part);
+      size += part.length;
+    }
     const v = make(parts.join(''));
     // The parse runs in the background in the app: finish it here.
     const tree = ensureSyntaxTree(v.state, v.state.doc.length, 10_000)!;
@@ -124,5 +128,5 @@ describe('note editor tables', () => {
     expect(tables.length).toBe(Math.ceil(parts.length / 2000));
     // Generous bound for CI: a walk of the top-level blocks, not of every node.
     expect(ms).toBeLessThan(100);
-  });
+  }, 30_000);
 });
