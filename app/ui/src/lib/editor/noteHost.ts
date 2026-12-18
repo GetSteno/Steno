@@ -16,6 +16,11 @@ export type NoteHostState = {
   /** Whether the note is confidential now. */
   confidential: () => boolean;
   navigate: (route: string) => void;
+  /**
+   * Saves `body` as the note's text after the editor is gone, once the writes already queued are
+   * done; `false` when it could not (the note was deleted, or the write failed and was reported).
+   */
+  amend: (body: string) => Promise<boolean>;
 };
 
 export function noteHost(s: NoteHostState): ReferenceHost {
@@ -38,6 +43,12 @@ export function noteHost(s: NoteHostState): ReferenceHost {
         toastError(e);
         return null;
       }
+    },
+    async createdAfterClose(body, created) {
+      if (await s.amend(body)) return;
+      // Nowhere to put its reference: the new note, still empty, goes too. Not something the user
+      // asked for in so many words, so a failure (already deleted) is not reported.
+      await api.deleteMemo(created).catch(() => {});
     },
     open(r) {
       const route = referenceRoute(r);

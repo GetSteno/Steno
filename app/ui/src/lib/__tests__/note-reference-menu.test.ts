@@ -197,6 +197,34 @@ describe('reference menu', () => {
     expect(h.open).not.toHaveBeenCalled();
   });
 
+  it('a note created after the editor is destroyed hands its reference to the host, in the last text', async () => {
+    let done: (id: number | null) => void = () => {};
+    const h = host({ createNote: vi.fn(() => new Promise<number | null>((r) => (done = r))), createdAfterClose: vi.fn() });
+    const view = editor('Intro\n[[Nouvelle note', h);
+    await open(view);
+    key(view, 'Enter');
+    view.dispatch({ changes: { from: 0, insert: 'Début ' } });
+    views.splice(views.indexOf(view), 1);
+    view.destroy();
+    done(9);
+    await settle();
+    expect(h.createdAfterClose).toHaveBeenCalledExactlyOnceWith('Début Intro\n[Nouvelle note](steno:note/9)', 9);
+    expect(view.state.doc.toString()).toBe('Début Intro\n[[Nouvelle note');
+  });
+
+  it('a creation that fails after the editor is destroyed hands nothing to the host', async () => {
+    let done: (id: number | null) => void = () => {};
+    const h = host({ createNote: vi.fn(() => new Promise<number | null>((r) => (done = r))), createdAfterClose: vi.fn() });
+    const view = editor('[[Nouvelle note', h);
+    await open(view);
+    key(view, 'Enter');
+    views.splice(views.indexOf(view), 1);
+    view.destroy();
+    done(null);
+    await settle();
+    expect(h.createdAfterClose).not.toHaveBeenCalled();
+  });
+
   it('does not offer creation for @ or when a note has that exact title', async () => {
     const view = editor('@Nouvelle');
     await open(view);

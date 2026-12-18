@@ -305,6 +305,7 @@
     selfId: () => saver.id,
     confidential: () => confidential,
     navigate,
+    amend: (body) => saver.amend(body),
   });
 
   /** The new labels are saved by autosave, as typing is. */

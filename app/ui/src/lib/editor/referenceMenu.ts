@@ -16,7 +16,7 @@ import {
 } from '@codemirror/autocomplete';
 import { syntaxTree } from '@codemirror/language';
 import { Prec, StateEffect, StateField, type EditorState, type Extension } from '@codemirror/state';
-import { keymap, showTooltip, type Command, type EditorView, type Tooltip, type TooltipView } from '@codemirror/view';
+import { ViewPlugin, keymap, showTooltip, type Command, type EditorView, type Tooltip, type TooltipView } from '@codemirror/view';
 import { t } from '../i18n.svelte';
 import { LINK_KINDS, formatAddress, titleLabel } from '../references';
 import type { LinkKind, LinkTarget } from '../types';
@@ -232,14 +232,24 @@ const creations = StateField.define<ReadonlyMap<number, Creation>>({
   },
 });
 
-function finishCreation(view: EditorView, id: number, title: string, noteId: number | null): void {
+/** Editors destroyed: CodeMirror ignores what is dispatched to them. */
+const closed = new WeakSet<EditorView>();
+const closedTracker = ViewPlugin.define((view) => ({ destroy: () => closed.add(view) }));
+
+function finishCreation(view: EditorView, host: ReferenceHost, id: number, title: string, noteId: number | null): void {
   const range = view.state.field(creations, false)?.get(id);
   if (!range) return;
+  const insert = noteId === null ? '' : `[${titleLabel(title)}](${formatAddress({ kind: 'note', target: String(noteId) })})`;
+  if (closed.has(view)) {
+    // The page was left before the core answered: the reference goes into the editor's last text,
+    // which the page saves in its place (#1108).
+    if (noteId !== null) host.createdAfterClose?.(view.state.sliceDoc(0, range.from) + insert + view.state.sliceDoc(range.to), noteId);
+    return;
+  }
   if (noteId === null) {
     view.dispatch({ effects: endCreation.of(id) });
     return;
   }
-  const insert = `[${titleLabel(title)}](${formatAddress({ kind: 'note', target: String(noteId) })})`;
   const sel = view.state.selection.main;
   // A cursor still right after the typed title goes after the reference; elsewhere it stays.
   const follow = sel.empty && sel.head === range.to;
@@ -281,8 +291,8 @@ function createOption(host: ReferenceHost, title: string): ReferenceCompletion {
       view.dispatch({ effects: trackCreation.of({ id, range: { from, to } }) });
       closeCompletion(view);
       host.createNote(title).then(
-        (noteId) => finishCreation(view, id, title, noteId),
-        () => finishCreation(view, id, title, null),
+        (noteId) => finishCreation(view, host, id, title, noteId),
+        () => finishCreation(view, host, id, title, null),
       );
     },
   };
@@ -382,6 +392,7 @@ export function referenceMenu(): Extension {
     referenceFilter,
     filterBar,
     creations,
+    closedTracker,
     Prec.highest(
       keymap.of([
         { key: 'Alt-ArrowRight', run: nextFilter },

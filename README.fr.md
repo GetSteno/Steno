@@ -370,7 +370,8 @@ propose un message à coller dans le chat de l'appel. Détails dans
   réunion, un extrait, une personne, un projet, une action ou une décision, puis choisissez-la dans
   le menu (filtre par type avec Alt-← / Alt-→). La référence s'affiche en pastille avec le titre
   actuel de la cible, et un clic l'ouvre (⌘-clic ou Ctrl-clic pour la modifier à la place). `[[`
-  crée aussi une note à la volée quand aucune ne correspond. Une cible supprimée reste dans le
+  crée aussi une note à la volée quand aucune ne correspond, et la cite même si vous quittez la
+  page avant qu'elle n'existe. Une cible supprimée reste dans le
   texte, barrée. « Mettre à jour les titres », dans le menu de la note, réécrit les libellés avec
   les titres actuels ; rien d'autre ne les réécrit.
 - **Sténo dans votre agent** : un skill et le serveur MCP installés en un clic dans Claude

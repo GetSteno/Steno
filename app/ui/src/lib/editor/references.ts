@@ -26,6 +26,12 @@ export type ReferenceHost = {
   /** The core's targets, in its order: at most `FIND_LIMIT`, and fewer only when there is no other match. */
   find(query: string, kinds: LinkKind[]): Promise<LinkTarget[]>;
   createNote(title: string): Promise<number | null>;
+  /**
+   * A note created from the menu was answered after the editor was destroyed (the page was left):
+   * `body` is the editor's last text with the reference inserted, to save in its place; `created`
+   * is the new note, which must not stay behind empty and uncited (#1108).
+   */
+  createdAfterClose?(body: string, created: number): void;
   open(r: ResolvedLink): void;
   picked(t: LinkTarget): void;
   /** The note being edited, `null` while it is not created yet: its own body saves leave the chips alone. */
