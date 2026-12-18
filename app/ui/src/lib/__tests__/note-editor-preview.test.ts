@@ -446,24 +446,27 @@ describe('live preview', () => {
     const prose = Array.from({ length: 400 }, (_, i) => `Relevé ${i} du carnet : arrosage, semis et outils du jardin partagé.`);
     const items = Array.from({ length: 12_000 }, (_, i) => `- point ${i} de la liste`);
     const doc = [...prose, '', ...items, '', 'Fin du carnet.'].join('\n');
-    const median = (extensions: Extension) => {
-      let state = EditorState.create({ doc, extensions });
+    // Both parsers take turns, key by key, so a slow moment of the machine falls on both; the
+    // fastest key of each is compared: a slow path makes every key slow, a stall only one.
+    const open = (extensions: Extension) => {
+      const state = EditorState.create({ doc, extensions });
       expect(ensureSyntaxTree(state, state.doc.length, 10_000)).not.toBeNull();
-      state = state.update({}).state;
-      const runs: number[] = [];
-      let complete = true;
-      // The first keys warm the parser up and are not measured.
-      for (let i = 0; i < 12; i++) {
-        const start = performance.now();
-        state = state.update({ changes: { from: state.doc.length, insert: 'x' } }).state;
-        if (i >= 3) runs.push(performance.now() - start);
-        complete &&= syntaxTree(state).length === state.doc.length;
-      }
-      runs.sort((a, b) => a - b);
-      return { median: runs[4], complete };
+      return { state: state.update({}).state, runs: [] as number[], complete: true };
     };
-    const stock = median(markdown({ base: markdownLanguage })).median;
-    const { median: wrapper, complete } = median(noteMarkdown);
+    const stockRun = open(markdown({ base: markdownLanguage }));
+    const wrapperRun = open(noteMarkdown);
+    // The first keys warm the parsers up and are not measured.
+    for (let i = 0; i < 15; i++) {
+      for (const r of i % 2 ? [stockRun, wrapperRun] : [wrapperRun, stockRun]) {
+        const start = performance.now();
+        r.state = r.state.update({ changes: { from: r.state.doc.length, insert: 'x' } }).state;
+        if (i >= 3) r.runs.push(performance.now() - start);
+        r.complete &&= syntaxTree(r.state).length === r.state.doc.length;
+      }
+    }
+    const stock = Math.min(...stockRun.runs);
+    const wrapper = Math.min(...wrapperRun.runs);
+    const complete = wrapperRun.complete;
     expect(wrapper, `wrapper ${wrapper} ms, stock ${stock} ms`).toBeLessThanOrEqual(2 * stock + 1);
     // Still complete: the next keys reuse it too.
     expect(complete).toBe(true);

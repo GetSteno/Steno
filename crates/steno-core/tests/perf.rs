@@ -340,8 +340,10 @@ fn ten_thousand_notes_stay_fast() {
         });
         assert_eq!(page.memos.len(), 50);
     }
-    for q in ["recette budget", "no", "n", "point 42"] {
-        let page = best_of(&format!("ranked search « {q} »"), 100, 3, || {
+    // A one- or two-letter query matches almost every note, so ranking it reads far more rows:
+    // about 30 ms here and about four times that on a slow CI runner, hence its wider budget.
+    for (q, budget) in [("recette budget", 100), ("no", 250), ("n", 250), ("point 42", 100)] {
+        let page = best_of(&format!("ranked search « {q} »"), budget, 3, || {
             core.list_memo_summaries(&MemoFilter { query: Some(q.into()), ranked: true, ..Default::default() }).unwrap()
         });
         eprintln!("  {} shown of {}", page.memos.len(), page.total);
