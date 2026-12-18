@@ -38,7 +38,7 @@ pub(crate) fn failure_title(lang: &str, action: Action) -> String {
 pub(crate) fn finish(app: &AppHandle, action: Action, result: anyhow::Result<()>) {
     if let Err(err) = result {
         let raw = format!("{err:#}");
-        tracing::warn!("{action:?} failed: {raw}");
+        tracing::warn!("{action:?} failed: {}", steno_core::i18n_messages::for_log(&raw));
         let lang = app.try_state::<crate::AppState>().map(|s| s.core.settings().lang()).unwrap_or("fr");
         let body = steno_core::i18n_messages::localize(lang, &raw);
         crate::notify::show(app, &failure_title(lang, action), &body, Some("/live"));

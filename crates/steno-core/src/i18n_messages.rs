@@ -1058,9 +1058,53 @@ pub fn localize(lang: &str, msg: &str) -> String {
     to_english(msg)
 }
 
+/// A core message as it may be written to the log: what it quotes between « and » (a title, a
+/// label, a name: the user's content, maybe confidential) left out as `«…»`, the rest kept, so the
+/// log tells the kind of error without the content (#1154). A quote left open runs to the end.
+pub fn for_log(msg: &str) -> String {
+    let mut out = String::with_capacity(msg.len());
+    let mut depth = 0usize;
+    for c in msg.chars() {
+        match c {
+            '«' => {
+                if depth == 0 {
+                    out.push_str("«…");
+                }
+                depth += 1;
+            }
+            '»' if depth > 0 => {
+                depth -= 1;
+                if depth == 0 {
+                    out.push('»');
+                }
+            }
+            _ if depth == 0 => out.push(c),
+            _ => {}
+        }
+    }
+    if depth > 0 {
+        out.push('»');
+    }
+    out
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+
+    #[test]
+    fn a_message_for_the_log_leaves_out_what_it_quotes() {
+        assert_eq!(
+            for_log("cette note cite du contenu confidentiel : « Revue secrète », « Paie de Léa », …"),
+            "cette note cite du contenu confidentiel : «…», «…», …"
+        );
+        // A quote inside a quote, a closing mark without its opening one, a quote left open.
+        assert_eq!(for_log("titre « Point « budget » Cygne » refusé"), "titre «…» refusé");
+        assert_eq!(for_log("taille » 3"), "taille » 3");
+        assert_eq!(for_log("projet « Cygne"), "projet «…»");
+        // Nothing quoted: unchanged, context included.
+        assert_eq!(for_log("lecture de la note : base verrouillée"), "lecture de la note : base verrouillée");
+    }
 
     #[test]
     fn steno_listen_messages_are_translated() {
