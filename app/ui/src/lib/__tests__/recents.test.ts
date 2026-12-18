@@ -107,12 +107,12 @@ describe('initRecentMemos', () => {
     // A burst asks for the list again; the core reads it before the next save lands.
     let answer!: (p: MemoPage) => void;
     mocks.listMemoSummaries.mockReturnValueOnce(new Promise<MemoPage>((r) => (answer = r)));
-    emit({ id: null, change: 'meta', memo: null });
+    emit({ id: null, change: 'meta', memo: null, write_id: null });
     await settle();
     expect(mocks.listMemoSummaries).toHaveBeenCalledTimes(2);
     // The save's event comes first and patches the row…
     const saved = { ...memo(1, '2026-11-26T11:00:00Z'), title: 'Plan revu' };
-    emit({ id: 1, change: 'body', memo: saved });
+    emit({ id: 1, change: 'body', memo: saved, write_id: null });
     await settle();
     expect(recents.memos.map((m) => m.title)).toEqual(['Plan revu', 'n2']);
     // …then the late list, read before the save, lands: the saved row stays.
