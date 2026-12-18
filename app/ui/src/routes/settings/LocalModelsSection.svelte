@@ -115,7 +115,7 @@
                 {t('{size} Go à télécharger', { size: gb(e.size) })} · {t('{n} Go de mémoire', { n: e.min_ram_gb })} · {e.languages.join(', ').toUpperCase()} · {e.license} · {e.author}
               </span>
               <span class="faint small meta">
-                {#if e.quality}{t('Qualité mesurée : {s}/100', { s: Math.round(e.quality.score) })}{#if !e.quality.passed} · {t('sous le seuil')}{/if}{:else}{t('Qualité non mesurée')}{/if}
+                {#if e.quality}{t('Qualité mesurée : {s}/100', { s: Math.round(e.quality.score) })}{#if !e.quality.passed}{' · '}{t('sous le seuil')}{/if}{:else}{t('Qualité non mesurée')}{/if}
               </span>
               <span class="small meta" class:bad={e.verdict === 'insufficient'}>{verdict(e)}</span>
             </span>

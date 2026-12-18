@@ -986,7 +986,7 @@
         </article>
         {#if project.status}
           <div class="row filters">
-            <span class="small faint grow">{t('Mis à jour {when}', { when: relDay(project.status.updated_at).toLowerCase() })}{#if project.status.stale} · <span class="pill-stale">{t('Nouveau compte rendu depuis')}</span>{/if}</span>
+            <span class="small faint grow">{t('Mis à jour {when}', { when: relDay(project.status.updated_at).toLowerCase() })}{#if project.status.stale}{' · '}<span class="pill-stale">{t('Nouveau compte rendu depuis')}</span>{/if}</span>
             {#if !project.confidential}
               <AgentGate align="end">
                 {#snippet children(off)}
@@ -1025,7 +1025,7 @@
           <article class="rcard">
             <header class="row">
               <a class="grow rtitle" href={href(`/meetings/${r.meeting_id}`)}>{r.title ?? t('Réunion sans titre')}</a>
-              <span class="when">{dayLabel(r.started_at)}{#if r.version > 1} · v{r.version}{/if}</span>
+              <span class="when">{dayLabel(r.started_at)}{#if r.version > 1}{' · '}v{r.version}{/if}</span>
             </header>
             <Markdown source={r.markdown} compact />
           </article>
