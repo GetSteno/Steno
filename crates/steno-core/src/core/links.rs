@@ -10,7 +10,6 @@ use crate::model::{LinkKind, LinkRef, LinkStatus, LinkTarget, ResolvedLink};
 use crate::text::{normalize, truncate};
 use anyhow::Result;
 use std::cmp::{Ordering, Reverse};
-use std::collections::HashMap;
 
 /// Characters of a query.
 const MAX_QUERY_CHARS: usize = 200;
@@ -130,8 +129,9 @@ impl Core {
     /// The people whose name or one of whose spellings matches `query`, as hits (`out_of_project`:
     /// a project was asked for, which a person is never in).
     fn people_hits(&self, query: &LinkQuery, out_of_project: bool) -> Result<Vec<Hit>> {
-        let people = self.menu_people()?;
+        let people = self.people_index()?;
         Ok(people
+            .menu
             .iter()
             .filter_map(|p| {
                 let typos =
@@ -233,22 +233,15 @@ impl Core {
         if !links.iter().any(is_person) {
             return Ok(());
         }
-        let people = self.people()?;
-        let mut seen: Vec<(usize, String, String, String)> = Vec::new();
-        for (i, l) in links.iter().enumerate().filter(|(_, l)| is_person(l)) {
-            if let Some((root, found)) = people.locate(&l.target) {
-                let meeting = found.meetings.first().map(|(m, _)| m.to_string()).unwrap_or_default();
-                seen.push((i, found.name(&root), root, meeting));
+        // Read from the cache of the `@` menu: a note's autosave does not read every name again.
+        let people = self.people_index()?;
+        for l in links.iter_mut().filter(|l| is_person(l)) {
+            if let Some(found) = people.locate(&l.target) {
+                l.status = LinkStatus::Found;
+                l.title = Some(found.name.clone());
+                l.person_key = Some(found.root.clone());
+                l.date = found.date.clone();
             }
-        }
-        let ids: Vec<String> = seen.iter().map(|(_, _, _, m)| m.clone()).collect();
-        let started: HashMap<String, String> = self.inner.db.meetings_by_ids(&ids)?.into_iter().map(|m| (m.id, m.started_at)).collect();
-        for (i, name, root, meeting) in seen {
-            let l = &mut links[i];
-            l.status = LinkStatus::Found;
-            l.title = Some(name);
-            l.person_key = Some(root);
-            l.date = started.get(&meeting).cloned();
         }
         Ok(())
     }

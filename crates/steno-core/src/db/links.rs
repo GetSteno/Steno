@@ -14,12 +14,13 @@ use std::collections::{HashMap, HashSet};
 /// project, a confidential note (its flag or its project's: [`MEMO_CONFIDENTIAL`]), an extract of
 /// a confidential meeting, and any action or decision address whose meeting is confidential,
 /// whether that row exists or not. [`flag_links`] builds two statements from it, one for
-/// [`spread`] and one for [`reindex_links`], so a reference the spread would flag is always
-/// flagged when it is indexed.
+/// [`spread_all`] and one for [`reindex_links`], so a reference the spread would flag is always
+/// flagged when it is indexed. [`spread`] reads the same rule target by target
+/// (`the_keyed_spread_flags_what_the_rule_says`).
 ///
 /// Two forms of the same rule, which keep the same rows (`both_forms_of_the_rule_keep_the_same_rows`):
 /// - `by_key == false`: each kind's set of confidential targets, built once per run of the
-///   statement (one scan of each table), for every row at once ([`spread`]);
+///   statement (one scan of each table), for every row at once ([`spread_all`]);
 /// - `by_key == true`: each row's target looked up by its key (a few index lookups per row), for
 ///   the rows of one memo ([`reindex_links`]). The sets would cost a scan of every note at each
 ///   save, and of every note at each note of the one-time reindex (#1111).
@@ -59,7 +60,7 @@ fn secret_target(kind: &str, target: &str, by_key: bool) -> String {
 }
 
 /// The statement that flags the public references whose target is confidential by
-/// [`secret_target`] (never a note's reference to itself): every row for [`spread`], or the rows
+/// [`secret_target`] (never a note's reference to itself): every row for [`spread_all`], or the rows
 /// of one memo (`?1`) for [`reindex_links`]. Returns its SQL.
 fn flag_links(one_memo: bool) -> &'static str {
     static ALL: std::sync::OnceLock<String> = std::sync::OnceLock::new();
@@ -216,48 +217,189 @@ pub(super) fn reindex_links(t: &Transaction<'_>, memo_id: i64, body: &str) -> ru
 }
 
 /// Marks confidential the references to the extracts of a meeting, before they are deleted with it
-/// becoming confidential: once the rows are gone, nothing else could tell.
-pub(super) fn mark_extracts_of(t: &Transaction<'_>, meeting_id: &str) -> rusqlite::Result<()> {
+/// becoming confidential: once the rows are gone, nothing else could tell. Returns the notes holding
+/// the rows it flagged: [`spread`] must start from them ([`Seeds::memos`]).
+pub(super) fn mark_extracts_of(t: &Transaction<'_>, meeting_id: &str) -> rusqlite::Result<Vec<i64>> {
     t.prepare_cached(
         "UPDATE memo_links SET confidential=1 WHERE confidential=0 AND kind='extract' \
-         AND target IN (SELECT CAST(id AS TEXT) FROM extracts WHERE meeting_id=?1)",
+         AND target IN (SELECT CAST(id AS TEXT) FROM extracts WHERE meeting_id=?1) RETURNING memo_id",
     )?
-    .execute([meeting_id])?;
-    Ok(())
+    .query_map([meeting_id], |r| r.get(0))?
+    .collect()
+}
+
+/// What a transaction may have made confidential: where [`spread`] starts. Each write that can make
+/// [`secret_target`] true for a reference, or add a reference it is true for, names what it changed
+/// (see [`spread`]); naming more than changed only costs a few index lookups.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub(super) struct Seeds {
+    /// Notes whose references changed, or that may have become confidential (their flag, or their
+    /// project's).
+    pub memos: Vec<i64>,
+    /// Meetings that may have become confidential (made or created so).
+    pub meetings: Vec<String>,
+    /// Projects that may have become confidential (made or created so), or that notes or meetings
+    /// joined: when one is confidential, its notes and meetings are seeds too.
+    pub projects: Vec<i64>,
+}
+
+impl Seeds {
+    pub(super) fn memo(id: i64) -> Seeds {
+        Seeds { memos: vec![id], ..Default::default() }
+    }
+
+    pub(super) fn meeting(id: &str) -> Seeds {
+        Seeds { meetings: vec![id.to_string()], ..Default::default() }
+    }
+
+    pub(super) fn project(id: i64) -> Seeds {
+        Seeds { projects: vec![id], ..Default::default() }
+    }
+}
+
+/// Flags the public references selected by `filter` (on the `memo_links_target` index: `kind` and
+/// `target`), never a note's reference to itself. Returns the notes holding the rows it flagged.
+fn flag_citers(t: &Connection, filter: &str, params: impl rusqlite::Params) -> rusqlite::Result<Vec<i64>> {
+    t.prepare_cached(&format!(
+        "UPDATE memo_links SET confidential=1 WHERE {filter} AND confidential=0 \
+         AND NOT (kind='note' AND target = CAST(memo_id AS TEXT)) RETURNING memo_id"
+    ))?
+    .query_map(params, |r| r.get(0))?
+    .collect()
+}
+
+/// Flags the public references to a confidential meeting `id`: the meeting, its extracts, and any
+/// action or decision address of it (the part before the first `/` is `id`, row or not). Returns
+/// the notes holding the rows it flagged; nothing when the meeting is not confidential.
+fn flag_meeting_citers(t: &Connection, id: &str) -> rusqlite::Result<Vec<i64>> {
+    let secret = t
+        .prepare_cached("SELECT confidential <> 0 FROM meetings WHERE id=?1")?
+        .query_row([id], |r| r.get::<_, bool>(0))
+        .optional()?
+        .unwrap_or(false);
+    if !secret {
+        return Ok(Vec::new());
+    }
+    let mut citers = flag_citers(t, "kind='meeting' AND target=?1", [id])?;
+    let extracts: Vec<String> = t
+        .prepare_cached("SELECT CAST(id AS TEXT) FROM extracts WHERE meeting_id=?1")?
+        .query_map([id], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    for e in extracts {
+        citers.extend(flag_citers(t, "kind='extract' AND target=?1", [e])?);
+    }
+    // The rule reads `substr(target, 1, instr(target, '/') - 1) = id`: for an id without `/`, the
+    // targets that start with `id/` (a range of the index, `/` being followed by `0`), checked
+    // again by the rule itself. An empty id also matches a target without `/` (a whole scan of the
+    // kind, for an id the core never gives).
+    let part = "substr(target, 1, instr(target, '/') - 1) = ?2";
+    for kind in ["action", "decision"] {
+        if id.is_empty() {
+            citers.extend(flag_citers(t, &format!("kind=?1 AND {part}"), rusqlite::params![kind, id])?);
+        } else {
+            citers.extend(flag_citers(
+                t,
+                &format!("kind=?1 AND target >= ?3 AND target < ?4 AND {part}"),
+                rusqlite::params![kind, id, format!("{id}/"), format!("{id}0")],
+            )?);
+        }
+    }
+    Ok(citers)
 }
 
 /// The one rule of confidentiality by reference: a note that cites confidential content is
-/// confidential. Flags the references whose target is confidential by [`secret_target`] (a
-/// meeting, a project, another note, an extract, an action or a decision of a confidential
-/// meeting), then the notes holding such a reference, and starts again until no note changes: a
-/// note made confidential this way makes its own citers confidential. Flags only go from 0 to 1, so
-/// it ends, cycles included; a note citing itself is never its own reason. Never makes anything
-/// public. Returns the notes it flagged; each one's revision goes up by one (a note is flagged once).
+/// confidential. Starting from `seeds`, flags the references whose target is confidential by
+/// [`secret_target`] (a meeting, a project, another note, an extract, an action or a decision of a
+/// confidential meeting), then the notes holding such a reference, then the references to those
+/// notes, and so on: a note made confidential this way makes its own citers confidential. Each
+/// step is a lookup on the `memo_links_target` index or on a note's own rows: the work follows what
+/// changed, never the number of references (#1147). Flags only go from 0 to 1, and a note's citers
+/// are looked up once, so it ends, cycles included; a note citing itself is never its own reason.
+/// Never makes anything public. Returns the notes it flagged, by id; each one's revision goes up by
+/// one (a note is flagged once).
 ///
-/// The invariant: after every committed transaction, running it again changes nothing
-/// (`core::links_tests::every_write_leaves_nothing_to_spread`). So every write that can make
-/// [`secret_target`] true for a reference, or add a reference it is true for, runs it before it
-/// commits:
+/// The invariant: after every committed transaction, running the whole rule again ([`spread_all`])
+/// changes nothing (`core::links_tests::every_write_leaves_nothing_to_spread`). So every write that
+/// can make [`secret_target`] true for a reference, or add a reference it is true for, runs it
+/// before it commits, with what it changed as [`Seeds`]:
 /// - [`Db::withdraw`]: a meeting made confidential (or public), a project's settings (made
 ///   confidential), a meeting moved between projects or joining its series' project, meeting and
-///   project deletions, project merges;
+///   project deletions, project merges: the meetings made confidential, the projects made
+///   confidential, gone, or that lost a meeting (a merge's target), the notes made confidential, and
+///   those holding a reference to an extract flagged before its deletion ([`mark_extracts_of`]);
 /// - a project created confidential (`projects::insert_project`: `insert_project_with`, so a
-///   template's `import_project`, and a shared project's import);
+///   template's `import_project`, and a shared project's import): the project;
 /// - a meeting created confidential (`Db::insert_meeting`, a shared meeting's import in
 ///   `shares::create`, a recording's import): its id is never one a note cites as a meeting, but an
 ///   action or a decision address may already name it. These creations return whether notes were
 ///   flagged, and the core then says [`crate::events::MemosChanged::many`];
 /// - [`Db::insert_memo_flagging`], when the new note is confidential (a note may cite its id
-///   ahead) or one of its references is ([`LinkDiff::any_confidential`]);
+///   ahead) or one of its references is ([`LinkDiff::any_confidential`]): the note;
 /// - [`Db::update_memo`], when the note's references changed ([`LinkDiff::changed`], the body's
 ///   or the recheck of `set_memo_confidential`'s) or the note became confidential (its flag, or
-///   its project's: a move or the confidential switch);
-/// - [`reindex_all`] (the one-time fill and `reindex_all_memos`).
+///   its project's: a move or the confidential switch): the note.
+///
+/// [`reindex_all`] (the one-time fill and `reindex_all_memos`) runs [`spread_all`].
 ///
 /// Nothing else can make the rule true: making something public, deleting a note (its id is never
 /// given again), a public project or meeting created, a title, a body whose references are the
 /// same, tags, an extract (never made in a confidential meeting).
-pub(super) fn spread(t: &Connection) -> rusqlite::Result<Vec<i64>> {
+pub(super) fn spread(t: &Connection, seeds: &Seeds) -> rusqlite::Result<Vec<i64>> {
+    let mut memos: Vec<i64> = seeds.memos.clone();
+    let mut meetings: Vec<String> = seeds.meetings.clone();
+    for &p in &seeds.projects {
+        let secret = t
+            .prepare_cached("SELECT confidential <> 0 FROM projects WHERE id=?1")?
+            .query_row([p], |r| r.get::<_, bool>(0))
+            .optional()?
+            .unwrap_or(false);
+        if secret {
+            memos.extend(flag_citers(t, "kind='project' AND target=?1", [p.to_string()])?);
+            let mut st = t.prepare_cached("SELECT id FROM memos WHERE project_id=?1")?;
+            memos.extend(st.query_map([p], |r| r.get::<_, i64>(0))?.collect::<rusqlite::Result<Vec<_>>>()?);
+            let mut st = t.prepare_cached("SELECT id FROM meetings WHERE project_id=?1")?;
+            meetings.extend(st.query_map([p], |r| r.get::<_, String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?);
+        }
+    }
+    let mut seen_meetings: HashSet<String> = HashSet::new();
+    for m in meetings {
+        if seen_meetings.insert(m.clone()) {
+            memos.extend(flag_meeting_citers(t, &m)?);
+        }
+    }
+    let mut flagged = Vec::new();
+    // The confidential notes whose citers were looked up.
+    let mut cited: HashSet<i64> = HashSet::new();
+    while let Some(id) = memos.pop() {
+        let made = t
+            .prepare_cached(
+                "UPDATE memos SET confidential=1, revision=revision+1 WHERE id=?1 AND confidential=0 \
+                 AND EXISTS (SELECT 1 FROM memo_links WHERE memo_id=?1 AND confidential=1) RETURNING id",
+            )?
+            .query_row([id], |r| r.get::<_, i64>(0))
+            .optional()?;
+        flagged.extend(made);
+        if cited.contains(&id) {
+            continue;
+        }
+        let secret = t
+            .prepare_cached(&format!("SELECT {MEMO_CONFIDENTIAL} FROM memos WHERE id=?1"))?
+            .query_row([id], |r| r.get::<_, bool>(0))
+            .optional()?
+            .unwrap_or(false);
+        if secret {
+            cited.insert(id);
+            memos.extend(flag_citers(t, "kind='note' AND target=?1", [id.to_string()])?);
+        }
+    }
+    flagged.sort_unstable();
+    Ok(flagged)
+}
+
+/// [`spread`] from everything: the whole rule on every reference and every note, until no note
+/// changes. Reads every row of `memo_links` at each pass: only for [`reindex_all`], which rewrites
+/// them all anyway, and for the tests of the invariant.
+pub(super) fn spread_all(t: &Connection) -> rusqlite::Result<Vec<i64>> {
     let mut flagged = Vec::new();
     loop {
         t.prepare_cached(flag_links(false))?.execute([])?;
@@ -269,6 +411,7 @@ pub(super) fn spread(t: &Connection) -> rusqlite::Result<Vec<i64>> {
             .query_map([], |r| r.get(0))?
             .collect::<rusqlite::Result<_>>()?;
         if ids.is_empty() {
+            flagged.sort_unstable();
             return Ok(flagged);
         }
         flagged.extend(ids);
@@ -819,39 +962,35 @@ impl Db {
         self.with(|c| c.prepare("SELECT id, name FROM projects")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect())
     }
 
-    /// Reindexes every memo unless the marker says it was done, and sets the markers in the same
-    /// transaction: a reindex that fails or is killed is redone at the next start (a database
-    /// migrated to 034 whose bodies were not indexed would otherwise never count a confidential
-    /// reference, and one migrated to 035 would list its notes without first lines). A new
-    /// database has no memo and just gets the markers.
-    /// A database indexed before its lines were read as plain text gets them rewritten, once,
-    /// the same way ([`rewrite_summaries`]).
-    pub(crate) fn reindex_memos_once(&self) -> Result<()> {
-        let indexed = self.get_runtime(INDEXED_KEY)?.is_some();
-        if indexed && self.get_runtime(PLAIN_LINES_KEY)?.is_some() {
-            return Ok(());
+    /// Reindexes every memo unless the marker says it was done, and sets the markers in the
+    /// transaction that ends the pass: a reindex that fails or is killed goes on at the next start
+    /// (a database migrated to 034 whose bodies were not indexed would otherwise never count a
+    /// confidential reference, and one migrated to 035 would list its notes without first lines).
+    /// A new database has no memo and just gets the markers. A database indexed before its lines
+    /// were read as plain text gets them rewritten, once, the same way (`write_summary`).
+    ///
+    /// Only [`Db::open`] runs it (never a read-only opener such as `steno mcp`), in short write
+    /// transactions ([`reindex_step`]): each reads the markers and where the pass stands itself, so
+    /// two processes started together share the pass instead of running it twice, and none holds
+    /// the write lock for long enough that another process's write waits past its `busy_timeout`
+    /// (#1147). Returns the number of notes this call went through.
+    pub(crate) fn reindex_memos_once(&self) -> Result<usize> {
+        let mut total = 0;
+        loop {
+            let (notes, finished) = self.tx(|t| reindex_step(t, REINDEX_BATCH))?;
+            total += notes;
+            if finished {
+                return Ok(total);
+            }
+            std::thread::sleep(REINDEX_PAUSE);
         }
-        self.tx(|t| {
-            if indexed {
-                rewrite_summaries(t)?;
-            } else {
-                reindex_all(t)?;
-            }
-            for key in [INDEXED_KEY, LINKS_INDEXED_KEY, PLAIN_LINES_KEY] {
-                t.execute(
-                    "INSERT INTO runtime (key, value, updated_at) VALUES (?1,'1',?2) ON CONFLICT(key) DO NOTHING",
-                    rusqlite::params![key, crate::now_iso()],
-                )?;
-            }
-            Ok(())
-        })
     }
 
     /// Runs [`spread`] once, in its own transaction; returns the notes it flagged. For the tests of
     /// the invariant that every write already ran it.
     #[cfg(test)]
     pub(crate) fn spread_now(&self) -> Result<Vec<i64>> {
-        self.tx(|t| spread(t))
+        self.tx(|t| spread_all(t))
     }
 
     /// Rewrites what the core derives from every note, in one transaction: `search_body`,
@@ -859,6 +998,78 @@ impl Db {
     pub fn reindex_all_memos(&self) -> Result<()> {
         self.tx(reindex_all)
     }
+}
+
+/// Most notes one transaction of the one-time pass goes through, and how long it goes on (a 1 MiB
+/// note takes tens of milliseconds): well below the 5 s `busy_timeout` of the other processes.
+const REINDEX_BATCH: usize = 5_000;
+const REINDEX_BATCH_TIME: std::time::Duration = std::time::Duration::from_millis(400);
+
+/// The pause between two transactions of the one-time pass: longer than the longest sleep of
+/// SQLite's busy handler (100 ms), so that a process waiting to write gets the lock in between
+/// instead of finding it taken again at each try.
+const REINDEX_PAUSE: std::time::Duration = std::time::Duration::from_millis(110);
+
+/// The `runtime` key holding the id of the last note the one-time pass went through, while it runs.
+const REINDEX_AFTER_KEY: &str = "memo_reindex_after";
+
+/// One transaction of [`Db::reindex_memos_once`]: reads the markers and where the pass stands, goes
+/// through the next notes (`batch` at most, for [`REINDEX_BATCH_TIME`] at most), and
+/// writes where it stopped; past the last note, runs [`spread_all`] (for a full reindex), sets the
+/// markers and forgets where it stood. Returns the notes it went through, and whether the pass is
+/// over. A note saved meanwhile is reindexed by its own save; one gone meanwhile is skipped.
+fn reindex_step(t: &Transaction<'_>, batch: usize) -> rusqlite::Result<(usize, bool)> {
+    let get = |key: &str| t.query_row("SELECT value FROM runtime WHERE key=?1", [key], |r| r.get::<_, String>(0)).optional();
+    let indexed = get(INDEXED_KEY)?.is_some();
+    if indexed && get(PLAIN_LINES_KEY)?.is_some() {
+        return Ok((0, true));
+    }
+    let after: i64 = get(REINDEX_AFTER_KEY)?.and_then(|v| v.parse().ok()).unwrap_or(0);
+    let mut ids = t.prepare("SELECT id FROM memos WHERE id > ?1 ORDER BY id LIMIT ?2")?;
+    let ids: Vec<i64> = ids
+        .query_map(rusqlite::params![after, i64::try_from(batch).unwrap_or(i64::MAX)], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    let mut read = t.prepare(
+        "SELECT m.title, m.created_at, coalesce(b.body, '') FROM memos m LEFT JOIN memo_bodies b ON b.memo_id = m.id WHERE m.id=?1",
+    )?;
+    let started = std::time::Instant::now();
+    let mut last = None;
+    for &id in &ids {
+        let (title, created_at, body): (String, String, String) = read.query_row([id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+        if !indexed {
+            reindex_memo(t, id, &body)?;
+        }
+        super::memos::write_summary(t, id, &title, &body, &created_at)?;
+        last = Some(id);
+        if started.elapsed() >= REINDEX_BATCH_TIME {
+            break;
+        }
+    }
+    let done = ids.iter().position(|&id| Some(id) == last).map_or(0, |i| i + 1);
+    let set = |key: &str, value: &str| {
+        t.execute(
+            "INSERT INTO runtime (key, value, updated_at) VALUES (?1,?2,?3) ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at",
+            rusqlite::params![key, value, crate::now_iso()],
+        )
+    };
+    // Stopped by the clock, or a full batch: notes may be left.
+    if let Some(last) = last.filter(|_| done < ids.len() || ids.len() == batch) {
+        set(REINDEX_AFTER_KEY, &last.to_string())?;
+        return Ok((done, false));
+    }
+    if !indexed {
+        // A body that already cites confidential content makes its note confidential now, not at
+        // the next save.
+        spread_all(t)?;
+    }
+    for key in [INDEXED_KEY, LINKS_INDEXED_KEY, PLAIN_LINES_KEY] {
+        t.execute(
+            "INSERT INTO runtime (key, value, updated_at) VALUES (?1,'1',?2) ON CONFLICT(key) DO NOTHING",
+            rusqlite::params![key, crate::now_iso()],
+        )?;
+    }
+    t.execute("DELETE FROM runtime WHERE key=?1", [REINDEX_AFTER_KEY])?;
+    Ok((done, true))
 }
 
 /// [`Db::reindex_all_memos`] in `t`. Only the ids are collected: the bodies are read and
@@ -875,21 +1086,7 @@ fn reindex_all(t: &Transaction<'_>) -> rusqlite::Result<()> {
     }
     // A body that already cites confidential content makes its note confidential now, not at the
     // next save.
-    spread(t)?;
-    Ok(())
-}
-
-/// Rewrites `first_line`, `excerpt` and `title_key` of every memo in `t`, from its title and body:
-/// nothing else a body derives changes. The bodies are read one at a time.
-fn rewrite_summaries(t: &Transaction<'_>) -> rusqlite::Result<()> {
-    let ids: Vec<i64> = t.prepare("SELECT id FROM memos ORDER BY id")?.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
-    let mut read = t.prepare(
-        "SELECT m.title, m.created_at, coalesce(b.body, '') FROM memos m LEFT JOIN memo_bodies b ON b.memo_id = m.id WHERE m.id=?1",
-    )?;
-    for id in ids {
-        let (title, created_at, body): (String, String, String) = read.query_row([id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
-        super::memos::write_summary(t, id, &title, &body, &created_at)?;
-    }
+    spread_all(t)?;
     Ok(())
 }
 
@@ -1038,6 +1235,73 @@ mod tests {
         assert_eq!(rows(&db, 1), [row("note", "9", false)]);
         let search: String = db.with(|c| c.query_row("SELECT search_body FROM memo_bodies WHERE memo_id=1", [], |r| r.get(0))).unwrap();
         assert_eq!(search, "voir x");
+    }
+
+    /// A database whose notes are to be reindexed (as after migration 034): `notes` notes, the
+    /// first citing a confidential meeting, their derived data cleared and the markers removed.
+    /// Returns its path, and the two connections opened on it before the markers went.
+    fn unindexed(dir: &tempfile::TempDir, notes: usize) -> (std::path::PathBuf, Db, Db) {
+        let path = dir.path().join("steno.db");
+        let a = Db::open(&path).unwrap();
+        let b = Db::open(&path).unwrap();
+        meeting(&a, "secret", true);
+        a.insert_memo(&new("Voir [Point](steno:meeting/secret)")).unwrap();
+        for n in 1..notes {
+            a.insert_memo(&new(&format!("Note {n} sur le budget"))).unwrap();
+        }
+        a.with(|c| {
+            c.execute_batch(
+                "DELETE FROM memo_links; UPDATE memos SET confidential=0, first_line='', excerpt='', title_key=''; \
+                 UPDATE memo_bodies SET search_body=body; \
+                 DELETE FROM runtime WHERE key IN ('memo_summaries_indexed', 'memo_links_indexed', 'memo_lines_plain');",
+            )
+        })
+        .unwrap();
+        (path, a, b)
+    }
+
+    /// The one-time reindex is shared by two processes started together (#1147): each of its
+    /// short transactions reads the markers and where the pass stands, so every note is gone
+    /// through once in all, both opens succeed, and the pass ends with the markers set. A pass cut
+    /// short goes on where it stopped.
+    #[test]
+    fn two_processes_share_the_one_time_reindex() {
+        let dir = tempfile::tempdir().unwrap();
+        let notes = 1_100;
+        let (path, a, b) = unindexed(&dir, notes);
+        // Cut short after one transaction.
+        let (first, finished) = a.tx(|t| reindex_step(t, 500)).unwrap();
+        assert!(first >= 1 && !finished);
+        let after: String = a.with(|c| c.query_row("SELECT value FROM runtime WHERE key=?1", [REINDEX_AFTER_KEY], |r| r.get(0))).unwrap();
+        assert!(after.parse::<i64>().unwrap() >= 1);
+        let (a, b) = (std::sync::Arc::new(a), std::sync::Arc::new(b));
+        let runs: Vec<_> =
+            [a.clone(), b.clone()].into_iter().map(|db| std::thread::spawn(move || db.reindex_memos_once().unwrap())).collect();
+        let total: usize = runs.into_iter().map(|r| r.join().unwrap()).sum();
+        assert_eq!(first + total, notes, "every note gone through once in all");
+        for key in [INDEXED_KEY, LINKS_INDEXED_KEY, PLAIN_LINES_KEY] {
+            assert!(a.get_runtime(key).unwrap().is_some(), "{key}");
+        }
+        assert!(a.get_runtime(REINDEX_AFTER_KEY).unwrap().is_none());
+        assert_eq!(rows(&a, 1), [row("meeting", "secret", false)]);
+        assert!(secret(&a, 1), "the spread ran at the end of the pass");
+        let line: String = a.with(|c| c.query_row("SELECT first_line FROM memos WHERE id=2", [], |r| r.get(0))).unwrap();
+        assert_eq!(line, "Note 1 sur le budget");
+        // Done: a later open goes through no note.
+        assert_eq!(Db::open(&path).unwrap().reindex_memos_once().unwrap(), 0);
+    }
+
+    /// A read-only opener (`steno mcp`) never runs the one-time reindex: it writes nothing.
+    #[test]
+    fn a_read_only_opener_never_reindexes() {
+        let dir = tempfile::tempdir().unwrap();
+        let (path, a, _) = unindexed(&dir, 3);
+        let reader = Db::open_read_only(&path).unwrap();
+        assert!(reader.memo(1).unwrap().is_some());
+        assert!(a.get_runtime(INDEXED_KEY).unwrap().is_none());
+        assert!(rows(&a, 1).is_empty());
+        assert_eq!(Db::open(&path).unwrap().reindex_memos_once().unwrap(), 0, "the opener just ran it");
+        assert_eq!(rows(&a, 1), [row("meeting", "secret", false)]);
     }
 
     /// A body that already cited confidential content before the upgrade makes its note
@@ -1505,6 +1769,76 @@ mod tests {
         flagged.sort();
         expected.sort();
         assert_eq!(flagged, expected);
+    }
+
+    /// The keyed spread (`spread`, from what changed) flags exactly the rows and notes the whole rule
+    /// (`spread_all`) does: two identical worlds, every kind of address (padded ids, an action
+    /// address without slash, a meeting with an empty id), each held public by a note cited by a
+    /// chain of two others; one world spreads from every meeting, project and note, the other runs
+    /// the whole rule. Spreading again from the same seeds then writes nothing.
+    #[test]
+    fn the_keyed_spread_flags_what_the_rule_says() {
+        fn world() -> (Db, Seeds) {
+            let db = Db::open_in_memory().unwrap();
+            let (refs, _) = rule_world(&db);
+            meeting(&db, "", true);
+            let ids = |sql: &str| {
+                db.with(|c| c.prepare(sql)?.query_map([], |r| r.get::<_, i64>(0))?.collect::<rusqlite::Result<Vec<_>>>()).unwrap()
+            };
+            let (secret_note, hidden) =
+                (ids("SELECT id FROM memos WHERE confidential=1")[0], ids("SELECT id FROM projects WHERE confidential=1")[0]);
+            let mut rows: Vec<(String, String)> = refs.into_iter().map(|(k, t)| (k.as_str().to_string(), t)).collect();
+            for (kind, target) in [
+                ("note", format!("00{secret_note}")),
+                ("project", format!(" {hidden}")),
+                ("extract", "02".into()),
+                ("action", "secret".into()),
+                ("action", "secret/".into()),
+                ("action", "secreta/1".into()),
+                ("decision", "/secret".into()),
+                ("decision", "open/secret/1".into()),
+            ] {
+                rows.push((kind.into(), target));
+            }
+            for (kind, target) in &rows {
+                let holder = db.insert_memo(&new("Porteur")).unwrap();
+                db.with(|c| {
+                    c.execute(
+                        "INSERT INTO memo_links (memo_id, kind, target, embed, confidential) VALUES (?1, ?2, ?3, 0, 0)",
+                        rusqlite::params![holder.id, kind, target],
+                    )
+                })
+                .unwrap();
+                let first = db.insert_memo(&new(&cite(holder.id))).unwrap();
+                db.insert_memo(&new(&cite(first.id))).unwrap();
+            }
+            let meetings = db.with(|c| c.prepare("SELECT id FROM meetings")?.query_map([], |r| r.get(0))?.collect()).unwrap();
+            let seeds = Seeds { memos: ids("SELECT id FROM memos"), meetings, projects: ids("SELECT id FROM projects") };
+            (db, seeds)
+        }
+        let state = |db: &Db| -> Vec<(i64, String, String, bool, bool)> {
+            db.with(|c| {
+                c.prepare(
+                    "SELECT l.memo_id, l.kind, l.target, l.confidential, m.confidential FROM memo_links l \
+                     JOIN memos m ON m.id = l.memo_id ORDER BY 1, 2, 3",
+                )?
+                .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))?
+                .collect()
+            })
+            .unwrap()
+        };
+        let (keyed, seeds) = world();
+        let (whole, _) = world();
+        assert_eq!(state(&keyed), state(&whole));
+        let by_seeds = keyed.tx(|t| spread(t, &seeds)).unwrap();
+        let by_rule = whole.spread_now().unwrap();
+        assert!(!by_rule.is_empty());
+        assert_eq!(by_seeds, by_rule);
+        assert_eq!(state(&keyed), state(&whole));
+        assert!(keyed.spread_now().unwrap().is_empty());
+        let before = keyed.with(|c| Ok(c.total_changes())).unwrap();
+        assert!(keyed.tx(|t| spread(t, &seeds)).unwrap().is_empty());
+        assert_eq!(keyed.with(|c| Ok(c.total_changes())).unwrap(), before, "a spread with nothing to flag writes nothing");
     }
 
     #[test]

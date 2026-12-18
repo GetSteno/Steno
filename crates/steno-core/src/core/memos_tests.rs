@@ -316,6 +316,21 @@ fn list_memos_filters() {
     assert_eq!(f(MemoFilter { query: Some("écrans".into()), ..Default::default() }), ["Idée Hublot"]);
 }
 
+/// `list_memos` (deprecated, every body) gives 50 notes by default and 200 at most (#1147).
+#[test]
+fn list_memos_is_limited_by_default() {
+    let core = core();
+    for n in 0..205 {
+        core.create_memo(input(&format!("Note {n}"), "Texte")).unwrap();
+    }
+    let count = |limit: Option<i64>| core.list_memos(&MemoFilter { limit, ..Default::default() }).unwrap().len();
+    assert_eq!(count(None), 50);
+    assert_eq!(count(Some(3)), 3);
+    assert_eq!(count(Some(0)), 1);
+    assert_eq!(count(Some(1000)), 200);
+    assert_eq!(core.list_memos(&MemoFilter::default()).unwrap()[0].title, "Note 204", "most recently changed first");
+}
+
 #[test]
 fn the_search_finds_memos_by_title_and_body() {
     let core = core();

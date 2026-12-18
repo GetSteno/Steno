@@ -243,3 +243,74 @@ fn the_people_menu_follows_every_change() {
     other.set_participants("m2", &[guest("Hugo Roux")]).unwrap();
     assert_eq!(people("roux"), [("hugo roux".to_string(), "Hugo Roux".to_string())]);
 }
+
+/// The people as the `@` menu and the person chips read them, compared field by field.
+fn snapshot(index: &super::people::PeopleIndex) -> Vec<(String, String, Option<String>, Vec<String>)> {
+    index
+        .menu
+        .iter()
+        .map(|p| {
+            let mut spellings = p.spellings.clone();
+            spellings.sort();
+            (p.root.clone(), p.name.clone(), p.date.clone(), spellings)
+        })
+        .collect()
+}
+
+/// The people are read again only when a write may change them (#1147): a note saved, a sentence
+/// of a speaker who owns no action, a meeting renamed reuse them; a guest, a speaker named, a
+/// sentence of a label that owns an action, a merge, a meeting deleted or started read them again.
+/// After every write, what is kept is what a fresh read gives.
+#[test]
+fn the_people_are_read_again_only_when_names_may_change() {
+    use std::sync::Arc;
+    let core = world();
+    let db = core.db();
+    db.insert_meeting(&meeting("atelier", 20, "done", false, None)).unwrap();
+    db.replace_decisions_actions("atelier", &[], &[owned("Voix B", "Chiffrer le lot", None)]).unwrap();
+    db.insert_meeting(&meeting("prevu", 28, "planned", false, None)).unwrap();
+    db.set_participants("prevu", &[guest("Inès Garnier")]).unwrap();
+    let fresh = || {
+        *core.inner.menu_people.lock().unwrap() = None;
+        snapshot(&core.people_index().unwrap())
+    };
+    let check = |step: &str, reread: bool, write: &dyn Fn()| {
+        let before = core.people_index().unwrap();
+        write();
+        let after = core.people_index().unwrap();
+        assert_eq!(!Arc::ptr_eq(&before, &after), reread, "{step}: read again");
+        assert_eq!(snapshot(&after), fresh(), "{step}: what is kept is what a fresh read gives");
+    };
+    check("a note saved", false, &|| {
+        let memo =
+            core.create_memo(super::MemoInput { body: Some("[Léa](steno:person/lea-martin)".into()), ..Default::default() }).unwrap();
+        core.update_memo(memo.id, super::MemoInput { body: Some("[Léa](steno:person/lea-martin) encore".into()), ..Default::default() })
+            .unwrap();
+    });
+    check("a sentence of a label that owns no action", false, &|| {
+        db.insert_segment(&segment("atelier", "Eux-1")).unwrap();
+    });
+    check("a meeting renamed", false, &|| core.rename_meeting("atelier", "Atelier chiffrage").unwrap());
+    // « Voix B » owns an action and has said nothing: a name of its own until it speaks as a label
+    // of the meeting.
+    assert!(core.people_index().unwrap().locate("voix b").is_some());
+    check("a sentence of a label that owns an action", true, &|| {
+        db.insert_segment(&segment("atelier", "Voix B")).unwrap();
+    });
+    assert!(core.people_index().unwrap().locate("voix b").is_none());
+    check("a speaker named", true, &|| db.rename_speaker("atelier", "Voix B", "Hugo Roux").unwrap());
+    assert_eq!(core.people_index().unwrap().locate("Hugo Roux").map(|p| p.name.clone()).as_deref(), Some("Hugo Roux"));
+    check("a guest added", true, &|| {
+        core.set_participants("atelier", &[guest("Sacha Roy")]).unwrap();
+    });
+    check("two spellings merged", true, &|| {
+        core.merge_people("lea martin", "sacha roy").unwrap();
+    });
+    assert_eq!(core.people_index().unwrap().locate("Sacha Roy").map(|p| p.root.clone()).as_deref(), Some("lea martin"));
+    check("a planned meeting started", true, &|| {
+        let _ = db.activate_planned("prevu", "2026-11-28T10:00:00+01:00", None, None, false).unwrap();
+    });
+    assert!(core.people_index().unwrap().locate("ines garnier").is_some());
+    check("a meeting deleted", true, &|| core.delete_meeting("atelier").unwrap());
+    assert!(core.people_index().unwrap().locate("hugo roux").is_none());
+}

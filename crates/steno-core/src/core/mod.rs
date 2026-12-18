@@ -96,7 +96,7 @@ const SETTINGS_REV: &str = "settings_rev";
 const STOP_JOBS_GRACE: Duration = Duration::from_millis(200);
 
 /// The people of the `@` menu and the database generation they were read at.
-type MenuPeople = ((u64, i64), Arc<Vec<people::MenuPerson>>);
+type MenuPeople = ((u64, i64), Arc<people::PeopleIndex>);
 
 /// État partagé entre l'app, la file de tâches et la session en direct.
 pub(crate) struct Inner {
@@ -138,7 +138,7 @@ pub(crate) struct Inner {
     /// from emptying the write-ahead log.
     pub(crate) backups: Mutex<()>,
     pub(super) meeting_locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
-    /// The people of the `@` menu and the database generation they were read at (`menu_people`).
+    /// Every person and the state of the names they were read at (`people_index`).
     menu_people: Mutex<Option<MenuPeople>>,
     pub live_state: Mutex<LiveState>,
     pub live: Mutex<Option<LiveHandle>>,

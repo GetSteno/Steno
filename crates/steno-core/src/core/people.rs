@@ -113,15 +113,6 @@ impl People {
         self.merges.get(key).map_or(key, String::as_str)
     }
 
-    /// The person a name or key belongs to (spellings merged), with what is known of them; `None`
-    /// when no meeting holds them.
-    pub(super) fn locate(&self, key: &str) -> Option<(String, Found<'_>)> {
-        let key = name_key(key);
-        let root = self.root(&key).to_string();
-        let found = self.found(&root);
-        (!found.meetings.is_empty()).then_some((root, found))
-    }
-
     /// What is known of the person whose key is `root`.
     fn found(&self, root: &str) -> Found<'_> {
         let mut f = Found::default();
@@ -172,13 +163,35 @@ pub(super) struct MenuPerson {
     pub(super) date: Option<String>,
 }
 
+/// Every person, as the `@` menu and the person chips read them (`Core::people_index`).
+pub(super) struct PeopleIndex {
+    /// Most recently seen first.
+    pub(super) menu: Vec<MenuPerson>,
+    /// A spelling key → the key of the person it was merged into.
+    merges: HashMap<String, String>,
+    /// A person's key → their place in `menu`.
+    by_root: HashMap<String, usize>,
+}
+
+impl PeopleIndex {
+    /// The person a name or key belongs to (spellings merged into them); `None` when no meeting
+    /// holds them.
+    pub(super) fn locate(&self, key: &str) -> Option<&MenuPerson> {
+        let key = name_key(key);
+        let root = self.merges.get(&key).unwrap_or(&key);
+        self.by_root.get(root).and_then(|&i| self.menu.get(i))
+    }
+}
+
 impl Core {
-    /// The people of the `@` menu, most recently seen first. Typing after `@` asks for them at
-    /// every key, and building them reads every name of every meeting (about 27 ms for 5,000
-    /// meetings): they are built once per state of the database (`Db::generation`), so a burst
-    /// of keys reads them once, and any write, here or in another process, builds them again.
-    pub(super) fn menu_people(&self) -> Result<Arc<Vec<MenuPerson>>> {
-        let generation = self.inner.db.generation()?;
+    /// Every person, for the `@` menu and the person chips (`resolve_links`), most recently seen
+    /// first. Typing after `@` asks for them at every key, and building them reads every name of
+    /// every meeting (about 27 ms for 5,000 meetings): they are built once per state of what names
+    /// are read from (`Db::people_generation`), so a burst of keys reads them once, and so does a
+    /// note's autosave or a sentence of a meeting (#1147). A name added, renamed or merged here, or
+    /// any write by another process, builds them again.
+    pub(super) fn people_index(&self) -> Result<Arc<PeopleIndex>> {
+        let generation = self.inner.db.people_generation()?;
         let mut cache = self.inner.menu_people.lock().unwrap_or_else(|e| e.into_inner());
         if let Some((built_at, people)) = cache.as_ref()
             && *built_at == generation
@@ -207,9 +220,10 @@ impl Core {
         for p in &mut menu {
             p.date = p.date.take().and_then(|id| started.get(&id).cloned());
         }
-        let menu = Arc::new(menu);
-        *cache = Some((generation, menu.clone()));
-        Ok(menu)
+        let by_root = menu.iter().enumerate().map(|(i, p)| (p.root.clone(), i)).collect();
+        let index = Arc::new(PeopleIndex { menu, merges: people.merges, by_root });
+        *cache = Some((generation, index.clone()));
+        Ok(index)
     }
 
     pub(super) fn people(&self) -> Result<People> {

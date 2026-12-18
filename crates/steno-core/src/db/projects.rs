@@ -188,7 +188,7 @@ pub(super) fn insert_project(c: &rusqlite::Connection, p: &NewProject<'_>, json:
         ],
     )?;
     let id = c.last_insert_rowid();
-    let flagged = s.confidential && !super::links::spread(c)?.is_empty();
+    let flagged = s.confidential && !super::links::spread(c, &super::links::Seeds::project(id))?.is_empty();
     Ok((id, flagged))
 }
 

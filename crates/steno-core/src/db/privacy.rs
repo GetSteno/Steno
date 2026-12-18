@@ -5,7 +5,7 @@
 
 use super::Db;
 use super::domain::kind_list;
-use super::links::{confidential_labels, mark_extracts_of, reindex_memo, spread};
+use super::links::{Seeds, confidential_labels, mark_extracts_of, reindex_memo, spread};
 use crate::context::{MAX_CONTEXT_CHARS, MAX_PROJECT_CHARS};
 use crate::core::{RunScope, SourcesChanged};
 use crate::model::JobKind;
@@ -32,6 +32,9 @@ pub(crate) struct Withdrawn {
     /// Notes made confidential by the change: those of a project made confidential, and those
     /// that cite what became confidential (`links::spread`).
     pub memos: Vec<i64>,
+    /// Notes holding a reference the change flagged itself (to an extract of a meeting made
+    /// confidential, deleted with it): the spread starts from them too.
+    pub(super) citers: Vec<i64>,
 }
 
 /// Result of attaching a meeting to a project or detaching it.
@@ -233,7 +236,7 @@ fn make_confidential(t: &Transaction<'_>, meeting_id: &str, w: &mut Withdrawn) -
     t.execute("DELETE FROM meeting_audio WHERE meeting_id=?1", [meeting_id])?;
     // Its extracts go with it (issue #947): a confidential meeting has none to pass on. The notes
     // that cite one remember it was confidential.
-    mark_extracts_of(t, meeting_id)?;
+    w.citers.extend(mark_extracts_of(t, meeting_id)?);
     t.execute("DELETE FROM extracts WHERE meeting_id=?1", [meeting_id])?;
     // So do its suggested extracts and, when it was not confidential yet, its chapters (issue
     // #1030): a confidential meeting only has those of a summary the local AI writes (D-001).
@@ -386,7 +389,15 @@ impl Db {
             for p in &w.members {
                 drop_derived(t, *p)?;
             }
-            w.memos.extend(spread(t)?);
+            // What the change may have made confidential: the meetings made so, the projects made so
+            // (or gone, or merged into: `members`), the notes made so, and those holding a reference
+            // it flagged itself.
+            let seeds = Seeds {
+                memos: w.memos.iter().chain(&w.citers).copied().collect(),
+                meetings: w.confidential.clone(),
+                projects: w.projects.iter().chain(&w.members).copied().collect(),
+            };
+            w.memos.extend(spread(t, &seeds)?);
             Ok((r, w))
         })
     }

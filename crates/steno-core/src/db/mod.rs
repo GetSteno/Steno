@@ -193,6 +193,7 @@ impl Db {
             }
         }
         migs.to_latest(&mut conn).context("migration de la base")?;
+        people::track_people(&conn)?;
         let db = Db { conn: Arc::new(Mutex::new(conn)), path: Some(path.to_path_buf()) };
         db.reindex_memos_once().context("indexation des références des notes")?;
         Ok(db)
@@ -220,6 +221,7 @@ impl Db {
         conn.pragma_update(None, "foreign_keys", "ON")?;
         register_functions(&conn)?;
         migrations().to_latest(&mut conn)?;
+        people::track_people(&conn)?;
         Ok(Db { conn: Arc::new(Mutex::new(conn)), path: None })
     }
 
@@ -228,13 +230,6 @@ impl Db {
     }
 
     /// Exécute une fonction avec la connexion.
-    /// Moves whenever the database may have changed: a write through this connection
-    /// (`total_changes`, rolled back or not) or a commit by another process (`data_version`).
-    /// What a cache of reads is valid for.
-    pub(crate) fn generation(&self) -> Result<(u64, i64)> {
-        self.with(|c| Ok((c.total_changes(), c.query_row("PRAGMA data_version", [], |r| r.get(0))?)))
-    }
-
     pub(crate) fn with<R>(&self, f: impl FnOnce(&Connection) -> rusqlite::Result<R>) -> Result<R> {
         let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         Ok(f(&conn)?)
