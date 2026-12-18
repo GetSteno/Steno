@@ -48,7 +48,7 @@ describe('update_memo answer and steno://memos payload', () => {
     off();
     expect('body' in up).toBe(false);
     expect(up.first_line).toBe('Deux salles');
-    expect(seen).toEqual([{ id: m.id, change: 'body', memo: up, write_id: 7 }]);
+    expect(seen).toEqual([{ id: m.id, change: 'body', memo: up, write_id: 7, links_changed: false }]);
   });
 });
 

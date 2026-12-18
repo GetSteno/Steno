@@ -248,6 +248,19 @@ pub(crate) struct MemoWrite {
     pub body_changed: bool,
     /// Other notes were made confidential because they cite this one (`links::spread`).
     pub flagged_others: bool,
+    /// The note's references changed (`memo_links`: one added, removed, or flagged): what cites
+    /// what may have changed (`MemosChanged::links_changed`).
+    pub links_changed: bool,
+}
+
+/// What [`Db::insert_memo_flagging`] did.
+#[derive(Debug, Clone)]
+pub(crate) struct MemoInserted {
+    pub memo: Memo,
+    /// Other notes were made confidential because they already cited its id (`links::spread`).
+    pub flagged_others: bool,
+    /// The note cites something (it has `memo_links` rows).
+    pub cites: bool,
 }
 
 /// What [`Db::update_memo`] reads of a memo before and after the change: never its body.
@@ -314,16 +327,16 @@ impl Db {
     /// [`Db::insert_memo_flagging`] without the flag, for the tests.
     #[cfg(test)]
     pub(crate) fn insert_memo(&self, m: &NewMemo<'_>) -> Result<Memo> {
-        Ok(self.insert_memo_flagging(m)?.0)
+        Ok(self.insert_memo_flagging(m)?.memo)
     }
 
     /// Inserts a memo. Refused for an unknown or archived project, as for a meeting; a memo filed
-    /// in a confidential project is confidential from the start. Returns it, and whether it made
-    /// other notes confidential: notes that already cited its id (typed ahead), when it is
-    /// confidential.
-    pub(crate) fn insert_memo_flagging(&self, m: &NewMemo<'_>) -> Result<(Memo, bool)> {
+    /// in a confidential project is confidential from the start. Returns it, whether it made
+    /// other notes confidential (notes that already cited its id, typed ahead, when it is
+    /// confidential) and whether it cites anything.
+    pub(crate) fn insert_memo_flagging(&self, m: &NewMemo<'_>) -> Result<MemoInserted> {
         let now = now_iso();
-        let (id, flagged_others) = self.try_tx(|t| {
+        let (id, flagged_others, cites) = self.try_tx(|t| {
             let in_secret_project = match m.project_id {
                 Some(p) => {
                     let (secret, archived) = project_flags(t, p)?.context("projet introuvable")?;
@@ -352,9 +365,9 @@ impl Db {
             // flags the notes that already cited its id (typed ahead). A public note citing nothing
             // confidential changes no flag.
             let flagged = if links.any_confidential || confidential { spread(t, &Seeds::memo(id))? } else { Vec::new() };
-            Ok((id, flagged.iter().any(|&f| f != id)))
+            Ok((id, flagged.iter().any(|&f| f != id), links.changed))
         })?;
-        Ok((self.memo(id)?.ok_or_else(|| anyhow!("note introuvable"))?, flagged_others))
+        Ok(MemoInserted { memo: self.memo(id)?.ok_or_else(|| anyhow!("note introuvable"))?, flagged_others, cites })
     }
 
     pub fn memo(&self, id: i64) -> Result<Option<Memo>> {
@@ -393,6 +406,7 @@ impl Db {
             // full-text index would be updated for nothing.
             let mut body_changed = false;
             let mut links_changed = false;
+            let mut refs_changed = false;
             let mut lines = None;
             if let Some(body) = change.body {
                 body_changed = t
@@ -403,6 +417,7 @@ impl Db {
                 if body_changed {
                     write_body(t, id, body)?;
                     links_changed = reindex_links(t, id, body)?.changed;
+                    refs_changed = links_changed;
                     lines = Some(memo_lines(body));
                 }
             }
@@ -451,7 +466,10 @@ impl Db {
                 ])?;
             }
             let summary = t.prepare_cached(&summary)?.query_row([id], summary_row(MemoStore::Current))?;
-            Ok((summary, MemoWrite { changed, body_changed, flagged_others: flagged.iter().any(|&f| f != id) }))
+            Ok((
+                summary,
+                MemoWrite { changed, body_changed, flagged_others: flagged.iter().any(|&f| f != id), links_changed: refs_changed },
+            ))
         })
     }
 

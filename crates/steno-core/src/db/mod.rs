@@ -1,5 +1,6 @@
 //! Accès SQLite : ouverture, pragmas, migrations, et requêtes (one file per domain).
 
+mod backlinks;
 mod chapters;
 mod domain;
 mod drain;
@@ -32,6 +33,7 @@ mod tags;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use backlinks::{AROUND_BYTES, BacklinkRow, BacklinkScope};
 pub(crate) use chapters::{NewChapter, NewSuggestion};
 pub(crate) use drain::Drainer;
 pub use extracts::{ExtractFilter, MAX_EXTRACT_SENTENCES, MAX_EXTRACT_TITLE};

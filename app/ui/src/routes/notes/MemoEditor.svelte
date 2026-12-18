@@ -16,6 +16,7 @@
   import { i18n, t } from '../../lib/i18n.svelte';
   import { pickable, projects } from '../../lib/projects.svelte';
   import Icon from '../../lib/components/Icon.svelte';
+  import Backlinks from '../../lib/components/Backlinks.svelte';
   import Menu from '../../lib/components/Menu.svelte';
   import MemoTags from '../../lib/components/MemoTags.svelte';
   import NoteEditor from '../../lib/components/NoteEditor.svelte';
@@ -635,6 +636,7 @@
       onview={(v) => (bodyView = v)}
       references={host}
     />
+    {#if memo}<footer class="cited"><Backlinks kind="note" target={String(memo.id)} /></footer>{/if}
   {/if}
 </section>
 
@@ -662,6 +664,9 @@
   .conf { cursor: pointer; }
   .cites { flex-basis: 100%; color: var(--text-2); }
   .empty.full { height: 100%; }
+  /* « Cité dans » under the text, scrolled on its own: the editor keeps the rest of the height. */
+  .cited { flex: none; max-height: 35%; overflow: auto; padding: 8px 28px 12px; border-top: 1px solid var(--line); }
+  .cited:empty { display: none; }
   .unsaved { display: flex; align-items: center; gap: 8px; padding: 6px 28px; font-size: var(--fs-meta); color: var(--err-text); background: var(--err-soft); border-bottom: 1px solid var(--line); }
   .unsaved.near { color: var(--warn-text); background: var(--warn-soft); }
 </style>

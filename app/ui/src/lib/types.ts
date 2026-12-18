@@ -100,12 +100,24 @@ export type MemoChangeKind = 'body' | 'meta' | 'deleted';
  * by a reference); the lists read again.
  */
 /** `write_id`: the `writeId` given to the `create_memo` or `update_memo` that made the change (#1125), `null` for any other write. */
-export type MemosChanged = { id: number | null; change: MemoChangeKind; memo: MemoSummary | null; write_id: number | null };
+/**
+ * `links_changed`: the write changed what the note cites (a reference added or removed, a new note that cites
+ * something); an open « Cité dans » reads again only then, on a deletion and for several notes (#1094).
+ */
+export type MemosChanged = { id: number | null; change: MemoChangeKind; memo: MemoSummary | null; write_id: number | null; links_changed: boolean };
 
 /** What a note can cite (#1092): the kind of a `steno:` address. */
 export type LinkKind = 'note' | 'meeting' | 'extract' | 'person' | 'project' | 'action' | 'decision';
 /** A reference: a decimal id (note, extract, project), the meeting id, the person's key, or `<meeting id>/<id>` (action, decision). */
 export type LinkRef = { kind: LinkKind; target: string };
+/**
+ * A note that cites something, as « Cité dans » lists it (`list_backlinks`, #1094). `title`: as the lists name the
+ * note (« Note confidentielle » for a confidential one without title). `snippet`: the line that cites the target, as
+ * plain text, cut around the reference; empty for a confidential note.
+ */
+export type Backlink = { memo_id: number; title: string; confidential: boolean; updated_at: string; snippet: string };
+/** A page of `list_backlinks`: `next` is the `cursor` of the next page; `total`, how many notes cite the target. */
+export type BacklinkPage = { backlinks: Backlink[]; next: MemoCursor | null; total: number };
 /** What `find_link_targets` offers (`[[` and `@` autocomplete). */
 export type LinkTarget = {
   kind: LinkKind;

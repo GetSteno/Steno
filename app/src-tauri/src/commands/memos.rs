@@ -3,7 +3,7 @@
 use super::{CodedError, R, coded, er, main_window_only};
 use crate::AppState;
 use steno_core::core::MemoInput;
-use steno_core::model::{LinkKind, LinkRef, LinkTarget, Memo, MemoFilter, MemoPage, MemoSummary, ResolvedLink};
+use steno_core::model::{BacklinkPage, LinkKind, LinkRef, LinkTarget, Memo, MemoCursor, MemoFilter, MemoPage, MemoSummary, ResolvedLink};
 use tauri::State;
 
 #[tauri::command(async)]
@@ -101,6 +101,21 @@ pub(crate) fn find_link_targets(
 pub(crate) fn resolve_links(window: tauri::WebviewWindow, st: State<'_, AppState>, links: Vec<LinkRef>) -> R<Vec<ResolvedLink>> {
     main_window_only(&window)?;
     st.core.resolve_links(&links).map_err(er)
+}
+
+/// The notes that cite `target` (« Cité dans », #1094): a page of them, most recently changed
+/// first. Main window only: confidential notes are listed (by title).
+#[tauri::command(async)]
+pub(crate) fn list_backlinks(
+    window: tauri::WebviewWindow,
+    st: State<'_, AppState>,
+    kind: LinkKind,
+    target: String,
+    limit: Option<i64>,
+    cursor: Option<MemoCursor>,
+) -> R<BacklinkPage> {
+    main_window_only(&window)?;
+    st.core.list_backlinks(&LinkRef { kind, target }, limit, cursor.as_ref()).map_err(er)
 }
 
 /// `Some(Some(p))`: file in `p`; `Some(None)`: no project; `None`: leave it. `clearProject` wins

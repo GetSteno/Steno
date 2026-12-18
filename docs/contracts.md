@@ -1305,8 +1305,11 @@ type MemoChangeKind = "body" | "meta" | "deleted";
 // Payload of `steno://memos`. `id` and `memo`: the note and its summary as stored now (`memo` `null` when deleted).
 // `id: null`, `change: "meta"`, `memo: null`: several notes changed at once; the lists read again.
 // `write_id`: the `writeId` given to the `create_memo` or `update_memo` that made the change, `null` for any other write; an editor
-// tells its own saves from another window's or client's by it, even within the same second.
-type MemosChanged = { id: number | null; change: MemoChangeKind; memo: MemoSummary | null; write_id: number | null };
+// tells its own saves from another window's or client's by it, even within the same second. `links_changed`: the write
+// changed what the note cites (a reference added or removed, a new note that cites something); `false` for a deletion and
+// for several notes at once. An open « Cité dans » reads again only then, on a deletion or for several notes (#1094).
+type MemosChanged = { id: number | null; change: MemoChangeKind; memo: MemoSummary | null; write_id: number | null;
+  links_changed: boolean };
 // What a note cites (#1092): a `steno:` address in its text, see Inputs. A reference is a kind and a target:
 // a decimal id (note, extract, project), the meeting id, the person's key, or `<meeting id>/<id>` (action, decision).
 type LinkKind = "note" | "meeting" | "extract" | "person" | "project" | "action" | "decision";
@@ -1326,6 +1329,14 @@ type LinkStatus = "found" | "deleted" | "not_in_report";
 // a spelling was merged into. `confidential`: the current flag, the last one seen for a target that is gone; false for a person.
 type ResolvedLink = { kind: LinkKind; target: string; status: LinkStatus; title: string | null; date: string | null;
   meeting_id: string | null; segment_id: number | null; person_key: string | null; confidential: boolean };
+// A note that cites something, as « Cité dans » lists it (`list_backlinks`, #1094). `title`: as the lists name the note
+// (its title, else its first line, else « Note du <date> »; « Note confidentielle » for a confidential note without title).
+// `snippet`: the line that cites the target, as plain text (references read as their labels), at most 200 characters,
+// `…` where it is cut; empty for a confidential note.
+type Backlink = { memo_id: number; title: string; confidential: boolean; updated_at: string; snippet: string };
+// A page of `list_backlinks`. `next`: the `cursor` of the next page, `null` on the last page; `total`: how many notes cite
+// the target, all pages together.
+type BacklinkPage = { backlinks: Backlink[]; next: MemoCursor | null; total: number };
 // A page per participant (#1035), built on the computer from the meetings: no AI, no lookup elsewhere.
 // `key`: the key of the person's main spelling (lowercase, accents and punctuation aside), what the page is opened by.
 type PersonRef = { key: string; name: string /* their spelling seen in the most meetings */ };
@@ -1617,6 +1628,7 @@ type RecordingImport = { id: string; file_name: string; title: string;
 | `set_memo_tags` | `id: number, tags: string[]` | `string[]`: the note's tags as saved, replacing its previous ones, with the rules of `set_meeting_tags` (a tag already used on a public meeting or note takes the spelling it has there); more than 30 tags: « trop d'étiquettes sur une note ». Moves `updated_at`. Emits `steno://memos` (`meta`, with its summary) |
 | `find_link_targets` | `query: string, kinds?: LinkKind[], projectId?: number, limit?: number` | `LinkTarget[]`: what a note can cite whose title matches `query` (every word the start of a word of the title, one typo tolerated; accents and case aside; at most 200 characters, more is refused), for the `[[` and `@` autocomplete (#1092). Every target is looked at, however old: the database keeps those whose title matches (an untitled meeting by « Réunion », an untitled extract by its first sentence), then the best 200 of each kind. Ranked: the project `projectId` first, then exact matches before typos, then the most recent, then by title; nothing typed gives the most recent. `kinds` keeps some kinds (every kind when absent; an empty list finds nothing; an unknown kind: « argument « kinds » invalide »); `limit` is 20 by default, within 1..=50. Confidential targets are offered, with their flag. A person is found by their name or any spelling merged into them and is never confidential. Reads only |
 | `resolve_links` | `links: LinkRef[]` | `ResolvedLink[]`, in the order given: what each chip shows (#1092). A target that is gone, or an address that is not a valid one, is `deleted` (never an error; it keeps the last confidentiality seen); an action or a decision a new summary replaced is `not_in_report`, with its meeting; a person follows the merges (`person_key`). More than 500 references: « trop de références à la fois (500 au plus) » (the HTTP server reads 501 at most). Reads only |
+| `list_backlinks` | `kind: LinkKind, target: string, limit?: number, cursor?: MemoCursor` | `BacklinkPage`: the notes that cite `target` (« Cité dans », #1094), most recently changed first, `limit` of them (20 by default, within 1..=100) after `cursor` (the `next` of the page before). A note: the notes citing it, never itself. A meeting: the notes citing it, one of its actions or decisions (`<meeting>/<id>`, deleted ones included) or one of the extracts it holds. A person (`target`: a key or a name, compared as names are): the notes citing them under any spelling merged into them, merges as they are now. A project, an extract, an action or a decision: the notes citing it. Confidential notes are listed (the user's own list), by title and without snippet. The snippet is read in the database around the reference, for the notes of the page only. A target that is not a valid one for its kind: « référence invalide ». Main window only; not in `steno mcp`, nor in `get_meeting`'s detail. Reads only |
 | `get_person` | `key: string` (a key or a name, compared as names are: case, accents and punctuation aside; at most 200 characters, more is refused) | `Person \| null`: a person's page (#1035): the meetings they were in (as a guest, a named speaker or an action owner), the open actions they own and the decisions of those meetings, from the meetings that took place, confidential ones included (the page stays on the computer). A spelling merged into someone opens that person's page (its `key` is theirs). `null` when no meeting holds that name. No AI call, nothing sent; `steno mcp` has no such tool |
 | `find_people` | `query: string` (at most 200 characters) | `PersonSummary[]`: the people one of whose spellings contains `query` (compared as names are), most recently met first, at most 20; empty for an empty query. The Search page and the merge field of a person's page |
 | `merge_people` | `key: string, other: string` | `Person`: the page of `key`, to which `other` (and every spelling merged into it) now belongs. Refused: « personne introuvable » ("person not found") when no meeting holds one of them, « c'est déjà la même personne » ("this is already the same person") |
@@ -2277,7 +2289,7 @@ unzipped; the archive itself has no manifest.
 | `steno://local-model` | `LocalDownload` (download of a local model: progress, checksum check, end) |
 | `steno://recording-import` | `RecordingImport` (recording import: start, progress about once a second, end) |
 | `steno://notes` | `{ meeting_id }` (a note added or deleted: voice, "mark this moment", island, another window; the notepad reads the notes again) |
-| `steno://memos` | `MemosChanged`: a note was created or its body changed (`body`, with its summary), its title, project, confidentiality or tags changed (`meta`, with its summary), or it was deleted (`deleted`, `memo` `null`); the summary carries the note's `revision` as stored now (an editor whose text is based on the revision just before takes a `meta` change as is, and reads the note again otherwise, #1152); `id` `null`: several notes changed at once (a project made confidential, merged or deleted, a meeting made confidential, a meeting or a project created already confidential that notes cited ahead (planned, listened to, imported from a file, a recording or a transcript, a project template), a write that made other notes confidential), the notes lists read again; it is not sent when such a creation made no note confidential. Sent to the desktop app's main window only (not the menu bar panel nor the island, which may not read notes) and to `steno serve`'s event stream (behind its token): both may already read every note, and a confidential note's summary is sent as its row in the user's own lists |
+| `steno://memos` | `MemosChanged`: a note was created or its body changed (`body`, with its summary), its title, project, confidentiality or tags changed (`meta`, with its summary), or it was deleted (`deleted`, `memo` `null`); `links_changed` says the write changed what the note cites (an open « Cité dans » reads again only then, on a deletion and for several notes); the summary carries the note's `revision` as stored now (an editor whose text is based on the revision just before takes a `meta` change as is, and reads the note again otherwise, #1152); `id` `null`: several notes changed at once (a project made confidential, merged or deleted, a meeting made confidential, a meeting or a project created already confidential that notes cited ahead (planned, listened to, imported from a file, a recording or a transcript, a project template), a write that made other notes confidential), the notes lists read again; it is not sent when such a creation made no note confidential. Sent to the desktop app's main window only (not the menu bar panel nor the island, which may not read notes) and to `steno serve`'s event stream (behind its token): both may already read every note, and a confidential note's summary is sent as its row in the user's own lists |
 
 ---
 
@@ -2320,7 +2332,7 @@ interface on the same origin. Open the address it prints at start,
   resynchronises: it reads `live_state`, `get_settings` and `get_update_status` again for the
   events someone listens to and dispatches them as `steno://live`, `steno://settings` and
   `steno://update`, dispatches `steno://meetings` so the lists reload, dispatches a bulk
-  `steno://memos` (`id` `null`, `change` `meta`, `memo` and `write_id` `null`) when someone listens
+  `steno://memos` (`id` `null`, `change` `meta`, `memo` and `write_id` `null`, `links_changed` `false`) when someone listens
   to it, so the notes lists reload and an open note is read again, and the screens that
   keep state fed by single events (the Live screen's transcript and requests, a meeting's
   transcript, an open AI answer, the local model download) reload it (`onResync` in

@@ -17,7 +17,7 @@ function deferred() {
   const promise = new Promise<MemoPage>((r) => (resolve = r));
   return { promise, resolve };
 }
-const changed = (m: MemoSummary): MemosChanged => ({ id: m.id, change: 'body', memo: m, write_id: null });
+const changed = (m: MemoSummary): MemosChanged => ({ id: m.id, change: 'body', memo: m, write_id: null, links_changed: false });
 const ids = (p: MemoPage) => p.memos.map((m) => m.id);
 
 describe('MemoReads', () => {
@@ -50,8 +50,8 @@ describe('MemoReads', () => {
     const reads = new MemoReads();
     const pending = deferred();
     const read = reads.read(pending.promise);
-    reads.saw({ id: 3, change: 'deleted', memo: null, write_id: null });
-    reads.saw({ id: 9, change: 'body', memo: memo(9, '2026-11-26T12:00:00Z'), write_id: null });
+    reads.saw({ id: 3, change: 'deleted', memo: null, write_id: null, links_changed: false });
+    reads.saw({ id: 9, change: 'body', memo: memo(9, '2026-11-26T12:00:00Z'), write_id: null, links_changed: false });
     pending.resolve(page([memo(3, '2026-11-26T10:01:00Z'), memo(1, '2026-11-25T08:00:00Z')]));
     expect(ids(await read)).toEqual([9, 1]);
   });

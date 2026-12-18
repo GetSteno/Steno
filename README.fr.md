@@ -406,6 +406,12 @@ propose un message à coller dans le chat de l'appel. Détails dans
   avant qu'elle n'existe. Une cible supprimée reste dans le texte, barrée, et une nouvelle réunion,
   prévue ou importée, ne reprend jamais son adresse. « Mettre à jour les titres », dans le menu de la
   note, réécrit les libellés avec les titres actuels ; rien d'autre ne les réécrit.
+  « Cité dans » liste les notes qui citent ce que vous consultez, les plus récemment modifiées
+  d'abord, avec la ligne qui le cite : en bas d'une note, sous le compte rendu d'une réunion (notes
+  citant la réunion, ses actions, décisions ou extraits), sur la page d'une personne (sous toutes
+  les graphies fusionnées) et dans l'onglet Notes d'un projet ; chaque extrait d'une réunion indique
+  combien de notes le citent. Une note confidentielle n'y figure que par son titre. Cette liste
+  reste sur cet ordinateur : ni `steno mcp` ni l'agent ne la voient.
 - **Sténo dans votre agent** : un skill et le serveur MCP installés en un clic dans Claude
   Code, Codex… (« *refais le compte rendu d'hier au format client* », « *quelles sont mes
   actions ouvertes ?* », « *où en est le projet Cygne ?* », « *reste sur le projet Cygne* »).

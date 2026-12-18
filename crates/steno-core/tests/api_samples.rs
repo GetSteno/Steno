@@ -13,6 +13,8 @@
 //! api_samples`, then update `types.ts`.
 
 #![cfg(test)]
+// The `json!` of the type samples is past the default depth (128).
+#![recursion_limit = "256"]
 
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -84,6 +86,18 @@ fn memo_summary(full: bool) -> MemoSummary {
         created_at: AT.into(),
         updated_at: AT.into(),
         revision: if full { 3 } else { 1 },
+    }
+}
+
+/// A note citing something: public with its line, or confidential (no title: « Note
+/// confidentielle », no snippet).
+fn backlink(confidential: bool) -> Backlink {
+    Backlink {
+        memo_id: 4,
+        title: if confidential { "Note confidentielle".into() } else { "Suivi Cygne".into() },
+        confidential,
+        updated_at: AT.into(),
+        snippet: if confidential { String::new() } else { "Revoir le Point budget avec Inès".into() },
     }
 }
 
@@ -1078,6 +1092,11 @@ fn nested_samples() -> Value {
         "LinkTarget": pair(link_target(true), link_target(false)),
         "LinkStatus": variants!(LinkStatus: Found, Deleted, NotInReport),
         "ResolvedLink": resolved_links(),
+        "Backlink": pair(backlink(false), backlink(true)),
+        "BacklinkPage": pair(
+            BacklinkPage { backlinks: vec![backlink(false), backlink(true)], next: Some(memo_cursor()), total: 3 },
+            BacklinkPage { backlinks: vec![], next: None, total: 0 },
+        ),
     })
 }
 
@@ -1102,7 +1121,7 @@ fn event_samples() -> serde_json::Map<String, Value> {
     // One note changed, one was deleted, several changed.
     let memos = [
         MemosChanged::one(memo_summary(true), MemoChangeKind::Meta),
-        MemosChanged { write_id: Some(7), ..MemosChanged::one(memo_summary(true), MemoChangeKind::Body) },
+        MemosChanged { write_id: Some(7), links_changed: true, ..MemosChanged::one(memo_summary(true), MemoChangeKind::Body) },
         MemosChanged::deleted(1),
         MemosChanged::many(),
     ];

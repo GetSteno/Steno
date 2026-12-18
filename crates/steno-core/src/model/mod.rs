@@ -1050,6 +1050,30 @@ pub struct MemoPage {
     pub total: i64,
 }
 
+/// A note that cites something, as « Cité dans » lists it (`list_backlinks`, #1094).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Backlink {
+    pub memo_id: i64,
+    /// As the lists name the note: its title, else its first line, else « Note du » and its creation date; « Note
+    /// confidentielle » for a confidential note without title.
+    pub title: String,
+    pub confidential: bool,
+    pub updated_at: String,
+    /// The line that cites the target, as plain text (references read as their labels), cut
+    /// around the reference (`…` where cut). Empty for a confidential note, as in the lists.
+    pub snippet: String,
+}
+
+/// A page of [`Backlink`]s, most recently changed note first.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct BacklinkPage {
+    pub backlinks: Vec<Backlink>,
+    /// The `cursor` of the next page; `None` on the last page.
+    pub next: Option<MemoCursor>,
+    /// How many notes cite the target, all pages together.
+    pub total: i64,
+}
+
 /// What a `steno:` address in a note points to (`docs/contracts.md` §9, Note references).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]

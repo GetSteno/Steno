@@ -16,6 +16,8 @@ const mocks = vi.hoisted(() => ({
   listReportTemplates: vi.fn(),
   listActions: vi.fn(),
   listMemoSummaries: vi.fn(),
+  // « Cité dans » under the notes: no note cites the project.
+  listBacklinks: vi.fn(async () => ({ backlinks: [], next: null, total: 0 })),
   handlers: new Map<string, Set<(p: unknown) => void>>(),
 }));
 vi.mock('../api', () => ({
@@ -195,28 +197,28 @@ describe('project page reloads', () => {
     mocks.calls.length = 0;
 
     // A note moved into the project.
-    emit('steno://memos', { id: 5, change: 'meta', memo: memo(5, 'Idée déplacée', 7, '2026-11-25T09:00:00Z'), write_id: null } satisfies MemosChanged);
+    emit('steno://memos', { id: 5, change: 'meta', memo: memo(5, 'Idée déplacée', 7, '2026-11-25T09:00:00Z'), write_id: null, links_changed: false } satisfies MemosChanged);
     await afterReloadDelay();
     expect(rows()).toEqual(['#/notes/5', '#/notes/1']);
     expect(tabCount()).toBe('2');
     expect(mocks.calls).toEqual([]);
 
     // Another project's note: nothing changes, nothing is called.
-    emit('steno://memos', { id: 6, change: 'body', memo: memo(6, 'Ailleurs', 4, '2026-11-25T10:00:00Z'), write_id: null } satisfies MemosChanged);
-    emit('steno://memos', { id: 6, change: 'meta', memo: memo(6, 'Ailleurs', 4, '2026-11-25T10:01:00Z'), write_id: null } satisfies MemosChanged);
+    emit('steno://memos', { id: 6, change: 'body', memo: memo(6, 'Ailleurs', 4, '2026-11-25T10:00:00Z'), write_id: null, links_changed: false } satisfies MemosChanged);
+    emit('steno://memos', { id: 6, change: 'meta', memo: memo(6, 'Ailleurs', 4, '2026-11-25T10:01:00Z'), write_id: null, links_changed: false } satisfies MemosChanged);
     await afterReloadDelay();
     expect(rows()).toEqual(['#/notes/5', '#/notes/1']);
     expect(mocks.calls).toEqual([]);
 
     // Moved out again: it leaves, and the count goes back.
-    emit('steno://memos', { id: 5, change: 'meta', memo: memo(5, 'Idée déplacée', 4, '2026-11-25T11:00:00Z'), write_id: null } satisfies MemosChanged);
+    emit('steno://memos', { id: 5, change: 'meta', memo: memo(5, 'Idée déplacée', 4, '2026-11-25T11:00:00Z'), write_id: null, links_changed: false } satisfies MemosChanged);
     await afterReloadDelay();
     expect(rows()).toEqual(['#/notes/1']);
     expect(tabCount()).toBe('1');
     expect(mocks.calls).toEqual([]);
 
     // Several notes changed at once: the notes only, never the project.
-    emit('steno://memos', { id: null, change: 'meta', memo: null, write_id: null } satisfies MemosChanged);
+    emit('steno://memos', { id: null, change: 'meta', memo: null, write_id: null, links_changed: false } satisfies MemosChanged);
     await afterReloadDelay();
     expect(mocks.calls.filter((k) => k === 'listMemoSummaries')).toHaveLength(1);
     expect(mocks.calls).not.toContain('getProject');
@@ -232,7 +234,7 @@ describe('project page reloads', () => {
     mocks.listMemoSummaries.mockClear();
 
     notesTotal = 149;
-    emit('steno://memos', { id: 2, change: 'deleted', memo: null, write_id: null } satisfies MemosChanged);
+    emit('steno://memos', { id: 2, change: 'deleted', memo: null, write_id: null, links_changed: false } satisfies MemosChanged);
     await afterReloadDelay();
     // One call for the count only: one row asked, the list kept.
     expect(mocks.listMemoSummaries).toHaveBeenCalledTimes(1);
@@ -254,7 +256,7 @@ describe('project page reloads', () => {
     notes = [memo(8, 'Plus ancienne', 7, '2026-11-20T10:00:00Z')];
     notesNext = null;
     notesTotal = 1;
-    emit('steno://memos', { id: 9, change: 'meta', memo: memo(9, 'Récente', 4, '2026-11-26T11:00:00Z'), write_id: null } satisfies MemosChanged);
+    emit('steno://memos', { id: 9, change: 'meta', memo: memo(9, 'Récente', 4, '2026-11-26T11:00:00Z'), write_id: null, links_changed: false } satisfies MemosChanged);
     await afterReloadDelay();
     expect(rows()).toEqual(['#/notes/8']);
     expect(target.querySelector('#ptab-notes .cnt')?.textContent).toBe('1');
@@ -270,7 +272,7 @@ describe('project page reloads', () => {
     await settle();
     [...target.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.includes('Afficher les notes plus anciennes'))!.click();
     await settle();
-    emit('steno://memos', { id: null, change: 'meta', memo: null, write_id: null } satisfies MemosChanged);
+    emit('steno://memos', { id: null, change: 'meta', memo: null, write_id: null, links_changed: false } satisfies MemosChanged);
     await afterReloadDelay();
     fail(new Error('Le cœur ne répond pas.'));
     await settle();

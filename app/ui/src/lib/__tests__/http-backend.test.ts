@@ -216,7 +216,7 @@ describe('httpBackend', () => {
       FakeES.last.fire('open');
       await flush();
       // `id: null` is what every list and the open editor treat as "read again".
-      expect(memos).toHaveBeenCalledExactlyOnceWith({ id: null, change: 'meta', memo: null, write_id: null });
+      expect(memos).toHaveBeenCalledExactlyOnceWith({ id: null, change: 'meta', memo: null, write_id: null, links_changed: false });
       unMemos();
       FakeES.last.fire('error');
       FakeES.last.fire('open');

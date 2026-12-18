@@ -31,6 +31,7 @@
   import { MemoReads } from '../lib/memoReads';
 
   import ProjectNotes from './project/ProjectNotes.svelte';
+  import Backlinks from '../lib/components/Backlinks.svelte';
 
   let { id }: { id: number } = $props();
 
@@ -969,6 +970,7 @@
         {/if}
       {:else if tab === 'notes'}
         <ProjectNotes {id} notes={memos} archived={project.archived} more={notesNext !== null} loading={loadingNotes} onmore={loadOlderNotes} />
+        <div class="cited"><Backlinks kind="project" target={String(id)} /></div>
       {:else if tab === 'status'}
         {#if !project.confidential}
           <form class="row ask" onsubmit={(e) => { e.preventDefault(); askProject(); }}>
@@ -1315,6 +1317,7 @@
 {/snippet}
 
 <style>
+  .cited { margin-top: 18px; }
   .detail { display: flex; flex-direction: column; height: 100%; min-height: 0; }
   .dhead { padding: 24px 32px 0; border-bottom: 1px solid var(--line); flex: none; }
   .titlerow { align-items: flex-start; gap: 12px; }

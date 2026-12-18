@@ -1,6 +1,9 @@
 //! Façade du cœur : état partagé (`Inner`) et API utilisée par l'app et la CLI.
 
 mod agent_run;
+mod backlinks;
+#[cfg(test)]
+mod backlinks_tests;
 mod bulk;
 mod capabilities;
 mod chapters;
