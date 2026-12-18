@@ -333,6 +333,8 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
   open says so at once, saves nothing more, and can be created again with the text it showed. In a
   very large note, formatting past about 20,000 characters of one paragraph shows as plain text,
   while references still show as chips.
+  A Markdown table shows as a table (header, cells, alignment), and as Markdown while the cursor is
+  in it; a click in a cell edits that cell.
   A note can cite other content: type `[[` to cite a note, or `@` to cite a meeting, an extract, a
   person, a project, an action or a decision, and pick it from the menu (filter by kind with Alt-← /
   Alt-→). The reference shows as a chip with the target's current title, and a click opens it

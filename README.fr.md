@@ -370,6 +370,8 @@ propose un message à coller dans le chat de l'appel. Détails dans
   aussitôt, n'enregistre plus rien et peut être recréée avec le texte qu'elle affichait. Dans une
   très longue note, la mise en forme au-delà d'environ 20 000 caractères d'un même paragraphe
   s'affiche en texte brut, mais les références restent des pastilles.
+  Un tableau Markdown s'affiche en tableau (en-tête, cellules, alignement), et en Markdown tant que
+  le curseur y est ; un clic dans une cellule la modifie.
   Une note peut citer d'autres contenus : tapez `[[` pour citer une note, ou `@` pour citer une
   réunion, un extrait, une personne, un projet, une action ou une décision, puis choisissez-la dans
   le menu (filtre par type avec Alt-← / Alt-→). La référence s'affiche en pastille avec le titre

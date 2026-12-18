@@ -74,6 +74,52 @@ test('the / menu inserts a table by keyboard', async ({ page }) => {
   await expect(body).toBeFocused();
 });
 
+test('a table shows as a table once the cursor leaves it, and its Markdown when a cell is clicked (#1163)', async ({ page }) => {
+  const body = await newNote(page);
+  await page.keyboard.type('Avant.');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('| Semis | Date |');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('| --- | ---: |');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('| **Radis** | lundi |');
+  const table = body.locator('.cm-table-widget table');
+  // The cursor is in it: its Markdown shows.
+  await expect(table).toHaveCount(0);
+  await expect(body).toContainText('| --- | ---: |');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('Après.');
+  await expect(table).toBeVisible();
+  await expect(table.getByRole('columnheader')).toHaveText(['Semis', 'Date']);
+  await expect(table.getByRole('cell')).toHaveText(['Radis', 'lundi']);
+  await expect(table.locator('strong')).toHaveText('Radis');
+  await expect(body).not.toContainText('| --- |');
+  // Up from the line below enters the table: its Markdown shows again for editing.
+  await page.keyboard.press('Home');
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('ArrowUp');
+  await expect(table).toHaveCount(0);
+  await expect(body).toContainText('| --- | ---: |');
+  // And Down from the line above enters it at its first line.
+  await page.keyboard.press('ControlOrMeta+Home');
+  await expect(table).toBeVisible();
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowDown');
+  await expect(table).toHaveCount(0);
+  await page.keyboard.type('X');
+  await expect(body).toContainText('X| Semis | Date |');
+  await page.keyboard.press('Backspace');
+  // Back below it, then a click in a cell puts the cursor in that cell.
+  await page.keyboard.press('ControlOrMeta+End');
+  await expect(table).toBeVisible();
+  await table.getByRole('cell', { name: 'lundi' }).click();
+  await expect(table).toHaveCount(0);
+  await page.keyboard.type('et ');
+  await expect(body).toContainText('| **Radis** | et lundi |');
+});
+
 test('the / menu leaves the cursor after the block marker', async ({ page }) => {
   for (const [query, option, marker] of [
     ['tit', 'Titre 1', '# '],
@@ -152,8 +198,9 @@ test('a 1 MiB note opens and takes a keystroke', async ({ page }) => {
 test('note page passes axe', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   const body = await newNote(page);
-  await page.keyboard.type('# Titre\n\n- [ ] une case\n- un point\n\n[lien](https://exemple.org)');
+  await page.keyboard.type('# Titre\n\n| Semis | Date |\n| --- | --- |\n| Radis | lundi |\n\n- [ ] une case\n- un point\n\n[lien](https://exemple.org)');
   await expect(body).toContainText('une case');
+  await expect(body.locator('.cm-table-widget table')).toBeVisible();
   await page.addStyleTag({ content: '.shell::before { display: none !important; }' });
   await page.waitForLoadState('networkidle');
   await page.waitForTimeout(400);
