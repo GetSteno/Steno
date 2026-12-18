@@ -120,6 +120,39 @@ mod tests {
         assert_eq!(score("a", ""), None);
     }
 
+    #[derive(serde::Deserialize)]
+    struct KeyCase {
+        text: String,
+        key: String,
+    }
+
+    #[derive(serde::Deserialize)]
+    struct ScoreCase {
+        query: String,
+        title: String,
+        score: Option<u8>,
+    }
+
+    #[derive(serde::Deserialize)]
+    struct Cases {
+        keys: Vec<KeyCase>,
+        scores: Vec<ScoreCase>,
+    }
+
+    /// The cases the editor's port and the fake backend run too (`fixtures/link-match/`), so the
+    /// three matchers cannot drift apart.
+    #[test]
+    fn shared_cases() {
+        let cases: Cases = serde_json::from_str(include_str!("../../../../fixtures/link-match/cases.json")).unwrap();
+        assert!(cases.keys.len() >= 10 && cases.scores.len() >= 30);
+        for c in &cases.keys {
+            assert_eq!(normalize(&c.text), c.key, "{:?}", c.text);
+        }
+        for c in &cases.scores {
+            assert_eq!(score(&c.query, &c.title), c.score, "{:?} in {:?}", c.query, c.title);
+        }
+    }
+
     #[test]
     fn one_edit_counts_swaps_of_neighbours_only() {
         let c = |s: &str| s.chars().collect::<Vec<_>>();

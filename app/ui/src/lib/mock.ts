@@ -26,6 +26,8 @@ import { effortLabel, normalizeAgentSettings } from './agents';
 import { isLinux, isWindows } from './platform';
 import { plainLine } from './plainLine';
 import { linkKey, linkScore } from './editor/linkMatch';
+import { LINK_KINDS, referenceText, scanReferences } from './references';
+import { indexNote, rfc3339Seconds, searchNotes, searchPhrases, type IndexedNote } from './mock-memo-search';
 
 // Skill « Sténo » simulé : pas encore installé.
 // `?mcpStale`: Claude Code runs a former `steno` (moved or deleted), and OpenCode is present.
@@ -1457,15 +1459,21 @@ export function createMockBackend(): Backend {
   let nextMemoId = memos.length + 1;
   const MEMO_MAX_TITLE = 500;
   const MEMO_MAX_BODY_BYTES = 1_048_576;
+  /** Rust's `char::is_whitespace` (Unicode White_Space), what `split_whitespace` splits on. */
+  const RUST_SPACES = /[\t\n\v\f\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+/;
+  /** As the core (`checked_line`): refused over 500 characters as given, then control characters
+   * and line separators as spaces, runs of white space as one, both ends trimmed. */
   const memoTitle = (v: unknown) => {
-    const title = String(v ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim();
-    if ([...title].length > MEMO_MAX_TITLE) throw `Titre de la note trop long (plus de ${MEMO_MAX_TITLE} caractères).`;
-    return title;
+    const raw = String(v ?? '');
+    if ([...raw].length > MEMO_MAX_TITLE) throw `Titre de la note trop long (plus de ${MEMO_MAX_TITLE} caractères).`;
+    return raw.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, ' ').split(RUST_SPACES).filter(Boolean).join(' ');
   };
+  /** As the core (`checked_block`): refused over 1 MiB as given, then line breaks written `\n` and
+   * no control character but `\n` and `\t`. */
   const memoBody = (v: unknown) => {
-    const body = String(v ?? '').replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '');
-    if (new TextEncoder().encode(body).length > MEMO_MAX_BODY_BYTES) throw `Texte de la note trop long (plus de ${MEMO_MAX_BODY_BYTES} octets).`;
-    return body;
+    const raw = String(v ?? '');
+    if (new TextEncoder().encode(raw).length > MEMO_MAX_BODY_BYTES) throw `Texte de la note trop long (plus de ${MEMO_MAX_BODY_BYTES} octets).`;
+    return raw.replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, '');
   };
   const findMemo = (id: unknown) => {
     const m = memos.find((x) => x.id === Number(id));
@@ -1554,20 +1562,41 @@ export function createMockBackend(): Backend {
     emit('steno://memos', MANY_MEMOS);
     return { bigId };
   };
-  /** The notes a filter keeps, most recently changed first (paging aside); `null` for a query with no word. */
-  const filteredMemos = (f: MemoFilter): { list: Memo[]; words: string[] } | null => {
-    const words = fold(f.query ?? '').split(/[^\p{L}\p{N}]+/u).filter(Boolean);
-    if (f.query !== undefined && !words.length) return null;
-    const from = f.createdFrom === undefined ? null : Date.parse(f.createdFrom);
-    const list = memos
-      .filter((m) => words.every((w) => fold(`${m.title} ${m.body}`).includes(w)))
-      .filter((m) => f.projectId === undefined || m.project_id === f.projectId)
+  /** Each note as the search index reads it (`memos_fts`: its title and its `search_body`), kept
+   * while its title and body stay the same: a search reads every note, not every body again. */
+  const searchIndex = new Map<number, { title: string; body: string; doc: IndexedNote }>();
+  const indexedOf = (m: Memo) => {
+    const e = searchIndex.get(m.id);
+    if (e && e.title === m.title && e.body === m.body) return e.doc;
+    const doc = indexNote(m.title, referenceText(m.body));
+    searchIndex.set(m.id, { title: m.title, body: m.body, doc });
+    return doc;
+  };
+  /** The notes `query` matches as the core's full-text index does (`mock-memo-search.ts`), each with
+   * its `bm25` score (higher is better); `null` for a query with no word, which matches nothing. */
+  const memoMatches = (query: string): Map<Memo, number> | null => {
+    const phrases = searchPhrases(query);
+    if (!phrases) return null;
+    return new Map(searchNotes(memos.map(indexedOf), phrases).map((h) => [memos[h.index], h.score]));
+  };
+  /** The notes a filter keeps, most recently changed first (paging aside), with their search scores
+   * when it has a query; `null` for a query with no word. */
+  const filteredMemos = (f: MemoFilter): { list: Memo[]; scores: Map<Memo, number> | null } | null => {
+    const scores = f.query == null ? null : memoMatches(f.query);
+    if (f.query != null && !scores) return null;
+    // As the core: an instant (whole seconds) of an RFC 3339 date; anything else keeps no note.
+    const from = f.createdFrom == null ? null : rfc3339Seconds(f.createdFrom);
+    if (f.createdFrom != null && from === null) return { list: [], scores };
+    // As the core (`filter_key`): cleaned as a tag, and no filter once empty.
+    const tagFilter = f.tag ? cleanTag(f.tag) : null;
+    const list = (scores ? [...scores.keys()] : memos)
+      .filter((m) => f.projectId == null || m.project_id === f.projectId)
       .filter((m) => !f.noProject || m.project_id === null)
-      .filter((m) => !f.tag || m.tags.some((t) => tagKey(t) === tagKey(f.tag!)))
-      .filter((m) => from === null || Date.parse(m.created_at) >= from)
+      .filter((m) => !tagFilter || m.tags.some((t) => tagKey(t) === tagKey(tagFilter)))
+      .filter((m) => from === null || Math.floor(Date.parse(m.created_at) / 1000) >= from)
       // By instant, as the core (#1151): dates carry their offset, their text does not sort.
       .sort((x, y) => Date.parse(y.updated_at) - Date.parse(x.updated_at) || y.id - x.id);
-    return { list, words };
+    return { list, scores };
   };
   /** Keyset paging: the notes after `after` in the list's order. */
   const afterCursor = (list: Memo[], after: MemoFilter['after']) => {
@@ -1578,25 +1607,34 @@ export function createMockBackend(): Backend {
   /** The tags of notes join the tags of meetings: one spelling everywhere. */
   const memoSpelled = (tag: string) =>
     [...meetings.flatMap((m) => m.tags ?? []), ...memos.flatMap((m) => m.tags)].find((t) => tagKey(t) === tagKey(tag)) ?? tag;
+  /** The project a note is written in, as the core (`attach_memo`): `projectId` absent keeps
+   * `current`, `null` or `clearProject` takes it out; an archived project is refused unless the
+   * note is already in it. */
   const memoProject = (a: Args, current?: number | null) => {
     if (a.projectId === undefined && !a.clearProject) return current ?? null;
-    if (a.projectId === null || a.projectId === undefined) return null;
+    if (a.clearProject || a.projectId === null) return null;
     const p = projects.find((x) => x.id === Number(a.projectId));
-    if (!p || p.archived) throw 'Projet introuvable.';
+    if (!p) throw 'Projet introuvable.';
+    if (p.archived && p.id !== current) throw 'Ce projet est archivé.';
     return p.id;
   };
 
   // --- References in notes (#1092): `steno:` addresses, what the autocomplete offers, what a chip shows ---
-  const LINK_KINDS: LinkKind[] = ['note', 'meeting', 'extract', 'person', 'project', 'action', 'decision'];
   const LINK_TITLE_MAX = 120;
   const MAX_RESOLVED_LINKS = 500;
   const cutTitle = (t: string) => ([...t].length > LINK_TITLE_MAX ? `${[...t].slice(0, LINK_TITLE_MAX - 1).join('')}…` : t);
   const projectConfidential = (id: number | null | undefined) => !!projects.find((p) => p.id === id)?.confidential;
   const meetingConfidential = (s: MeetingStore) => s.meeting.confidential || projectConfidential(s.meeting.project_id);
-  const noteTitle = (m: Memo) => {
-    const firstLine = m.body.split('\n').map((l) => l.trim()).find(Boolean);
-    return m.title.trim() || firstLine || `Note du ${new Date(m.created_at).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })}`;
+  /** « Note du <date of creation> » (`export::dated_note_title`): the date as written, at its own offset. */
+  const datedNoteTitle = (createdAt: string, en: boolean) => {
+    const [, y, mo, d, h, mi] = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(createdAt) ?? [];
+    const date = y ? (en ? `${y}-${mo}-${d} ${h}:${mi}` : `${d}/${mo}/${y} ${h}:${mi}`) : createdAt;
+    return `${en ? 'Note of' : 'Note du'} ${date}`;
   };
+  /** A note's own title (`export::memo_stored_title`): its title, else its first line read as plain text; `null` with neither. */
+  const storedNoteTitle = (m: Memo) => m.title.trim() || memoTextLines(m.body)[0]?.trim() || null;
+  /** A note's title as a chip or the menu shows it: its own, else its date of creation. */
+  const noteTitle = (m: Memo) => storedNoteTitle(m) ?? datedNoteTitle(m.created_at, settings.profile.language === 'en');
   const extractFirstSentence = (x: MockExtract, s: MeetingStore) =>
     s.segments.filter((g) => x.segment_ids.includes(g.id)).sort((p, q) => (p.t0 ?? 0) - (q.t0 ?? 0) || p.seq - q.seq)[0];
   const extractLinkTitle = (x: MockExtract, s: MeetingStore) =>
@@ -1673,6 +1711,8 @@ export function createMockBackend(): Backend {
   const resolveLink = (r: LinkRef): ResolvedLink => {
     const gone: ResolvedLink = { kind: r.kind, target: r.target, status: 'deleted', title: null, date: null, meeting_id: null, segment_id: null, person_key: null, confidential: false };
     if (!validLink(r)) return gone;
+    // A target gone keeps the flag the notes' references last held for it (`lookup`).
+    if (r.kind !== 'person') gone.confidential = lastSeen(linkRowKey(r.kind, r.target));
     const found = (over: Partial<ResolvedLink>): ResolvedLink => ({ ...gone, status: 'found', ...over });
     switch (r.kind) {
       case 'note': {
@@ -1704,26 +1744,241 @@ export function createMockBackend(): Backend {
         const s = meetings.find((x) => x.meeting.id === meetingId);
         if (!s) return gone;
         const item = (r.kind === 'action' ? s.actions : s.decisions).find((x) => x.id === Number(n));
-        const here = { date: s.meeting.started_at, meeting_id: s.meeting.id, confidential: meetingConfidential(s) };
+        const here = { date: s.meeting.started_at, meeting_id: s.meeting.id, confidential: meetingConfidential(s) || (!item && gone.confidential) };
         return item ? found({ ...here, title: item.text }) : { ...gone, ...here, status: 'not_in_report' };
       }
     }
   };
-  /** What names each confidential target a body cites (a note citing itself never counts), in text order: its label, else
-   * its current title, else null (never its address). A small scan of `[label](steno:…)`. */
-  const confidentialCited = (body: string, selfId?: number): (string | null)[] => {
+  // What each note cites (`memo_links`): its references, each flagged confidential as the core
+  // flags it, read with every body written (and the first time for a seeded note). A flag only
+  // goes up while the reference stays: a target made confidential then deleted keeps its notes
+  // confidential, and resolves `deleted` with the flag last seen.
+  type MemoLinkRow = { kind: LinkKind; target: string; confidential: boolean };
+  const linkRowKey = (kind: string, target: string) => `${kind}\u0000${target}`;
+  type LinkRows = Map<string, MemoLinkRow>;
+  /** `rows` `null`: not read yet, and known to hold nothing confidential (`cheapIndex`). */
+  const memoLinks = new Map<number, { body: string; rows: LinkRows | null }>();
+  /** The notes by id, rebuilt when the list changes. */
+  let memoIds: { list: Memo[]; size: number; byId: Map<string, Memo> } | null = null;
+  const memoById = (id: string) => {
+    if (!memoIds || memoIds.list !== memos || memoIds.size !== memos.length)
+      memoIds = { list: memos, size: memos.length, byId: new Map(memos.map((m) => [String(m.id), m])) };
+    return memoIds.byId.get(id);
+  };
+  /** `links::target_confidential`: the flag of an existing target, `null` when it does not exist. */
+  const targetConfidential = (kind: LinkKind, target: string): boolean | null => {
+    switch (kind) {
+      case 'note': {
+        const m = memoById(target);
+        return m ? m.confidential || projectConfidential(m.project_id) : null;
+      }
+      case 'project': {
+        const p = projects.find((x) => String(x.id) === target);
+        return p ? !!p.confidential : null;
+      }
+      case 'meeting':
+        return meetings.find((x) => x.meeting.id === target)?.meeting.confidential ?? null;
+      case 'extract': {
+        const x = extracts.find((e) => String(e.id) === target);
+        return (x && meetings.find((m) => m.meeting.id === x.meeting_id)?.meeting.confidential) ?? null;
+      }
+      case 'person':
+        return false;
+      default: {
+        const [meetingId, n] = target.split('/');
+        const s = meetings.find((x) => x.meeting.id === meetingId);
+        const row = s && (kind === 'action' ? s.actions : s.decisions).some((x) => x.id === Number(n));
+        return s && row ? s.meeting.confidential : null;
+      }
+    }
+  };
+  /** The last flag the notes' references hold for a target (`MAX(confidential)` of `memo_links`). */
+  const lastSeen = (key: string) => {
+    for (const e of memoLinks.values()) if (e.rows?.get(key)?.confidential) return true;
+    return false;
+  };
+  /** `links::reindex_links`: the references of `body` for the note `id`, flagged from their
+   * targets, else (a target gone) from the note's previous row `have`, else from the last flag
+   * seen; and whether a row was added, removed or changed. */
+  /** Test helper behind `mockApi.referenceChars`: characters given to the full reference scanner. */
+  let referenceChars = 0;
+  const indexLinks = (id: number, body: string, have: Map<string, MemoLinkRow> | undefined) => {
+    const rows = new Map<string, MemoLinkRow>();
+    referenceChars += body.length;
+    for (const { ref } of scanReferences(body)) {
+      const key = linkRowKey(ref.kind, ref.target);
+      if (rows.has(key)) continue;
+      let confidential = false;
+      if (ref.kind !== 'person' && !(ref.kind === 'note' && ref.target === String(id))) {
+        const now = targetConfidential(ref.kind, ref.target);
+        confidential = now ?? have?.get(key)?.confidential ?? lastSeen(key);
+        // The spread's rule: an action or a decision of a confidential meeting, even when its row is gone.
+        if (now === null && (ref.kind === 'action' || ref.kind === 'decision'))
+          confidential ||= !!meetings.find((x) => x.meeting.id === ref.target.split('/')[0])?.meeting.confidential;
+      }
+      rows.set(key, { kind: ref.kind, target: ref.target, confidential });
+    }
+    let changed = !have || have.size !== rows.size;
+    for (const [key, row] of rows) if (have?.get(key)?.confidential !== row.confidential) changed = true;
+    return { rows, changed };
+  };
+  /** The references of a note as indexed, read now if they were not yet. */
+  const linksOf = (m: Memo): LinkRows => {
+    const e = memoLinks.get(m.id);
+    if (e && e.body === m.body && e.rows) return e.rows;
+    const { rows } = indexLinks(m.id, m.body, e?.rows ?? undefined);
+    memoLinks.set(m.id, { body: m.body, rows });
+    return rows;
+  };
+  const citesSecret = (rows: LinkRows | null) => {
+    if (rows) for (const r of rows.values()) if (r.confidential) return true;
+    return false;
+  };
+  /**
+   * Whether an address `body` holds could be flagged confidential by `indexLinks`: its target is,
+   * or it is gone and the note's previous row `have` or another note held it so. Read with the
+   * engine's regex, not the scanner: a candidate it finds in code is still a candidate, so this
+   * may say yes for nothing, never no for something.
+   */
+  const mayCiteSecret = (id: number, body: string, have: LinkRows | null) => {
+    if (!body.includes('steno:')) return false;
+    const seen = new Set<string>();
+    for (const [, kind, target] of body.matchAll(/\]\(steno:([a-z]+)\/([^)\s]{1,512})\)/g)) {
+      const key = linkRowKey(kind, target);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      if (!LINK_KINDS.includes(kind as LinkKind) || kind === 'person' || (kind === 'note' && target === String(id))) continue;
+      const now = targetConfidential(kind as LinkKind, target);
+      if (now) return true;
+      if (now === null && (have?.get(key)?.confidential || lastSeen(key))) return true;
+      if (now === null && (kind === 'action' || kind === 'decision') && meetings.find((x) => x.meeting.id === target.split('/')[0])?.meeting.confidential)
+        return true;
+    }
+    return false;
+  };
+  /**
+   * `indexLinks` for a save: a body that cites nothing confidential is not scanned (a 1 MiB note is
+   * saved while typing), its rows are read when the spread needs them. Nothing else can change: a
+   * reference to a public target flags nothing.
+   */
+  const cheapIndex = (id: number, body: string, have: LinkRows | null): { rows: LinkRows | null; changed: boolean } =>
+    mayCiteSecret(id, body, have) ? indexLinks(id, body, have ?? undefined) : { rows: null, changed: false };
+  /**
+   * `links::spread`, the one rule of confidentiality by reference: flags the references whose
+   * target is confidential (a meeting, a project, a note or its project, an extract of a
+   * confidential meeting, an action or a decision of one), then the notes holding such a
+   * reference, and again until no note changes. Never makes anything public; a note citing itself
+   * is never its own reason. Returns the notes it flagged. Every write that can make a target
+   * confidential runs it, as in the core.
+   */
+  const spread = (): number[] => {
+    const flagged: number[] = [];
+    for (;;) {
+      const secretMeetings = new Set(meetings.filter((s) => s.meeting.confidential).map((s) => s.meeting.id));
+      const secretProjects = new Set(projects.filter((p) => p.confidential).map((p) => String(p.id)));
+      const secretNotes = new Set(memos.filter((m) => m.confidential || secretProjects.has(String(m.project_id))).map((m) => String(m.id)));
+      const secretExtracts = new Set(extracts.filter((e) => secretMeetings.has(e.meeting_id)).map((e) => String(e.id)));
+      const secret = (r: MemoLinkRow) => {
+        switch (r.kind) {
+          case 'meeting': return secretMeetings.has(r.target);
+          case 'project': return secretProjects.has(r.target);
+          case 'note': return secretNotes.has(r.target);
+          case 'extract': return secretExtracts.has(r.target);
+          case 'action': case 'decision': return secretMeetings.has(r.target.split('/')[0]);
+          default: return false;
+        }
+      };
+      const now: Memo[] = [];
+      for (const m of memos) {
+        const rows = linksOf(m);
+        for (const r of rows.values()) if (!r.confidential && !(r.kind === 'note' && r.target === String(m.id)) && secret(r)) r.confidential = true;
+        if (!m.confidential && citesSecret(rows)) now.push(m);
+      }
+      if (!now.length) return flagged;
+      // Each note flagged gets one revision more (as the core).
+      for (const m of now) Object.assign(m, { confidential: true, revision: m.revision + 1 });
+      flagged.push(...now.map((m) => m.id));
+    }
+  };
+  /** Runs `spread` after a write that made something confidential, and tells the lists when notes changed. */
+  const spreadAndTell = () => {
+    if (spread().length) emit('steno://memos', MANY_MEMOS);
+  };
+  /** `links::mark_extracts_of`: before a meeting turns confidential and loses its extracts, the
+   * references to them are flagged (once they are gone, nothing could tell). */
+  const markExtractsOf = (meetingId: string) => {
+    const ids = new Set(extracts.filter((e) => e.meeting_id === meetingId).map((e) => String(e.id)));
+    if (!ids.size) return;
+    for (const m of memos) for (const r of linksOf(m).values()) if (r.kind === 'extract' && ids.has(r.target)) r.confidential = true;
+  };
+  /** What `db::links::lookup` reads of a target that is not a person: whether it is there, its own
+   * title (no fallback: `null` when it has none) and its flag. */
+  const lookupLink = (ref: LinkRef): { status: ResolvedLink['status']; title: string | null; confidential: boolean } => {
+    const own = targetConfidential(ref.kind, ref.target);
+    const last = () => lastSeen(linkRowKey(ref.kind, ref.target));
+    if (own === null) {
+      if (ref.kind === 'action' || ref.kind === 'decision') {
+        const s = meetings.find((x) => x.meeting.id === ref.target.split('/')[0]);
+        if (s) return { status: 'not_in_report', title: null, confidential: s.meeting.confidential || last() };
+      }
+      return { status: 'deleted', title: null, confidential: last() };
+    }
+    const title = (() => {
+      switch (ref.kind) {
+        case 'note': return storedNoteTitle(memoById(ref.target)!);
+        case 'project': return projects.find((x) => String(x.id) === ref.target)?.name ?? null;
+        case 'person': return null;
+        case 'meeting': return meetings.find((x) => x.meeting.id === ref.target)?.meeting.title || null;
+        case 'extract': {
+          const t = extracts.find((e) => String(e.id) === ref.target)?.title;
+          return t?.trim() ? t : null;
+        }
+        default: {
+          const [meetingId, n] = ref.target.split('/');
+          const s = meetings.find((x) => x.meeting.id === meetingId);
+          const text = (ref.kind === 'action' ? s?.actions : s?.decisions)?.find((x) => x.id === Number(n))?.text;
+          return text?.trim() ? text : null;
+        }
+      }
+    })();
+    return { status: 'found', title, confidential: own };
+  };
+  /** `links::confidential_labels`: what names each confidential reference of `body` (its rows
+   * `rows`), in text order: its label, else its target's own title, else `null` (never its address). */
+  const confidentialLabels = (body: string, rows: LinkRows): (string | null)[] => {
+    if (!citesSecret(rows)) return [];
     const names: (string | null)[] = [];
-    for (const m of body.matchAll(/\[((?:\\.|[^\]\\])*)\]\(steno:([a-z]+)\/([^)\s]+)\)/g)) {
-      let target = m[3];
-      try { target = decodeURIComponent(target); } catch { /* kept as written */ }
-      const ref = { kind: m[2] as LinkKind, target };
-      if (ref.kind === 'note' && Number(target) === selfId) continue;
-      const resolved = resolveLink(ref);
-      if (!resolved.confidential) continue;
-      const label = m[1].replace(/\\(.)/g, '$1');
-      names.push(label.trim() ? label : resolved.title?.trim() ? resolved.title : null);
+    for (const r of scanReferences(body)) {
+      if (!rows.get(linkRowKey(r.ref.kind, r.ref.target))?.confidential) continue;
+      const title = r.label.trim() ? null : lookupLink(r.ref).title;
+      names.push(r.label.trim() ? r.label : title?.trim() ? title : null);
     }
     return names;
+  };
+  /** `export::render_memo_body` for a file: each reference read as text, no address left. A person
+   * is its label; a target gone its label and « (supprimé) »; a confidential target of a public
+   * note its label, never its title; any other target its own title, else its label. */
+  const exportBody = (m: Memo, en: boolean) => {
+    const refs = scanReferences(m.body);
+    if (!refs.length) return m.body;
+    const looked = new Map<string, ReturnType<typeof lookupLink>>();
+    let out = '';
+    let last = 0;
+    for (const r of refs) {
+      out += m.body.slice(last, r.from);
+      last = r.to;
+      if (r.ref.kind === 'person') {
+        out += r.label;
+        continue;
+      }
+      const key = linkRowKey(r.ref.kind, r.ref.target);
+      const found = looked.get(key) ?? lookupLink(r.ref);
+      looked.set(key, found);
+      if (found.status === 'deleted') out += `${r.label} (${en ? 'deleted' : 'supprimé'})`;
+      else if (found.status === 'found' && !(found.confidential && !m.confidential)) out += found.title ?? r.label;
+      else out += r.label;
+    }
+    return out + m.body.slice(last);
   };
   /** As the core: without repeats, each cut to 80 characters, at most 5, then `…` (also for a target with no name). */
   const refuseConfidentialCitations = (names: (string | null)[]) => {
@@ -1743,20 +1998,21 @@ export function createMockBackend(): Backend {
       const found = filteredMemos(f);
       if (!found) return [];
       const out = afterCursor(found.list, f.after);
-      return clone(out.slice(f.offset ?? 0, f.limit === undefined ? undefined : (f.offset ?? 0) + f.limit));
+      return clone(out.slice(f.offset ?? 0, f.limit == null ? undefined : (f.offset ?? 0) + f.limit));
     },
     list_memo_summaries: (a): MemoPage => {
       const f = (a.filter ?? {}) as MemoFilter;
-      if (f.createdFrom !== undefined && Number.isNaN(Date.parse(f.createdFrom))) {
+      // As the core: a `createdFrom` that is not an RFC 3339 date (a bare date included) is refused.
+      if (f.createdFrom != null && rfc3339Seconds(f.createdFrom) === null) {
         throw 'Argument « createdFrom » invalide : date RFC 3339 attendue.';
       }
       const found = filteredMemos(f);
       if (!found) return { memos: [], next: null, total: 0 };
       const total = found.list.length;
-      if (f.ranked && f.query !== undefined) {
-        // Best match first: how often the words come back in the title and the body, then the most recent.
-        const score = (m: Memo) => found.words.reduce((n, w) => n + fold(`${m.title} ${m.body}`).split(w).length - 1, 0);
-        const ranked = [...found.list].sort((x, y) => score(y) - score(x));
+      if (f.ranked && found.scores) {
+        // Best match first (`bm25`), then the most recent, as the core.
+        const score = found.scores;
+        const ranked = [...found.list].sort((x, y) => score.get(y)! - score.get(x)!);
         return { memos: ranked.slice(0, 200).map(summaryOf), next: null, total };
       }
       const limit = Math.min(Math.max(f.limit ?? 50, 1), 200);
@@ -1773,48 +2029,75 @@ export function createMockBackend(): Backend {
       if (!title && !body.trim()) throw 'La note est vide.';
       const project_id = memoProject(a);
       const now = iso(new Date());
+      const id = nextMemoId++;
+      const { rows } = cheapIndex(id, body, null);
       const m: Memo = {
-        id: nextMemoId++, title, body, project_id,
-        // A note citing confidential content is confidential from its first save.
-        confidential: Boolean(a.confidential) || !!projects.find((p) => p.id === project_id)?.confidential || confidentialCited(body).length > 0,
+        id, title, body, project_id,
+        // In a confidential project, or citing confidential content: confidential from its first save.
+        confidential: Boolean(a.confidential) || projectConfidential(project_id) || citesSecret(rows),
         source: 'typed', tags: [],
         created_at: now, updated_at: now, revision: 1,
       };
       memos.push(m);
+      memoLinks.set(id, { body, rows });
+      // As the core: a confidential note flags the notes that already cited its id (typed ahead).
+      const flagged = m.confidential ? spread() : [];
       emit('steno://memos', { id: m.id, change: 'body', memo: summaryOf(m), write_id: typeof a.writeId === 'number' ? a.writeId : null });
+      if (flagged.some((f) => f !== id)) emit('steno://memos', MANY_MEMOS);
       return clone(m);
     },
     update_memo: (a) => {
+      // As the core (`Db::update_memo`), all or nothing: what would be refused changes nothing.
+      // `title` or `body` absent or `null` is kept.
       const m = findMemo(a.id);
       // As the core: a change made on an older revision than the note's writes nothing (#1152).
       if (typeof a.baseRevision === 'number' && a.baseRevision !== m.revision) {
         throw { message: 'Cette note a été modifiée ailleurs.', code: 'memo_conflict' };
       }
-      const title = a.title !== undefined ? memoTitle(a.title) : m.title;
-      const body = a.body !== undefined ? memoBody(a.body) : m.body;
+      const title = a.title != null ? memoTitle(a.title) : m.title;
+      const body = a.body != null ? memoBody(a.body) : m.body;
       const project_id = memoProject(a, m.project_id);
-      let confidential = a.confidential === undefined || a.confidential === null ? m.confidential : Boolean(a.confidential);
-      // As the core: a confidential project makes the note confidential, and it cannot be made public there.
-      if (project_id !== null && projects.find((p) => p.id === project_id)?.confidential) {
-        if (a.confidential === false) throw 'Le projet de cette note est confidentiel.';
-        confidential = true;
+      const before = { title: m.title, project_id: m.project_id, confidential: m.confidential, revision: m.revision, secret: m.confidential || projectConfidential(m.project_id) };
+      const bodyChanged = body !== m.body;
+      // The rows of the body as saved (a note never read has none confidential).
+      const entry = memoLinks.get(m.id);
+      let rows = entry && entry.body === m.body ? entry.rows : null;
+      let linksChanged = false;
+      if (bodyChanged) ({ rows, changed: linksChanged } = cheapIndex(m.id, body, rows));
+      // A confidential project makes the note confidential (`attach_memo`).
+      let confidential = m.confidential || projectConfidential(project_id);
+      if (a.confidential != null) {
+        if (!a.confidential) {
+          if (project_id !== null && projectConfidential(project_id)) throw 'Le projet de cette note est confidentiel.';
+          // Its references read again: one may have gone public since (`set_memo_confidential`).
+          if (!bodyChanged) {
+            const again = cheapIndex(m.id, body, rows);
+            rows = again.rows;
+            linksChanged ||= again.changed;
+          }
+          const cited = rows ? confidentialLabels(body, rows) : [];
+          if (cited.length) throw refuseConfidentialCitations(cited);
+        }
+        confidential = Boolean(a.confidential);
       }
-      // As the core: a note citing confidential content becomes confidential, and cannot be made public while it does.
-      const cited = confidentialCited(body, m.id);
-      if (cited.length) {
-        if (a.confidential === false) throw refuseConfidentialCitations(cited);
-        confidential = true;
+      Object.assign(m, { title, body, project_id, confidential });
+      memoLinks.set(m.id, { body, rows });
+      const becameSecret = (!before.confidential && confidential) || (!before.secret && (confidential || projectConfidential(project_id)));
+      const flagged = linksChanged || becameSecret ? spread() : [];
+      const changed = bodyChanged || title !== before.title || project_id !== before.project_id || m.confidential !== before.confidential;
+      if (changed) {
+        // One revision more than the one the change was made on, whatever the spread raised (as the core).
+        Object.assign(m, { updated_at: iso(new Date()), revision: before.revision + 1 });
+        emit('steno://memos', { id: m.id, change: bodyChanged ? 'body' : 'meta', memo: summaryOf(m), write_id: typeof a.writeId === 'number' ? a.writeId : null });
       }
-      if (title !== m.title || body !== m.body || project_id !== m.project_id || confidential !== m.confidential) {
-        const change = body !== m.body ? 'body' : 'meta';
-        Object.assign(m, { title, body, project_id, confidential, updated_at: iso(new Date()), revision: m.revision + 1 });
-        emit('steno://memos', { id: m.id, change, memo: summaryOf(m), write_id: typeof a.writeId === 'number' ? a.writeId : null });
-      }
+      if (flagged.some((f) => f !== m.id)) emit('steno://memos', MANY_MEMOS);
       return summaryOf(m);
     },
     delete_memo: (a) => {
       const m = findMemo(a.id);
       memos = memos.filter((x) => x !== m);
+      memoLinks.delete(m.id);
+      searchIndex.delete(m.id);
       emit('steno://memos', { id: m.id, change: 'deleted', memo: null, write_id: null });
       return null;
     },
@@ -1822,16 +2105,24 @@ export function createMockBackend(): Backend {
       const m = findMemo(a.id);
       const tags = typedTags(a.tags);
       if (tags.length > 30) throw 'Trop d’étiquettes sur une note (plus de 30).';
-      m.tags = tags.map(memoSpelled);
+      // Kept in reading order, as the core gives them.
+      m.tags = sortTags(tags.map(memoSpelled));
       m.updated_at = iso(new Date());
       m.revision++;
       emit('steno://memos', { id: m.id, change: 'meta', memo: summaryOf(m), write_id: null });
-      return sortTags(m.tags);
+      return clone(m.tags);
     },
     find_link_targets: (a) => clone(findLinkTargets(a)),
     resolve_links: (a) => {
       const links = a.links;
       if (!Array.isArray(links)) throw 'argument « links » invalide';
+      // As the core: the list is read (one more than the limit) before it is refused, and a
+      // reference of an unknown kind, or without a text target, fails the call.
+      for (const r of links.slice(0, MAX_RESOLVED_LINKS + 1) as { kind?: unknown; target?: unknown }[]) {
+        if (!r || typeof r !== 'object') throw 'argument « links » invalide : référence attendue';
+        if (!LINK_KINDS.includes(r.kind as LinkKind)) throw `argument « links » invalide : unknown variant \`${String(r.kind)}\``;
+        if (typeof r.target !== 'string') throw 'argument « links » invalide : target attendu';
+      }
       if (links.length > MAX_RESOLVED_LINKS) throw `trop de références à la fois (${MAX_RESOLVED_LINKS} au plus)`;
       return clone(links.map((r) => resolveLink(r as LinkRef)));
     },
@@ -1839,16 +2130,20 @@ export function createMockBackend(): Backend {
       const m = findMemo(a.id);
       // As the core (`export::memo_markdown`), in the interface's language.
       const en = settings.profile.language === 'en';
-      const firstLine = m.body.split('\n').map((l) => plainLine(l)).find(Boolean);
-      // The date as written, at its own offset (`dated_note_title`).
-      const [, y, mo, d, h, mi] = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(m.created_at) ?? [];
-      const date = y ? (en ? `${y}-${mo}-${d} ${h}:${mi}` : `${d}/${mo}/${y} ${h}:${mi}`) : m.created_at;
-      const title = m.title.trim() || firstLine || `${en ? 'Note of' : 'Note du'} ${date}`;
+      // The whole first line with text (`memo_text_title`), not the 200 characters a list shows.
+      let firstLine = '';
+      for (let from = 0; !firstLine && from <= m.body.length; ) {
+        const end = m.body.indexOf('\n', from);
+        firstLine = plainLine(m.body.slice(from, end < 0 ? m.body.length : end));
+        if (end < 0) break;
+        from = end + 1;
+      }
+      const title = m.title.trim() || firstLine || datedNoteTitle(m.created_at, en);
       const info: string[] = [];
       const project = projects.find((p) => p.id === m.project_id);
       if (project) info.push(`${en ? 'Project: ' : 'Projet : '}${project.name}`);
       if (m.tags.length) info.push(sortTags(m.tags).map((t) => `#${t}`).join(' '));
-      let out = `# ${title}\n\n${info.length ? `${info.join(' · ')}\n\n` : ''}${m.body}`;
+      let out = `# ${title}\n\n${info.length ? `${info.join(' · ')}\n\n` : ''}${exportBody(m, en)}`;
       if (!out.endsWith('\n')) out += '\n';
       return out;
     },
@@ -1939,9 +2234,14 @@ export function createMockBackend(): Backend {
     set_live_confidential: (a) => {
       const s = liveStore();
       if (!s) throw 'Aucune réunion en cours.';
+      if (a.on) {
+        markExtractsOf(s.meeting.id);
+        dropExtracts(s.meeting.id);
+      }
       s.meeting.confidential = !!a.on;
       emitLive();
       emit('steno://meetings', null);
+      if (a.on) spreadAndTell();
       return null;
     },
     ask: (a) => {
@@ -2127,6 +2427,7 @@ export function createMockBackend(): Backend {
       const m = find(a.id as string).meeting;
       if (!a.on && m.project_id && findProject(m.project_id).confidential) throw 'Le projet de cette réunion est confidentiel.';
       if (a.on) withdrawn(find(a.id as string));
+      if (a.on) markExtractsOf(m.id);
       if (a.on) dropExtracts(m.id);
       if (a.on) {
         const store = find(a.id as string);
@@ -2138,6 +2439,8 @@ export function createMockBackend(): Backend {
       const store = find(a.id as string);
       if (a.on && settings.report.auto_summary && confidentialSummary() && !store.reports.length && (m.status === 'ended' || m.status === 'done')) scheduleReport(store, Date.now() + 1000);
       emit('steno://meetings', null);
+      // As the core (`settle`): the notes citing it, or what it holds, become confidential.
+      if (a.on) spreadAndTell();
       return null;
     },
     get_meeting_audio: (a) => audioOf(String(a.id)),
@@ -2718,12 +3021,14 @@ export function createMockBackend(): Backend {
       // Like the core: at most 100 sentences, then at most 100 notes, then at most 100 summary lines, then the extracts.
       const kind = (k: SearchHit['kind']) => hits.filter((h) => h.kind === k).slice(0, 100);
       // The user's notes outside meetings, last (never sent to the agent).
-      for (const m of memos) {
-        if (a.projectId && m.project_id !== Number(a.projectId)) continue;
-        if (tag && !m.tags.some((t) => tagKey(t) === tagKey(tag))) continue;
-        const text = `${m.title}\n${m.body}`;
-        if (!fold(text).includes(fq)) continue;
-        const line = m.body.split('\n').find((l) => fold(l).includes(fq)) ?? m.title;
+      // As the core (`search_memos`): matched by the full-text index, best match first; the
+      // snippet is the first line of its search text holding the first word (FTS5 cuts its own).
+      const phrases = searchPhrases(q);
+      const matched = [...(memoMatches(q) ?? new Map<Memo, number>())]
+        .filter(([m]) => (!a.projectId || m.project_id === Number(a.projectId)) && (!tag || m.tags.some((t) => tagKey(t) === tagKey(tag))))
+        .sort((x, y) => y[1] - x[1]);
+      for (const [m] of matched.slice(0, 100)) {
+        const line = referenceText(m.body).split('\n').find((l) => phrases && searchNotes([indexNote('', l)], phrases.slice(0, 1)).length) ?? m.title;
         hits.push({ meeting_id: '', title: m.title || null, started_at: m.updated_at, kind: 'memo', snippet: line, ts: null, segment_id: null, memo_id: m.id });
       }
       return [...kind('segment'), ...kind('note'), ...kind('report'), ...kind('extract'), ...kind('memo')];
@@ -2824,15 +3129,21 @@ export function createMockBackend(): Backend {
         correlation: s.correlation ?? null, confidential: !!s.confidential, retention_days: s.retentionDays ?? null,
         agent: s.agent && !(blank(s.agent.search) && blank(s.agent.summary) && blank(s.agent.quick)) ? clone(s.agent) : null,
       });
-      // As the core: `steno://memos` only when notes were made confidential.
+      // As the core: `steno://memos` only when notes were made confidential, its own or those
+      // citing it, its meetings or its notes (`links::spread`).
       let notesMade = 0;
       if (p.confidential) {
-        for (const m of meetings) if (m.meeting.project_id === p.id) m.meeting.confidential = true;
+        for (const m of meetings) if (m.meeting.project_id === p.id && !m.meeting.confidential) {
+          markExtractsOf(m.meeting.id);
+          m.meeting.confidential = true;
+          dropExtracts(m.meeting.id);
+        }
         for (const m of memos) if (m.project_id === p.id && !m.confidential) {
           m.confidential = true;
           m.revision++;
           notesMade++;
         }
+        notesMade += spread().length;
         forgetStatus(p.id);
       }
       emit('steno://meetings', null);
@@ -2878,6 +3189,8 @@ export function createMockBackend(): Backend {
         }
       }
       projects = projects.filter((x) => x.id !== src.id);
+      // The notes citing what turned confidential follow (`links::spread`); the lists read again anyway.
+      if (dst.confidential) spread();
       emit('steno://meetings', null);
       emit('steno://memos', MANY_MEMOS);
       return clone(dst);
@@ -3096,13 +3409,16 @@ export function createMockBackend(): Backend {
       if (pid && pid !== m.meeting.project_id && findProject(pid).archived) throw 'Ce projet est archivé.';
       if (pid !== m.meeting.project_id) withdrawn(m);
       m.meeting.project_id = pid;
-      if (pid && findProject(pid).confidential) {
+      const secret = !!pid && !!findProject(pid).confidential && !m.meeting.confidential;
+      if (secret) {
+        markExtractsOf(m.meeting.id);
         m.meeting.confidential = true;
         dropExtracts(m.meeting.id);
       }
       contextTouched(m.meeting.id);
       emit('steno://meetings', null);
       emitLive();
+      if (secret) spreadAndTell();
       return null;
     },
     get_settings: () => clone(settings),
@@ -3506,6 +3822,8 @@ export function createMockBackend(): Backend {
       projects = [];
       // As the core: the notes outside meetings, their tags and references go too.
       memos = [];
+      memoLinks.clear();
+      searchIndex.clear();
       extracts = [];
       historyRequests = [];
       repos = [];
@@ -3629,6 +3947,11 @@ export function createMockBackend(): Backend {
     resetCounts(): void {
       invoked.clear();
       answered = 0;
+      referenceChars = 0;
+    },
+    /** Test helper: characters of note bodies the full reference scanner read since the last reset (`resetCounts`). */
+    referenceChars(): number {
+      return referenceChars;
     },
     /** Test helper: bytes of JSON answered by the mock since the last reset (`JSON.stringify(result).length`). */
     responseBytes(): number {
@@ -3638,6 +3961,10 @@ export function createMockBackend(): Backend {
     createMemo(title: string, body: string): number {
       const m = handlers.create_memo({ title, body }) as { id: number };
       return m.id;
+    },
+    /** Test helper: runs a command at once, without the simulated delay (to time the fake backend itself). */
+    invokeNow(cmd: string, args: Record<string, unknown> = {}): unknown {
+      return handlers[cmd](args);
     },
     /** Test helper: the saved body of a note. */
     memoBody(id: number): string {

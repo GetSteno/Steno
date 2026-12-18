@@ -1,5 +1,6 @@
 // Tags on meetings (#1034): the same rules as the core (`inbound/tags.rs`), for the suggestions
 // while typing and the fake backend. The core cleans and checks what it saves.
+import { linkKey } from './editor/linkMatch';
 
 /** Characters of a tag. */
 export const MAX_TAG_CHARS = 40;
@@ -16,9 +17,22 @@ export const tagKey = (s: string) => s.toLowerCase();
 /** Case and accents aside, for the reading order and the suggestions. */
 const folded = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 
-/** Tags in reading order (case and accents aside), as the core gives them. */
+/** Rust's `str` order: code point by code point (UTF-16 units sort differently past U+FFFF). */
+function byCodePoint(a: string, b: string): number {
+  const x = [...a];
+  const y = [...b];
+  for (let i = 0; i < Math.min(x.length, y.length); i++) {
+    const d = x[i].codePointAt(0)! - y[i].codePointAt(0)!;
+    if (d) return d;
+  }
+  return x.length - y.length;
+}
+
+/** Tags in reading order, as the core gives them (`db::tags::sort`): by their normalized form
+ * (case, accents and punctuation aside, `text::normalize`), then by their key. */
 export function sortTags(list: string[]): string[] {
-  return [...list].sort((a, b) => folded(a).localeCompare(folded(b)) || tagKey(a).localeCompare(tagKey(b)));
+  const keyed = list.map((t) => ({ t, n: linkKey(t), k: tagKey(t) }));
+  return keyed.sort((a, b) => byCodePoint(a.n, b.n) || byCodePoint(a.k, b.k)).map((x) => x.t);
 }
 
 /**
