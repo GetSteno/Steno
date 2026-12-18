@@ -24,16 +24,17 @@ describe('memoListLabel on a summary', () => {
 });
 
 describe('memoExcerpt on a summary', () => {
-  it('is the first line as plain text when the note has a title', () => {
-    expect(memoExcerpt({ title: 'T', first_line: '- **Budget** validé', excerpt: 'x', confidential: false })).toBe('Budget validé');
+  it('is the first line when the note has a title', () => {
+    expect(memoExcerpt({ title: 'T', first_line: 'Budget validé', excerpt: 'x', confidential: false })).toBe('Budget validé');
   });
-  it('is the second line as plain text when the first one is the label', () => {
-    expect(memoExcerpt({ title: '', first_line: 'a', excerpt: '> Suite', confidential: false })).toBe('Suite');
+  it('is the second line when the first one is the label', () => {
+    expect(memoExcerpt({ title: '', first_line: 'a', excerpt: 'Suite', confidential: false })).toBe('Suite');
     expect(memoExcerpt({ title: '', first_line: 'seule', excerpt: '', confidential: false })).toBe('');
   });
-  it('strips quotes, bullets, numbers, checked boxes and emphasis', () => {
-    expect(memoExcerpt({ title: 'T', first_line: '> `code` et __gras__ ~~barré~~ _it_', excerpt: '', confidential: false })).toBe('code et gras barré it');
-    expect(memoExcerpt({ title: '', first_line: '1. un', excerpt: '+ [x] fait', confidential: false })).toBe('fait');
+  it('shows the line as the core gives it, plain text already: not read a second time', () => {
+    // The core read `\*astérisque\*`, `snake_case` and `2 * 3` as typed (plain_line).
+    const first_line = 'Un *astérisque* gardé, snake_case et 2 * 3';
+    expect(memoExcerpt({ title: 'T', first_line, excerpt: '', confidential: false })).toBe(first_line);
   });
   it('is cut at max with an ellipsis', () => {
     expect(memoExcerpt({ title: 'T', first_line: 'x'.repeat(100), excerpt: '', confidential: false }, 80)).toBe('x'.repeat(80) + '…');
@@ -45,9 +46,10 @@ describe('memoExcerpt on a summary', () => {
 });
 
 describe('memoFirstLine', () => {
-  it('reads a body: the first line with text, references as their labels', () => {
+  it('reads a body: the first line with text, as plain text', () => {
     expect(memoFirstLine('\n  \nÀ dire à Inès\nsuite')).toBe('À dire à Inès');
     expect(memoFirstLine('Voir [Daily CYGNE](steno:meeting/m1)')).toBe('Voir Daily CYGNE');
+    expect(memoFirstLine('---\n# **test** bonjour')).toBe('test bonjour');
     expect(memoFirstLine('')).toBe('');
   });
 });

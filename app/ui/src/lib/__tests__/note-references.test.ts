@@ -483,7 +483,8 @@ describe('reference routes and labels', () => {
     expect(memoFirstLine('\n  Voir [Daily CYGNE](steno:meeting/m1) avec [Inès](steno:person/in%C3%A8s)\nsuite')).toBe(
       'Voir Daily CYGNE avec Inès',
     );
-    expect(memoFirstLine('[a](https://exemple.org)')).toBe('[a](https://exemple.org)');
+    // A web link reads as its label too (plain text, as the core's `plain_line`).
+    expect(memoFirstLine('[a](https://exemple.org)')).toBe('a');
   });
 });
 

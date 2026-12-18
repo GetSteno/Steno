@@ -962,6 +962,31 @@ mod tests {
         assert_eq!(note["body"], "Appeler Inès\nmardi");
     }
 
+    /// A database 1.2.0 filled keeps its first lines with their Markdown marks until the app's
+    /// next start rewrites them: `list_notes` reads them from the bodies until then.
+    #[test]
+    fn first_lines_are_read_from_bodies_until_rewritten_as_plain_text() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("steno.db");
+        let id = {
+            let db = Db::open(&path).unwrap();
+            let core = steno_core::core::Core::new(db.clone(), Default::default()).unwrap();
+            memo(&core, "", "- **Appeler** Inès\nmardi").id
+        };
+        {
+            let conn = rusqlite::Connection::open(&path).unwrap();
+            conn.execute_batch(
+                "UPDATE memos SET first_line = '- **Appeler** Inès', excerpt = 'mardi';
+                 DELETE FROM runtime WHERE key = 'memo_lines_plain';",
+            )
+            .unwrap();
+        }
+        let db = Db::open_read_only(&path).unwrap();
+        let list = call_tool(&db, "list_notes", &json!({})).unwrap();
+        assert_eq!(list["notes"][0]["id"], id);
+        assert_eq!(list["notes"][0]["first_line"], "Appeler Inès");
+    }
+
     #[test]
     fn a_note_made_confidential_by_a_reference_is_hidden() {
         let db = Db::open_in_memory().unwrap();

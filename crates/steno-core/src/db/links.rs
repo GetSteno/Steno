@@ -385,7 +385,7 @@ fn candidates_of(c: &Connection, kind: LinkKind, limit: i64, query: &str, projec
                 Ok(Candidate {
                     kind,
                     target: r.get::<_, i64>(0)?.to_string(),
-                    title: crate::export::memo_text_title(&title, &first_line),
+                    title: crate::export::memo_stored_title(&title, &first_line),
                     created_at: Some(r.get(3)?),
                     date: r.get(4)?,
                     meeting: None,
@@ -517,7 +517,8 @@ fn lookup(c: &Connection, refs: &[LinkRef]) -> rusqlite::Result<Vec<ResolvedLink
         // The stored first line, for a note without title (a title is stored trimmed): no body is
         // read. A database `steno mcp` opened read-only and that the app has not filled yet
         // ([`MemoStore`]) has no first line to read: its body is, only when the title is empty.
-        let text = match memo_store(c)? {
+        let store = memo_store(c)?;
+        let text = match store {
             MemoStore::Current => "first_line",
             MemoStore::Unfilled => "CASE WHEN title = '' THEN (SELECT body FROM memo_bodies WHERE memo_id = memos.id) END",
             MemoStore::Legacy => "CASE WHEN title = '' THEN body END",
@@ -531,7 +532,12 @@ fn lookup(c: &Connection, refs: &[LinkRef]) -> rusqlite::Result<Vec<ResolvedLink
             Ok((
                 r.get::<_, i64>(0)?.to_string(),
                 Seen {
-                    title: crate::export::memo_text_title(&title, text.as_deref().unwrap_or_default()),
+                    title: match store {
+                        MemoStore::Current => crate::export::memo_stored_title(&title, text.as_deref().unwrap_or_default()),
+                        MemoStore::Unfilled | MemoStore::Legacy => {
+                            crate::export::memo_text_title(&title, text.as_deref().unwrap_or_default())
+                        }
+                    },
                     date: r.get(3)?,
                     meeting_id: None,
                     segment_id: None,
@@ -718,6 +724,10 @@ fn sentence_texts(c: &Connection, ids: &[i64]) -> rusqlite::Result<HashMap<i64, 
 /// (`reindex_memos_once`, migration 035).
 pub(super) const INDEXED_KEY: &str = "memo_summaries_indexed";
 
+/// The `runtime` key that says every note's `first_line`, `excerpt` and `title_key` were written as
+/// plain text ([`super::memo_lines::plain_line`], 1.2.1): before, they kept the Markdown marks.
+pub(super) const PLAIN_LINES_KEY: &str = "memo_lines_plain";
+
 /// The `runtime` key of migration 034's pass (`search_body` and `memo_links` only): still written
 /// with [`INDEXED_KEY`], no longer read.
 const LINKS_INDEXED_KEY: &str = "memo_links_indexed";
@@ -774,13 +784,20 @@ impl Db {
     /// migrated to 034 whose bodies were not indexed would otherwise never count a confidential
     /// reference, and one migrated to 035 would list its notes without first lines). A new
     /// database has no memo and just gets the markers.
+    /// A database indexed before its lines were read as plain text gets them rewritten, once,
+    /// the same way ([`rewrite_summaries`]).
     pub(crate) fn reindex_memos_once(&self) -> Result<()> {
-        if self.get_runtime(INDEXED_KEY)?.is_some() {
+        let indexed = self.get_runtime(INDEXED_KEY)?.is_some();
+        if indexed && self.get_runtime(PLAIN_LINES_KEY)?.is_some() {
             return Ok(());
         }
         self.tx(|t| {
-            reindex_all(t)?;
-            for key in [INDEXED_KEY, LINKS_INDEXED_KEY] {
+            if indexed {
+                rewrite_summaries(t)?;
+            } else {
+                reindex_all(t)?;
+            }
+            for key in [INDEXED_KEY, LINKS_INDEXED_KEY, PLAIN_LINES_KEY] {
                 t.execute(
                     "INSERT INTO runtime (key, value, updated_at) VALUES (?1,'1',?2) ON CONFLICT(key) DO NOTHING",
                     rusqlite::params![key, crate::now_iso()],
@@ -819,6 +836,20 @@ fn reindex_all(t: &Transaction<'_>) -> rusqlite::Result<()> {
     // A body that already cites confidential content makes its note confidential now, not at the
     // next save.
     spread(t)?;
+    Ok(())
+}
+
+/// Rewrites `first_line`, `excerpt` and `title_key` of every memo in `t`, from its title and body:
+/// nothing else a body derives changes. The bodies are read one at a time.
+fn rewrite_summaries(t: &Transaction<'_>) -> rusqlite::Result<()> {
+    let ids: Vec<i64> = t.prepare("SELECT id FROM memos ORDER BY id")?.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+    let mut read = t.prepare(
+        "SELECT m.title, m.created_at, coalesce(b.body, '') FROM memos m LEFT JOIN memo_bodies b ON b.memo_id = m.id WHERE m.id=?1",
+    )?;
+    for id in ids {
+        let (title, created_at, body): (String, String, String) = read.query_row([id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+        super::memos::write_summary(t, id, &title, &body, &created_at)?;
+    }
     Ok(())
 }
 
@@ -1065,6 +1096,37 @@ mod tests {
         let summary: (String, String) =
             db.with(|c| c.query_row("SELECT first_line, title_key FROM memos WHERE id=1", [], |r| Ok((r.get(0)?, r.get(1)?)))).unwrap();
         assert_eq!(summary, ("voir x".to_string(), "note".to_string()));
+    }
+
+    #[test]
+    fn lines_written_before_plain_text_are_rewritten_once_and_nothing_else() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("steno.db");
+        {
+            let db = Db::open(&path).unwrap();
+            db.insert_memo(&new("**test** [x](steno:note/9) bonjour\n# Suite")).unwrap();
+            // As 1.2.0 left it: indexed, its lines keeping the Markdown marks.
+            db.with(|c| {
+                c.execute("UPDATE memos SET first_line = '**test** x bonjour', excerpt = '# Suite'", [])?;
+                c.execute("DELETE FROM runtime WHERE key = 'memo_lines_plain'", [])
+            })
+            .unwrap();
+        }
+        let db = Db::open(&path).unwrap();
+        let lines: (String, String, String) = db
+            .with(|c| {
+                c.query_row("SELECT first_line, excerpt, title_key FROM memos WHERE id=1", [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            })
+            .unwrap();
+        assert_eq!(lines, ("test x bonjour".into(), "Suite".into(), "note".into()));
+        assert_eq!(rows(&db, 1), [row("note", "9", false)]);
+        assert!(db.get_runtime("memo_lines_plain").unwrap().is_some());
+        // Once: a line changed by hand afterwards stays as it is at the next start.
+        db.with(|c| c.execute("UPDATE memos SET excerpt = 'à la main'", [])).unwrap();
+        drop(db);
+        let db = Db::open(&path).unwrap();
+        let excerpt: String = db.with(|c| c.query_row("SELECT excerpt FROM memos WHERE id=1", [], |r| r.get(0))).unwrap();
+        assert_eq!(excerpt, "à la main");
     }
 
     /// A meeting `id`, confidential or not, and a project `name`, confidential or not: written

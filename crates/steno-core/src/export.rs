@@ -151,17 +151,24 @@ pub(crate) fn meeting_markdown(db: &Db, id: &str, lang: &str) -> Result<String> 
     markdown_with(db, &d, &segs, lang, None)
 }
 
-/// A note's title as typed, else the whole first non-empty line of its text (references read as
-/// their labels, as in [`crate::inbound::links::search_text`]); `None` when there is neither.
+/// A note's title as typed, else the whole first line of its text read as plain text
+/// ([`crate::db::plain_line`]: references as their labels, no Markdown marks); `None` when there is
+/// neither.
 pub(crate) fn memo_text_title(title: &str, body: &str) -> Option<String> {
     let title = title.trim();
     if !title.is_empty() {
         return Some(title.to_string());
     }
-    // Line by line, as `search_text` splits the body, and only up to the first line left with
-    // text: the lines before it are blank, so none opens a code fence, and `search_text` of the
-    // whole body would give that line the same. A long body is not read past it.
-    body.split('\n').map(|l| crate::inbound::links::search_text(l).trim().to_string()).find(|l| !l.is_empty())
+    // Line by line, and only up to the first line left with text: a long body is not read past it.
+    body.split('\n').map(crate::db::plain_line).find(|l| !l.is_empty())
+}
+
+/// [`memo_text_title`] from a note's stored `first_line`, which is that first line already read
+/// as plain text: not read again (an escaped mark it holds, `\*`, is a character now).
+pub(crate) fn memo_stored_title(title: &str, first_line: &str) -> Option<String> {
+    let title = title.trim();
+    let shown = if title.is_empty() { first_line.trim() } else { title };
+    (!shown.is_empty()).then(|| shown.to_string())
 }
 
 /// A note's title: [`memo_text_title`], else « Note du <date of creation> ».

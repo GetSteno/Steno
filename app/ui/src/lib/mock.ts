@@ -24,6 +24,7 @@ import { detectWake, fold } from './wake';
 import { MAX_TAG_CHARS, cleanTag, sortTags, tagKey } from './tags';
 import { effortLabel, normalizeAgentSettings } from './agents';
 import { isLinux, isWindows } from './platform';
+import { plainLine } from './plainLine';
 
 // Skill « Sténo » simulé : pas encore installé.
 // `?mcpStale`: Claude Code runs a former `steno` (moved or deleted), and OpenCode is present.
@@ -1470,12 +1471,18 @@ export function createMockBackend(): Backend {
     if (!m) throw 'Note introuvable.';
     return m;
   };
-  /** The lines of a body with text, references read as their labels, trimmed and cut to 200 characters (as the core). */
-  const memoTextLines = (body: string) =>
-    body
-      .split('\n')
-      .map((l) => [...l.replace(/\[((?:\\.|[^\]\\])*)\]\(steno:[a-z]+\/[^)\s]+\)/g, (_, label: string) => label.replace(/\\(.)/g, '$1')).trim()].slice(0, 200).join(''))
-      .filter(Boolean);
+  /** The first two lines of a body with text, read as plain text and cut to 200 characters (as the core): not read past them. */
+  const memoTextLines = (body: string) => {
+    const lines: string[] = [];
+    for (let from = 0; from <= body.length && lines.length < 2; ) {
+      const end = body.indexOf('\n', from);
+      const text = [...plainLine(body.slice(from, end < 0 ? body.length : end))].slice(0, 200).join('');
+      if (text) lines.push(text);
+      if (end < 0) break;
+      from = end + 1;
+    }
+    return lines;
+  };
   /** A note without its body, as `list_memo_summaries` gives it. */
   const summaryOf = (m: Memo): MemoSummary => {
     const [first_line = '', excerpt = ''] = memoTextLines(m.body);
