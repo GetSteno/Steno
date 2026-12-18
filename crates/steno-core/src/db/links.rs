@@ -975,6 +975,11 @@ impl Db {
     /// the write lock for long enough that another process's write waits past its `busy_timeout`
     /// (#1147). Returns the number of notes this call went through.
     pub(crate) fn reindex_memos_once(&self) -> Result<usize> {
+        // Done already, as at almost every open: read without taking the write lock (the markers,
+        // once set, are never removed), so that opening never waits for another process's write.
+        if self.get_runtime(INDEXED_KEY)?.is_some() && self.get_runtime(PLAIN_LINES_KEY)?.is_some() {
+            return Ok(0);
+        }
         let mut total = 0;
         loop {
             let (notes, finished) = self.tx(|t| reindex_step(t, REINDEX_BATCH))?;
