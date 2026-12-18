@@ -1828,11 +1828,16 @@ export function createMockBackend(): Backend {
     },
     export_memo: (a) => {
       const m = findMemo(a.id);
-      const firstLine = m.body.split('\n').map((l) => l.trim()).find(Boolean);
-      const title = m.title.trim() || firstLine || `Note du ${new Date(m.created_at).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })}`;
+      // As the core (`export::memo_markdown`), in the interface's language.
+      const en = settings.profile.language === 'en';
+      const firstLine = m.body.split('\n').map((l) => plainLine(l)).find(Boolean);
+      // The date as written, at its own offset (`dated_note_title`).
+      const [, y, mo, d, h, mi] = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(m.created_at) ?? [];
+      const date = y ? (en ? `${y}-${mo}-${d} ${h}:${mi}` : `${d}/${mo}/${y} ${h}:${mi}`) : m.created_at;
+      const title = m.title.trim() || firstLine || `${en ? 'Note of' : 'Note du'} ${date}`;
       const info: string[] = [];
       const project = projects.find((p) => p.id === m.project_id);
-      if (project) info.push(`Projet : ${project.name}`);
+      if (project) info.push(`${en ? 'Project: ' : 'Projet : '}${project.name}`);
       if (m.tags.length) info.push(sortTags(m.tags).map((t) => `#${t}`).join(' '));
       let out = `# ${title}\n\n${info.length ? `${info.join(' · ')}\n\n` : ''}${m.body}`;
       if (!out.endsWith('\n')) out += '\n';

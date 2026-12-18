@@ -1,7 +1,7 @@
 // Notes outside meetings (#1081): the fake backend behaves like the core, and the meetings screens
 // leave out the tags only notes use.
 import { describe, expect, it } from 'vitest';
-import type { Memo, MemoPage, MemosChanged, SearchHit, TagCount } from '../types';
+import type { Memo, MemoPage, MemosChanged, SearchHit, Settings, TagCount } from '../types';
 import { createMockBackend } from '../mock';
 import { api } from '../api';
 import { meetingTags } from '../tags';
@@ -135,6 +135,20 @@ describe('mock memos', () => {
     await b.invoke('set_memo_tags', { id: m.id, tags: ['idée'] });
     const md = await b.invoke<string>('export_memo', { id: m.id });
     expect(md).toMatch(/^# Plan\n\nProjet : .+ · #idée\n\nUn\nDeux\n$/);
+  });
+
+  it('exports as the core does in either language: the first line read as plain text, else the date as written', async () => {
+    const b = fresh();
+    const bare = await b.invoke<Memo>('create_memo', { body: '\n**Appeler** Inès', projectId: 1 });
+    expect(await b.invoke<string>('export_memo', { id: bare.id })).toMatch(/^# Appeler Inès\n\nProjet : /);
+    const empty = await b.invoke<Memo>('create_memo', { title: 'x' });
+    await b.invoke('update_memo', { id: empty.id, title: '' });
+    const [, y, mo, d, h, mi] = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(empty.created_at)!;
+    expect(await b.invoke<string>('export_memo', { id: empty.id })).toBe(`# Note du ${d}/${mo}/${y} ${h}:${mi}\n\n`);
+    const settings = await b.invoke<Settings>('get_settings');
+    await b.invoke('save_settings', { settings: { ...settings, profile: { ...settings.profile, language: 'en' } } });
+    expect(await b.invoke<string>('export_memo', { id: empty.id })).toBe(`# Note of ${y}-${mo}-${d} ${h}:${mi}\n\n`);
+    expect(await b.invoke<string>('export_memo', { id: bare.id })).toMatch(/^# Appeler Inès\n\nProject: /);
   });
 
   it('seedMemos adds the notes in one event and responseBytes counts answers', async () => {

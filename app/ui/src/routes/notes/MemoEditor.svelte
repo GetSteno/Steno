@@ -37,6 +37,10 @@
   /** The note as last stored (tags, project, confidentiality); `null` before a new note exists. */
   let memo = $state<MemoMeta | null>(null);
   let missing = $state(false);
+  /** Why the note could not be read (not « not found »: the core answered with an error). */
+  let loadError = $state<string | null>(null);
+  /** The note was deleted elsewhere while open here: its text as shown then, to create it again. */
+  let deletedText = $state<{ title: string; body: string } | null>(null);
   // A new note's project and confidentiality, chosen before it exists: sent with its creation.
   // `project` (from `/notes/new?project=<id>`) counts only for an active project we know: a stale
   // or pasted id would make the core refuse the note. It applies once the projects are loaded.
@@ -92,15 +96,47 @@
 
   async function load() {
     if (initialId === null) return;
+    loadError = null;
+    let m: Memo | null;
     try {
-      const m = await api.getMemo(initialId);
-      if (!m) throw new Error('note introuvable');
-      memo = m;
-      title = m.title;
-      initialBody = m.body;
-      saver.loaded(m);
-    } catch {
+      m = await api.getMemo(initialId);
+    } catch (e) {
+      loadError = String(e);
+      return;
+    }
+    if (!m) {
       missing = true;
+      return;
+    }
+    memo = m;
+    title = m.title;
+    initialBody = m.body;
+    saver.loaded(m);
+  }
+
+  /**
+   * The note was deleted elsewhere (another window, `steno`): nothing more is saved, and what it
+   * showed is kept so that it can be created again. In the save queue, after this editor's writes.
+   */
+  function deletedElsewhere() {
+    if (destroyed || saver.gone) return;
+    deletedText = { title, body: bodyText() };
+    saver.lost();
+  }
+  let recreating = false;
+  /** « La recréer »: a new note with the text it showed, in its project if it can still go there. */
+  async function recreate() {
+    if (!deletedText || recreating) return;
+    recreating = true;
+    const projectId = memo?.project_id ?? null;
+    const usable = projectId !== null && projects.list.some((p) => p.id === projectId && !p.archived);
+    try {
+      const m = await api.createMemo({ ...deletedText, projectId: usable ? projectId : undefined, confidential: memo?.confidential ?? false });
+      navigate(`/notes/${m.id}`);
+    } catch (e) {
+      toastError(e);
+    } finally {
+      recreating = false;
     }
   }
 
@@ -129,13 +165,14 @@
       const forget = reloadForgets;
       reloadForgets = false;
       if (saver.id === null || destroyed) return;
-      let m: Memo;
+      let m: Memo | null;
       try {
         m = await api.getMemo(saver.id);
-      } catch {
+      } catch (e) {
+        toastError(e);
         return;
       }
-      if (!m) return;
+      if (!m) return deletedElsewhere();
       memo = m;
       show(m);
       // The body may cite something else now; references already resolved are not asked again
@@ -154,7 +191,11 @@
    */
   function changed(ev: MemosChanged) {
     if (ev.id === null) return reload(true);
-    if (ev.change === 'deleted' || (saver.id !== null && ev.id !== saver.id)) return;
+    if (ev.change === 'deleted') {
+      if (saver.id !== null && ev.id === saver.id) void saver.run(async () => deletedElsewhere());
+      return;
+    }
+    if (saver.id !== null && ev.id !== saver.id) return;
     void saver.run(async () => {
       if (ev.id !== saver.id || destroyed) return;
       const m = ev.memo;
@@ -404,6 +445,20 @@
       <Icon name="notes" size={26} stroke={1.5} />
       <h2>{t('Note introuvable')}</h2>
     </div>
+  {:else if loadError !== null}
+    <div class="empty full" role="alert">
+      <Icon name="notes" size={26} stroke={1.5} />
+      <h2>{t('La note n’a pas pu être ouverte')}</h2>
+      <p>{loadError}</p>
+      <button type="button" class="btn sm" onclick={() => void load()}>{t('Réessayer')}</button>
+    </div>
+  {:else if deletedText}
+    <div class="empty full" role="status">
+      <Icon name="notes" size={26} stroke={1.5} />
+      <h2>{t('Cette note a été supprimée ailleurs')}</h2>
+      <p>{t('Le texte qu’elle affichait ici n’est plus enregistré.')}</p>
+      <button type="button" class="btn sm" onclick={() => void recreate()}>{t('La recréer avec ce texte')}</button>
+    </div>
   {:else if loaded}
     <header class="ehead">
       <div class="row">
@@ -444,8 +499,7 @@
             aria-describedby={lockedByProject ? 'memo-conf-reason' : citedText ? 'memo-conf-cites' : undefined}
           />
         </label>
-        {#if lockedByProject}<span id="memo-conf-reason" class="sr-only">{t('Le projet de cette note est confidentiel.')}</span>{/if}
-        {#if citedText}<span id="memo-conf-cites" class="cites">{citedText}</span>{/if}
+        {#if lockedByProject}<span id="memo-conf-reason" class="cites">{t('Le projet de cette note est confidentiel.')}</span>{:else if citedText}<span id="memo-conf-cites" class="cites">{citedText}</span>{/if}
       </div>
     </header>
     <FormatBar view={bodyView} />

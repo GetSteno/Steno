@@ -71,3 +71,23 @@ test('write, tag, find and delete a note, by keyboard only', async ({ page }) =>
   await expect(page.locator('main').getByRole('link', { name: /Plan de la rétro/ })).toHaveCount(0);
   await expect(page.locator('main').getByRole('link', { name: /Atelier du jeudi/ })).toBeVisible();
 });
+
+test('the project filter keeps one project’s notes, or those filed in none', async ({ page }) => {
+  await page.goto('/#/notes');
+  const main = page.locator('main');
+  const list = main.getByRole('region', { name: 'Liste des notes' });
+  const filed = list.getByRole('link', { name: /Pistes pour la réservation de salles/ });
+  const loose = list.getByRole('link', { name: /Atelier du jeudi/ });
+  await expect(filed).toBeVisible();
+  await expect(loose).toBeVisible();
+  const filter = main.getByRole('combobox', { name: 'Projet', exact: true });
+  await filter.selectOption({ label: 'CYGNE' });
+  await expect(loose).toHaveCount(0);
+  await expect(filed).toBeVisible();
+  await filter.selectOption({ label: 'Sans projet' });
+  await expect(filed).toHaveCount(0);
+  await expect(loose).toBeVisible();
+  await filter.selectOption({ label: 'Tous les projets' });
+  await expect(filed).toBeVisible();
+  await expect(loose).toBeVisible();
+});

@@ -348,33 +348,35 @@ propose un message à coller dans le chat de l'appel. Détails dans
   ne demande pas l'accès au calendrier. Réduire la barre latérale (⌘\, Ctrl+\ sous Linux et
   Windows, ou le bouton) laisse un étroit rail d’icônes (recherche, nouvelle note, sections,
   écoute) au lieu de la masquer.
-- **Notes hors réunion** : la section « Notes » (deuxième dans la barre latérale, après « Aujourd’hui ») garde ce qui
-  n'est pas une réunion : un titre, un texte Markdown enregistré au fil de la frappe (et quand vous quittez ou redémarrez Sténo) et mis en forme sur place
-  (aperçu en direct), avec une barre de mise en forme, ⌘B / ⌘I / ⌘K / ⌘E (Ctrl sous Linux et Windows), des
-  listes qui continuent avec Entrée et un menu `/`, vos
-  étiquettes (la même liste que pour les réunions), un projet facultatif et un interrupteur
-  « Confidentielle ». Une note d'un projet confidentiel est confidentielle, et le reste si le
-  projet est supprimé, déplacé ou rendu public. La recherche, le filtre par étiquette et les
-  pages de projet les trouvent, et « Exporter en Markdown » en enregistre une dans un fichier. La
-  conservation ne supprime jamais les notes ; « Tout supprimer » si. Votre agent lit les notes non
-  confidentielles par `steno mcp` (`list_notes`, `get_note`). Enregistrer une note ne refait que ce
-  qui a changé, et le menu `[[` ne lit jamais le texte des notes ; le menu `@` lit une fois les personnes de vos
-  réunions, puis à nouveau seulement après un changement. La liste des notes en charge 50 à
-  la fois, et la page d'un projet 100, avec « Afficher les notes plus anciennes » ; une recherche
-  montre les 200 notes qui correspondent le mieux. Les listes montrent le début de chaque note en
-  texte simple, sans ses marques Markdown. Une note est enregistrée 400 ms après la
-  dernière touche ; au-delà de 100 000 caractères, l'attente s'allonge, jusqu'à 1,5 s à partir de
-  500 000. Quitter la note l'enregistre toujours aussitôt. Dans une très longue note, la mise en
-  forme au-delà d'environ 20 000 caractères d'un même paragraphe s'affiche en texte brut, mais les
-  références restent des pastilles.
+- **Notes hors réunion** : la section « Notes » (deuxième dans la barre latérale, après
+  « Aujourd’hui ») garde ce qui n'est pas une réunion : un titre, un texte Markdown enregistré au
+  fil de la frappe (et quand vous quittez ou redémarrez Sténo) et mis en forme sur place (aperçu en
+  direct), avec une barre de mise en forme, ⌘B / ⌘I / ⌘K / ⌘E (Ctrl sous Linux et Windows), des
+  listes qui continuent avec Entrée et un menu `/`, vos étiquettes (la même liste que pour les
+  réunions), un projet facultatif et un interrupteur « Confidentielle ». Une note d'un projet
+  confidentiel est confidentielle, et le reste si le projet est supprimé, déplacé ou rendu public.
+  La recherche, le filtre par étiquette et les pages de projet les trouvent, et « Exporter en
+  Markdown » en enregistre une dans un fichier. La conservation ne supprime jamais les notes ;
+  « Tout supprimer » si. Votre agent lit les notes non confidentielles par `steno mcp`
+  (`list_notes`, `get_note`). Enregistrer une note ne refait que ce qui a changé, et le menu `[[` ne
+  lit jamais le texte des notes ; le menu `@` lit une fois les personnes de vos réunions, puis à
+  nouveau seulement après un changement. La liste des notes en charge 50 à la fois, et la page d'un
+  projet 100, avec « Afficher les notes plus anciennes » ; une recherche montre les 200 notes qui
+  correspondent le mieux. Les listes montrent le début de chaque note en texte simple, sans ses
+  marques Markdown. Une note est enregistrée 400 ms après la dernière touche ; au-delà de 100 000
+  caractères, l'attente s'allonge, jusqu'à 1,5 s à partir de 500 000. Quitter la note l'enregistre
+  toujours aussitôt. Une note supprimée ailleurs pendant qu'elle est ouverte le dit aussitôt,
+  n'enregistre plus rien et peut être recréée avec le texte qu'elle affichait. Dans une très longue
+  note, la mise en forme au-delà d'environ 20 000 caractères d'un même paragraphe s'affiche en texte
+  brut, mais les références restent des pastilles.
   Une note peut citer d'autres contenus : tapez `[[` pour citer une note, ou `@` pour citer une
   réunion, un extrait, une personne, un projet, une action ou une décision, puis choisissez-la dans
   le menu (filtre par type avec Alt-← / Alt-→). La référence s'affiche en pastille avec le titre
   actuel de la cible, et un clic l'ouvre (⌘-clic ou Ctrl-clic pour la modifier à la place). `[[`
-  crée aussi une note à la volée quand aucune ne correspond, et la cite même si vous quittez la
-  page avant qu'elle n'existe. Une cible supprimée reste dans le
-  texte, barrée. « Mettre à jour les titres », dans le menu de la note, réécrit les libellés avec
-  les titres actuels ; rien d'autre ne les réécrit.
+  crée aussi une note à la volée quand aucune ne correspond, et la cite même si vous quittez la page
+  avant qu'elle n'existe. Une cible supprimée reste dans le texte, barrée. « Mettre à jour les
+  titres », dans le menu de la note, réécrit les libellés avec les titres actuels ; rien d'autre ne
+  les réécrit.
 - **Sténo dans votre agent** : un skill et le serveur MCP installés en un clic dans Claude
   Code, Codex… (« *refais le compte rendu d'hier au format client* », « *quelles sont mes
   actions ouvertes ?* », « *où en est le projet Cygne ?* », « *reste sur le projet Cygne* »).

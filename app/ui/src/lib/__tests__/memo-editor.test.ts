@@ -437,6 +437,10 @@ describe('Note editor', () => {
     expect(toggle.checked).toBe(true);
     expect(toggle.disabled).toBe(true);
     expect(target.textContent).toContain('Le projet de cette note est confidentiel.');
+    // Shown, not only on hover or to a screen reader.
+    const reason = target.querySelector('#memo-conf-reason')!;
+    expect(reason.classList.contains('sr-only')).toBe(false);
+    expect(toggle.getAttribute('aria-describedby')).toBe('memo-conf-reason');
   });
 
   it('delete asks first', async () => {
@@ -456,7 +460,101 @@ describe('Note editor', () => {
   });
 });
 
+describe('Note editor, title and project', () => {
+  it('Enter in the title goes on to the body, the caret at its start; not while composing', async () => {
+    stored = memo({ body: 'Pain\nLait' });
+    await edit(1);
+    titleField().focus();
+    titleField().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true, cancelable: true }));
+    flushSync();
+    expect(document.activeElement).toBe(titleField());
+    const enter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+    titleField().dispatchEvent(enter);
+    flushSync();
+    expect(enter.defaultPrevented).toBe(true);
+    expect(bodyView().hasFocus).toBe(true);
+    expect(bodyView().state.selection.main.head).toBe(0);
+    expect(titleField().value).toBe('Atelier du jeudi');
+  });
+
+  it('a new note asked for a project opened before the projects are loaded is filed there once they are', async () => {
+    projects.list = [];
+    projects.loaded = false;
+    const c = mount(MemoEditor, { target, props: { id: null, project: 1 } });
+    components.push(c);
+    await settle();
+    expect(target.querySelector<HTMLSelectElement>('select[data-memo-project]')!.value).toBe('');
+    projects.list = [{ id: 1, name: 'CYGNE', archived: false, confidential: false }] as never;
+    projects.loaded = true;
+    await settle();
+    expect(target.querySelector<HTMLSelectElement>('select[data-memo-project]')!.value).toBe('1');
+    typeInBody('Idée');
+    await settle();
+    expect(mocks.createMemo).toHaveBeenCalledWith(expect.objectContaining({ body: 'Idée', projectId: 1 }));
+  });
+});
+
 describe('Note editor events', () => {
+  it('a note not found and a note that could not be read say different things; the second can be tried again', async () => {
+    mocks.getMemo.mockResolvedValueOnce(null);
+    const c = await edit(1);
+    expect(target.querySelector('h2')?.textContent).toBe('Note introuvable');
+    await leave(c);
+    mocks.getMemo.mockRejectedValueOnce('base de données verrouillée');
+    await edit(1);
+    expect(target.querySelector('h2')?.textContent).toBe('La note n’a pas pu être ouverte');
+    expect(target.textContent).toContain('base de données verrouillée');
+    [...target.querySelectorAll('button')].find((b) => b.textContent === 'Réessayer')!.click();
+    await settle();
+    expect(titleField().value).toBe('Atelier du jeudi');
+  });
+
+  it('a note deleted elsewhere stops saving at once and can be created again with its text', async () => {
+    stored = memo({ project_id: 1 });
+    await edit(1);
+    typeInBody('Un atelier court');
+    emitMemo(1, 'deleted', null);
+    await settle();
+    expect(target.querySelector('h2')?.textContent).toBe('Cette note a été supprimée ailleurs');
+    await settle(2_000);
+    // The text typed was not written to the deleted note.
+    expect(mocks.updateMemo).not.toHaveBeenCalled();
+    [...target.querySelectorAll('button')].find((b) => b.textContent === 'La recréer avec ce texte')!.click();
+    await settle();
+    expect(mocks.createMemo).toHaveBeenCalledExactlyOnceWith({ title: 'Atelier du jeudi', body: 'Un atelier court', projectId: 1, confidential: false });
+    expect(router.route.path).toBe('/notes/7');
+  });
+
+  it('a note found gone when read again shows as deleted; a failed read again is reported', async () => {
+    await edit(1);
+    mocks.getMemo.mockRejectedValueOnce('lecture impossible');
+    emit('steno://memos');
+    await settle();
+    expect(toastTexts()).toContain('lecture impossible');
+    mocks.getMemo.mockResolvedValueOnce(null);
+    emit('steno://memos');
+    await settle();
+    expect(target.querySelector('h2')?.textContent).toBe('Cette note a été supprimée ailleurs');
+  });
+
+  it('its own deletion is not taken for a deletion elsewhere', async () => {
+    router.route = { path: '/notes/1', parts: ['notes', '1'], query: {} };
+    await edit(1);
+    // The core emits the deletion before answering.
+    mocks.deleteMemo.mockImplementationOnce(async () => {
+      emitMemo(1, 'deleted', null);
+      return null;
+    });
+    target.querySelector<HTMLButtonElement>('button[aria-label="Actions sur la note"]')!.click();
+    await settle();
+    [...target.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent?.includes('Supprimer'))!.click();
+    await settle();
+    dialogs.current!.resolve(true);
+    await settle();
+    expect(mocks.deleteMemo).toHaveBeenCalledWith(1);
+    expect(target.textContent).not.toContain('supprimée ailleurs');
+  });
+
   it('its own body save does not read the note again', async () => {
     await edit(1);
     expect(mocks.getMemo).toHaveBeenCalledTimes(1);
@@ -688,6 +786,28 @@ describe('Note routes', () => {
     expect(bodyText()).toBe('Idée onboarding');
     await settle(400);
     expect(mocks.updateMemo).toHaveBeenLastCalledWith(7, expect.objectContaining({ body: 'Idée onboarding' }));
+  });
+
+  it('« Nouvelle note » while the new note is being created opens a fresh one; the first is still created', async () => {
+    router.route = { path: '/notes/new', parts: ['notes', 'new'], query: {} };
+    components.push(mount(Notes, { target }));
+    await settle();
+    let answer: (m: Memo) => void = () => {};
+    mocks.createMemo.mockImplementationOnce(() => new Promise<Memo>((r) => (answer = r)));
+    typeInBody('Idée');
+    await settle();
+    expect(mocks.createMemo).toHaveBeenCalledTimes(1);
+    const link = [...target.querySelectorAll<HTMLAnchorElement>('a[href="#/notes/new"]')].find((a) => a.textContent?.includes('Nouvelle note'))!;
+    const click = new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 });
+    link.dispatchEvent(click);
+    expect(click.defaultPrevented).toBe(true);
+    await settle();
+    expect([titleField().value, bodyText()]).toEqual(['', '']);
+    // The first note is created as its editor goes; the page stays on the fresh one.
+    answer(memo({ id: 9, title: '', body: 'Idée' }));
+    await settle();
+    expect(router.route.path).toBe('/notes/new');
+    expect([titleField().value, bodyText()]).toEqual(['', '']);
   });
 
   it('says why a note is confidential', async () => {
