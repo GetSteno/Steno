@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { ALL_SECTIONS, MAIN_SECTIONS } from '../sections';
 import { memoTags } from '../tags';
 import { memoLabel } from '../memos';
-import type { Memo } from '../types';
+import type { MemoSummary } from '../types';
 
 describe('main sections', () => {
   it('puts the home and the notes first, in the ⌘1–⌘7 order', () => {
@@ -26,11 +26,13 @@ describe('memoTags', () => {
 });
 
 describe('memoLabel', () => {
-  const memo = (p: Partial<Memo>): Memo =>
-    ({ id: 1, title: '', body: '', project_id: null, confidential: false, source: 'typed', tags: [], created_at: '2026-12-10T09:00:00Z', updated_at: '2026-12-10T09:00:00Z', ...p }) as Memo;
-  it('is the title, else the first non-empty line, else the date', () => {
+  const memo = (p: Partial<MemoSummary>): MemoSummary => ({
+    id: 1, title: '', first_line: '', excerpt: '', project_id: null, confidential: false, source: 'typed', tags: [],
+    created_at: '2026-12-10T09:00:00Z', updated_at: '2026-12-10T09:00:00Z', ...p,
+  });
+  it('is the title, else the first line, else the date', () => {
     expect(memoLabel(memo({ title: 'Courses' }), 'fr')).toBe('Courses');
-    expect(memoLabel(memo({ body: '\n  \nÀ dire à Inès\nsuite' }), 'fr')).toBe('À dire à Inès');
+    expect(memoLabel(memo({ first_line: 'À dire à Inès', excerpt: 'suite' }), 'fr')).toBe('À dire à Inès');
     expect(memoLabel(memo({}), 'en')).toMatch(/2026/);
   });
 });

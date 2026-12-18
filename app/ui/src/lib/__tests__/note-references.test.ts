@@ -1,9 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { mount, unmount } from 'svelte';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { runScopeHandlers, type EditorView } from '@codemirror/view';
 import { createNoteEditor } from '../editor/noteEditor';
-import { citationNotice, references, retitle, setResolved, updateTitles, type ReferenceHost } from '../editor/references';
+import { citationNotice, references, referencesIn, retitle, setResolved, updateTitles, type ReferenceHost } from '../editor/references';
+import { REFERENCE_SCAN } from '../editor/linkMatch';
+import { LONG_BLOCK } from '../editor/noteMarkdown';
+import { EditorState } from '@codemirror/state';
+import { markdownLanguage } from '@codemirror/lang-markdown';
 import { toasts } from '../ui.svelte';
 import {
   formatAddress,
@@ -14,7 +19,20 @@ import {
   titleLabel,
 } from '../references';
 import { memoFirstLine } from '../memos';
-import type { LinkRef, ResolvedLink } from '../types';
+import type { LinkRef, MemosChanged, MemoSummary, ResolvedLink } from '../types';
+import NoteEditor from '../components/NoteEditor.svelte';
+
+// The events the components listen to, sent by the tests (the rest of the API as it is).
+const events = vi.hoisted(() => new Map<string, Set<(p: unknown) => void>>());
+vi.mock('../api', async (original) => ({
+  ...(await original<typeof import('../api')>()),
+  onEvent: (name: string, f: (p: unknown) => void) => {
+    const set = events.get(name) ?? new Set();
+    set.add(f);
+    events.set(name, set);
+    return () => set.delete(f);
+  },
+}));
 
 const FIXTURES = join(__dirname, '..', '..', '..', '..', '..', 'fixtures', 'references');
 const table = <T>(name: string): T => JSON.parse(readFileSync(join(FIXTURES, name), 'utf8')) as T;
@@ -153,6 +171,72 @@ describe('long lines', () => {
     expect(referenceText(links)).toBe(links);
   });
 
+  it('referencesIn reads a long line around the ranges only, and finds a reference partly inside one', () => {
+    const fill = (n: number) => 'x'.repeat(n);
+    // A reference ending inside the range whose label (1000 bytes) starts far before it, one
+    // starting inside it and ending after, one far away on the same line.
+    const longLabel = `[${'l'.repeat(1_000)}](steno:note/1)`;
+    const far = '[Loin](steno:note/9)';
+    const before = fill(10_000) + far + fill(40_000);
+    const doc = before + longLabel + 'abc' + '[Après](steno:meeting/m2)' + fill(60_000);
+    const state = EditorState.create({ doc, extensions: [markdownLanguage] });
+    expect(state.doc.lines).toBe(1);
+    const start = before.length + longLabel.length - 5; // inside `(steno:note/1)`
+    const range = { from: start, to: start + 10 }; // into `[Après]`
+    const found = referencesIn(state, [range]);
+    expect(found.map((r) => r.ref)).toEqual([
+      { kind: 'note', target: '1' },
+      { kind: 'meeting', target: 'm2' },
+    ]);
+    expect(found[0].from).toBe(before.length);
+    expect(range.from - found[0].from).toBeLessThan(REFERENCE_SCAN);
+    // Two ranges of the same line read it once: no reference comes back twice.
+    expect(referencesIn(state, [range, { from: range.to + 20, to: range.to + 30 }])).toEqual(found);
+    // The whole line, when asked for.
+    expect(referencesIn(state, [{ from: 0, to: doc.length }])).toHaveLength(3);
+  });
+
+  it('referencesIn reads a line of up to LONG_BLOCK units whole: a code span across the window edge changes nothing', () => {
+    // From 2,000 units before the reference, a reading would start inside the first code span and
+    // pair its closing backtick with the next span's opening one, hiding the reference.
+    const head = 'Avant `ranger la cabane` ';
+    const ref = '[Atelier du jeudi](steno:note/2)';
+    const at = REFERENCE_SCAN + head.indexOf('cabane');
+    const doc = head + 'z'.repeat(at - head.length) + ref + ' puis `arroser` ' + 'w'.repeat(380);
+    expect(doc.length).toBeGreaterThan(2_400);
+    expect(doc.length).toBeLessThanOrEqual(LONG_BLOCK);
+    const state = EditorState.create({ doc, extensions: [markdownLanguage] });
+    const found = referencesIn(state, [{ from: at + 1, to: at + 1 }]);
+    expect(found.map((r) => [r.from, r.ref])).toEqual([[at, { kind: 'note', target: '2' }]]);
+  });
+
+  it('referencesIn reads a huge line from its start, with code spans, within its first LONG_BLOCK units', () => {
+    // A code span from 100 to about 3,000 holds a reference: the core does not count it.
+    const code = '`' + 'c'.repeat(1_400) + ' [Dans le code](steno:note/1) ' + 'c'.repeat(1_400) + '`';
+    const doc = 'a'.repeat(100) + code + ' [Dehors](steno:note/2) ' + 'b'.repeat(50_000);
+    const state = EditorState.create({ doc, extensions: [markdownLanguage] });
+    const inCode = doc.indexOf('[Dans');
+    // The window around 2,600 would start at 600, inside the code span.
+    const found = referencesIn(state, [{ from: 2_600, to: 2_700 }]).map((r) => r.ref.target);
+    expect(found).toEqual(['2']);
+    expect(referencesIn(state, [{ from: inCode + 3, to: inCode + 3 }])).toEqual([expect.objectContaining({ ref: { kind: 'note', target: '2' } })]);
+  });
+
+  it('referencesIn finds every reference of a visible part of a huge line, wherever the window starts', () => {
+    const sentence =
+      'Relevé du **jardin** partagé, voir [Réunion de quartier](steno:meeting/m7) et [Liste](steno:note/12), puis `arroser`. ';
+    const doc = sentence.repeat(Math.ceil(300_000 / sentence.length));
+    const state = EditorState.create({ doc, extensions: [markdownLanguage] });
+    const all = [...doc.matchAll(/\[(?:Réunion de quartier|Liste)\]\(steno:[a-z]+\/[a-z0-9]+\)/g)].map((m) => m.index!);
+    // Every offset of one sentence, so some windows start inside `arroser`.
+    for (let o = 100_000; o < 100_000 + sentence.length; o++) {
+      const range = { from: o, to: o + 3_000 };
+      const want = all.filter((i) => i < range.to && i + 20 > range.from);
+      const got = referencesIn(state, [range]).map((r) => r.from);
+      for (const i of want) expect(got, `window at ${o}`).toContain(i);
+    }
+  });
+
   it('still refuses a label over 1000 bytes and accepts one of 1000', () => {
     const at = (n: number) => `[${'é'.repeat(n / 2)}](steno:note/1)`;
     expect(scanReferences(at(1_000))).toHaveLength(1);
@@ -271,6 +355,23 @@ describe('reference chips', () => {
     expect(firstLine(v)).toContain('steno:meeting/m1');
   });
 
+  it('opens a chip of a line over 2,000 units by click and by Mod-Enter, a code span across the window edge or not', async () => {
+    const head = 'Avant `ranger la cabane` ';
+    const at = REFERENCE_SCAN + head.indexOf('cabane');
+    const long = head + 'z'.repeat(at - head.length) + '[Ancien](steno:meeting/m1)' + ' puis `arroser` ' + 'w'.repeat(400);
+    const h = host();
+    const v = make(long, long.length, h);
+    v.dispatch({ effects: setResolved.of([MEETING]) });
+    mousedown(chip(v) as HTMLElement);
+    expect(h.open).toHaveBeenCalledWith(MEETING);
+    vi.mocked(h.open).mockClear();
+    v.dispatch({ selection: { anchor: at + 1 } });
+    await focus(v);
+    const mac = /Mac/.test(navigator.platform);
+    expect(runScopeHandlers(v, new KeyboardEvent('keydown', { key: 'Enter', metaKey: mac, ctrlKey: !mac }), 'editor')).toBe(true);
+    expect(h.open).toHaveBeenCalledWith(MEETING);
+  });
+
   it('opens with Mod-Enter at the cursor', async () => {
     const h = host();
     const v = make(doc, from, h);
@@ -317,6 +418,49 @@ describe('reference chips', () => {
   });
 });
 
+describe('chips refresh', () => {
+  const summary = (id: number): MemoSummary => ({
+    id, title: 'Atelier du jeudi', first_line: 'Voir Ancien ici', excerpt: '', project_id: null, confidential: false,
+    source: 'typed', tags: [], created_at: '2026-12-10T11:00:00+01:00', updated_at: '2026-12-10T11:20:00+01:00',
+  });
+  const emitMemos = (ev: MemosChanged) => {
+    for (const f of events.get('steno://memos') ?? []) f(ev);
+  };
+
+  it("chips are not refreshed for the note's own body save, but are for another note's change", async () => {
+    vi.useFakeTimers();
+    const resolve = vi.fn(async (links: LinkRef[]) => links.map((l) => resolved({ ...l, title: 'Point budget Cygne' })));
+    const target = document.createElement('div');
+    document.body.appendChild(target);
+    const c = mount(NoteEditor, {
+      target,
+      props: {
+        value: 'Voir [Ancien](steno:meeting/m1) ici',
+        label: 'Texte de la note',
+        placeholder: 'Écrire…',
+        onchange: () => {},
+        onblur: () => {},
+        references: { ...host({ resolve }), selfId: () => 1 },
+      },
+    });
+    await vi.advanceTimersByTimeAsync(200);
+    expect(resolve).toHaveBeenCalledTimes(1);
+    // The note's own body save.
+    emitMemos({ id: 1, change: 'body', memo: summary(1) });
+    await vi.advanceTimersByTimeAsync(200);
+    expect(resolve).toHaveBeenCalledTimes(1);
+    // Another note changed (it may be a cited one): the chips ask again.
+    emitMemos({ id: 2, change: 'meta', memo: summary(2) });
+    await vi.advanceTimersByTimeAsync(200);
+    expect(resolve).toHaveBeenCalledTimes(2);
+    // Several notes changed at once.
+    emitMemos({ id: null, change: 'meta', memo: null });
+    await vi.advanceTimersByTimeAsync(200);
+    expect(resolve).toHaveBeenCalledTimes(3);
+    await unmount(c);
+  });
+});
+
 describe('reference routes and labels', () => {
   it('routes each kind', () => {
     const cases: [ResolvedLink, string | null][] = [
@@ -336,10 +480,10 @@ describe('reference routes and labels', () => {
   });
 
   it('memoFirstLine shows labels, not addresses', () => {
-    expect(memoFirstLine({ body: '\n  Voir [Daily CYGNE](steno:meeting/m1) avec [Inès](steno:person/in%C3%A8s)\nsuite' })).toBe(
+    expect(memoFirstLine('\n  Voir [Daily CYGNE](steno:meeting/m1) avec [Inès](steno:person/in%C3%A8s)\nsuite')).toBe(
       'Voir Daily CYGNE avec Inès',
     );
-    expect(memoFirstLine({ body: '[a](https://exemple.org)' })).toBe('[a](https://exemple.org)');
+    expect(memoFirstLine('[a](https://exemple.org)')).toBe('[a](https://exemple.org)');
   });
 });
 

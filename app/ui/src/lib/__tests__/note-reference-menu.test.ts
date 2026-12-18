@@ -8,6 +8,7 @@ import { createNoteEditor } from '../editor/noteEditor';
 import { references, type ReferenceHost } from '../editor/references';
 import { noteAutocomplete } from '../editor/completion';
 import { referenceTrigger } from '../editor/referenceMenu';
+import { REFERENCE_SCAN, TRIGGER_SCAN } from '../editor/linkMatch';
 import type { LinkTarget, ResolvedLink } from '../types';
 
 const SIX = ['meeting', 'extract', 'person', 'project', 'action', 'decision'];
@@ -72,6 +73,18 @@ async function open(view: EditorView) {
 
 const labels = (view: EditorView) => currentCompletions(view.state).map((o) => o.label);
 
+/** Deletes `n` units before the cursor as Backspace does (`delete.backward`). */
+function backspace(view: EditorView, n: number) {
+  const at = view.state.selection.main.head;
+  view.dispatch({ changes: { from: at - n, to: at }, selection: { anchor: at - n }, userEvent: 'delete.backward' });
+}
+
+/** Types `text` at the cursor as the keyboard does (`input.type`). */
+function type(view: EditorView, text: string) {
+  const at = view.state.selection.main.head;
+  view.dispatch({ changes: { from: at, insert: text }, selection: { anchor: at + text.length }, userEvent: 'input.type' });
+}
+
 function trigger(doc: string, pos = doc.length) {
   const state = EditorState.create({ doc, extensions: [new LanguageSupport(markdownLanguage)] });
   return referenceTrigger(state, pos);
@@ -92,6 +105,32 @@ describe('referenceTrigger', () => {
     expect(trigger('`code @x` fin', 8)).toBeNull();
     expect(trigger('```\n@ines\n```', 9)).toBeNull();
     expect(trigger('[Voir @ines](steno:note/1)', 11)).toBeNull();
+  });
+
+  it('a [[ trigger is found at the end of a 1 MiB single line', () => {
+    const long = 'a'.repeat(1 << 20);
+    const doc = `${long} [[bud`;
+    const state = EditorState.create({ doc, extensions: [new LanguageSupport(markdownLanguage)] });
+    const slice = vi.spyOn(state, 'sliceDoc');
+    expect(referenceTrigger(state, doc.length)).toEqual({ mark: '[[', from: long.length + 1, query: 'bud' });
+    // Only a window around the cursor is read, never the whole line.
+    expect(Math.max(...slice.mock.results.map((r) => String(r.value).length))).toBeLessThanOrEqual(2 * REFERENCE_SCAN);
+    expect(trigger(`${long} @ines`)).toEqual({ mark: '@', from: long.length + 1, query: 'ines' });
+  });
+
+  it('an @ preceded by a letter is not a trigger, even far into a long line', () => {
+    const long = 'a'.repeat(100_000);
+    expect(trigger(`${long}x@ines`)).toBeNull();
+    expect(trigger(`${long} @ines`)).toEqual({ mark: '@', from: long.length + 1, query: 'ines' });
+    // A query of astral characters (60 at most, so up to 120 units) can put the @ first in the
+    // window read before the cursor, where `^` matches: the letter before it still counts. (V8
+    // stops this pattern near 62 units anyway; JavaScriptCore, the macOS app's engine, may not.)
+    const query = '😀'.repeat(21) + 'b'.repeat(21);
+    expect(1 + query.length).toBe(TRIGGER_SCAN);
+    expect(trigger(`${long}x@${query}`)).toBeNull();
+    // Inside an existing reference far into the line.
+    const ref = `${long} [Voir @ines](steno:note/1)`;
+    expect(trigger(ref, long.length + 11)).toBeNull();
   });
 });
 
@@ -296,6 +335,89 @@ describe('reference menu', () => {
     expect(view.hasFocus).toBe(true);
     await open(view);
     expect(h.find).toHaveBeenLastCalledWith('bud', ['note']);
+  });
+
+  it('typing one more letter after [[ does not ask the core again when the list was complete', async () => {
+    const h = host({
+      find: vi.fn(async () => [
+        target({ kind: 'note', target: '1', title: 'Point budget Cygne' }),
+        target({ kind: 'note', target: '2', title: 'Budget Nova' }),
+      ]),
+    });
+    const view = editor('[[budget', h);
+    await open(view);
+    expect(h.find).toHaveBeenCalledTimes(1);
+    expect(labels(view)).toEqual(['Point budget Cygne', 'Budget Nova', 'Créer la note « budget »']);
+    type(view, ' ');
+    type(view, 'c');
+    await tick();
+    expect(h.find).toHaveBeenCalledTimes(1);
+    expect(labels(view)).toEqual(['Point budget Cygne', 'Créer la note « budget c »']);
+    type(view, 'ygne');
+    await tick();
+    expect(h.find).toHaveBeenCalledTimes(1);
+    expect(labels(view)).toEqual(['Point budget Cygne', 'Créer la note « budget cygne »']);
+    // Back to a query that still extends the core's one: narrowed again from its answer.
+    backspace(view, 1);
+    await tick();
+    expect(h.find).toHaveBeenCalledTimes(1);
+    expect(labels(view)).toEqual(['Point budget Cygne', 'Créer la note « budget cygn »']);
+    // Shorter than the core's query: only the core knows.
+    backspace(view, 6);
+    await tick();
+    expect(h.find).toHaveBeenCalledTimes(2);
+    expect(h.find).toHaveBeenLastCalledWith('budge', ['note']);
+  });
+
+  it('offers creation in a narrowed list as in the core answer', async () => {
+    const h = host({
+      find: vi.fn(async () => [
+        target({ kind: 'note', target: '1', title: 'Budget Nova' }),
+        target({ kind: 'note', target: '2', title: 'Budget Nova 2' }),
+        target({ kind: 'note', target: '3', title: 'Budget Cygne' }),
+      ]),
+    });
+    const view = editor('[[budget', h);
+    await open(view);
+    type(view, ' nov');
+    await tick();
+    expect(labels(view)).toEqual(['Budget Nova', 'Budget Nova 2', 'Créer la note « budget nov »']);
+    // A note with exactly that title: no creation.
+    type(view, 'a');
+    await tick();
+    expect(h.find).toHaveBeenCalledTimes(1);
+    expect(labels(view)).toEqual(['Budget Nova', 'Budget Nova 2']);
+  });
+
+  it('asks the core again when its list was cut at the limit', async () => {
+    const many = Array.from({ length: 20 }, (_, i) => target({ kind: 'note', target: `${i + 1}`, title: `Budget ${i + 1}` }));
+    const h = host({ find: vi.fn(async () => many) });
+    const view = editor('[[budget', h);
+    await open(view);
+    type(view, ' 1');
+    await tick();
+    expect(h.find).toHaveBeenCalledTimes(2);
+    expect(h.find).toHaveBeenLastCalledWith('budget 1', ['note']);
+  });
+
+  it('narrows the answer of the filter in effect', async () => {
+    const h = host({
+      find: vi.fn(async (_query: string, kinds: string[]) =>
+        kinds.length === 1
+          ? [target({ kind: 'note', target: '1', title: 'Budget Cygne' })]
+          : [target({ kind: 'meeting', target: 'm1', title: 'Budget Cygne réunion' })],
+      ),
+    });
+    const view = editor('[[budget', h);
+    await open(view);
+    key(view, 'ArrowRight', { altKey: true });
+    await tick();
+    expect(h.find).toHaveBeenLastCalledWith('budget', SIX);
+    const calls = vi.mocked(h.find).mock.calls.length;
+    type(view, ' c');
+    await tick();
+    expect(h.find).toHaveBeenCalledTimes(calls);
+    expect(labels(view)).toEqual(['Budget Cygne réunion']);
   });
 
   it('slash and reference sources coexist', async () => {

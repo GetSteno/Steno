@@ -1,10 +1,11 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { undo } from '@codemirror/commands';
-import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
+import { ensureSyntaxTree, syntaxTree, syntaxTreeAvailable } from '@codemirror/language';
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
-import { EditorState } from '@codemirror/state';
-import type { EditorView } from '@codemirror/view';
+import { EditorState, type Extension } from '@codemirror/state';
+import { EditorView } from '@codemirror/view';
 import { createNoteEditor } from '../editor/noteEditor';
+import { LONG_BLOCK, SPLIT_MAX_LINES, noteMarkdown, parseToEnd, startsBlock } from '../editor/noteMarkdown';
 import { previewDecorations, SAFE_LINK } from '../editor/livePreview';
 
 let view: EditorView | undefined;
@@ -191,5 +192,339 @@ describe('live preview', () => {
     v.dispatch({ selection: { anchor: 4 } });
     expect(lines(v)[2].querySelector('hr')).toBeNull();
     expect(lines(v)[2].textContent).toBe('---');
+  });
+
+  it('decorating a 3 KB range of a 1 MiB document takes under 5 ms', () => {
+    // A made-up journal: headings, lists, tasks, links and references, repeated up to 1 MiB.
+    const block = [
+      '## Atelier du jeudi',
+      '',
+      'Notes **importantes** sur le *jardin partagé*, avec un [plan](https://exemple.test/plan).',
+      '- arroser les tomates',
+      '- [ ] commander du terreau',
+      '- [x] réparer la brouette',
+      'Voir [Réunion de quartier](steno:meeting/m7) et [Liste](steno:note/12).',
+      '> Une citation `en code` pour finir.',
+      '',
+    ].join('\n');
+    const parts: string[] = [];
+    let size = 0;
+    while (size < 1024 * 1024) {
+      parts.push(block);
+      size += block.length + 1;
+    }
+    let state = EditorState.create({ doc: parts.join('\n'), extensions: [markdown({ base: markdownLanguage })] });
+    expect(state.doc.length).toBeGreaterThanOrEqual(1024 * 1024);
+    ensureSyntaxTree(state, 503_000, 10_000);
+    state = state.update({}).state;
+
+    const runs: number[] = [];
+    for (let i = 0; i < 5; i++) {
+      const start = performance.now();
+      previewDecorations(state, [{ from: 500_000, to: 503_000 }]);
+      runs.push(performance.now() - start);
+    }
+    runs.sort((a, b) => a - b);
+    expect(runs[2]).toBeLessThan(5);
+  });
+
+  it('parses a long paragraph in blocks and leaves the tail of a very long line plain', () => {
+    const nodes = (doc: string, name: string) => {
+      const state = EditorState.create({ doc, extensions: [noteMarkdown] });
+      const tree = ensureSyntaxTree(state, doc.length, 10_000);
+      expect(tree).not.toBeNull();
+      const found: { from: number; to: number }[] = [];
+      tree!.iterate({ enter: (n) => void (n.name === name && found.push({ from: n.from, to: n.to })) });
+      return found;
+    };
+    // 2,000 lines without a blank one: one paragraph for CommonMark, cut in blocks here.
+    const lines = Array.from({ length: 2_000 }, (_, i) => `Relevé ${i} du carnet, avec du **gras** au milieu.`);
+    const many = lines.join('\n');
+    const paragraphs = nodes(many, 'Paragraph');
+    expect(paragraphs.length).toBeGreaterThan(20);
+    const linesOf = (p: { from: number; to: number }) => many.slice(p.from, p.to).split('\n').length;
+    expect(Math.max(...paragraphs.map(linesOf))).toBeLessThanOrEqual(SPLIT_MAX_LINES);
+    expect(nodes(many, 'StrongEmphasis')).toHaveLength(lines.length);
+    // A block ends where a line says so: a line break typed in the first block leaves the others.
+    const broken = many.replace('Relevé 3 du', 'Relevé 3\n du');
+    expect(nodes(broken, 'Paragraph').slice(-10)).toEqual(paragraphs.slice(-10).map((p) => ({ from: p.from + 1, to: p.to + 1 })));
+    // A short paragraph and a long table are untouched: one block each.
+    expect(nodes('un\ndeux\ntrois', 'Paragraph')).toEqual([{ from: 0, to: 13 }]);
+    const table = ['| Jour | Tâche |', '| --- | --- |', ...Array.from({ length: 300 }, (_, i) => `| ${i} | arroser le bac ${i} |`)].join('\n');
+    expect(nodes(table, 'Table')).toEqual([{ from: 0, to: table.length }]);
+    // One line: markup is read on its first LONG_BLOCK units only.
+    const one = '**début** ' + 'x'.repeat(LONG_BLOCK) + ' **fin**';
+    expect(nodes(one, 'StrongEmphasis')).toEqual([{ from: 0, to: 9 }]);
+  });
+
+  it('never cuts a paragraph where the line would start another block: same blocks as stock markdown', () => {
+    // Every node but paragraphs (a cut adds paragraphs, nothing else), as [name, from, to].
+    const blocks = (doc: string, lang: typeof noteMarkdown) => {
+      const state = EditorState.create({ doc, extensions: [lang] });
+      const out: string[] = [];
+      ensureSyntaxTree(state, doc.length, 10_000)!.iterate({
+        enter: (n) => void (n.name !== 'Paragraph' && out.push(`${n.name}@${n.from}-${n.to}`)),
+      });
+      return out;
+    };
+    const same = (doc: string) => expect(blocks(doc, noteMarkdown), doc.slice(-60)).toEqual(blocks(doc, markdownLanguage));
+    const x17 = Array.from({ length: 17 }, () => 'x').join('\n');
+    // Each of these lines would end the paragraph by its hash alone (`startsBlock`).
+    const after = (line: string, rest = '') => {
+      expect(startsBlock(line), line).toBe(true);
+      same(`${x17}\n${line}${rest}`);
+    };
+    after('<span data-n="6">', '\nUn **gras** et un [lien](https://exemple.org).');
+    after('<u title="t4">', '\nUn **gras** à la suite.');
+    for (const n of [28, 31]) after('='.repeat(n));
+    after('-'.repeat(26));
+    after('53. Point suivant');
+    after('[note35]: https://exemple.org');
+    after('- Point 9');
+    // Nor before a line that makes it a heading or a table's header.
+    const x16 = Array.from({ length: 16 }, () => 'x').join('\n');
+    for (const [line, next] of [
+      ['Ligne 5 du carnet', '================'],
+      ['Ligne 14 du carnet', '----------------'],
+      ['Ligne 16 | colonne', '--- | ---'],
+    ]) {
+      expect(startsBlock(line), line).toBe(true);
+      same(`${x16}\n${line}\n${next}\nUn **gras**`);
+    }
+    // At the 1,000-line cap too: lines that never start a block by themselves.
+    const filler = ['aa', 'ab', 'ac', 'ad', 'ae', 'af', 'ag', 'ah'].find((l) => !startsBlock(l))!;
+    const capped = Array.from({ length: SPLIT_MAX_LINES }, () => filler).join('\n');
+    same(`${capped}\n</u>\nUn **gras** et un [lien](https://exemple.org).`);
+    same(`${capped}\n6. Point suivant`);
+    // Tables, with and without outer pipes, at the top and in a quote, of rows that cut a paragraph.
+    const tasks = ['arroser', 'tailler', 'pailler', 'semer', 'récolter', 'désherber', 'rempoter'];
+    const rows = Array.from({ length: 300 }, (_, i) => `${i} | ${tasks[(i * 5) % 7]} le bac ${(i * 37) % 101}`);
+    expect(blocks(rows.join('\n'), noteMarkdown)).toEqual([`Document@0-${rows.join('\n').length}`]);
+    // Several rows would end a paragraph by their hash alone: only the table and pipe rules keep them.
+    expect(rows.filter((r) => startsBlock(r)).length).toBeGreaterThan(3);
+    for (const quote of ['', '> '])
+      for (const pipe of [false, true]) {
+        const row = (r: string) => quote + (pipe ? `| ${r} |` : r);
+        same([row('Jour | Tâche'), row('--- | ---'), ...rows.map(row)].join('\n'));
+      }
+    // A table may interrupt a paragraph whose first line has no pipe: no cut at a line with one.
+    expect(startsBlock('note 74 | détail')).toBe(true);
+    same([x16, 'note 74 | détail', 'suite', 'Jour | Tâche', '--- | ---', ...rows.slice(0, 20)].join('\n'));
+  });
+
+  it('cuts a long paragraph of lines that start with markup: bold names are parsed past LONG_BLOCK units', () => {
+    const lines = Array.from({ length: 2_000 }, (_, i) => `**Alice** : point ${i}, relire le planning des arrosages du jardin.`);
+    const doc = lines.join('\n');
+    expect(doc.length).toBeGreaterThan(4 * LONG_BLOCK);
+    const state = EditorState.create({ doc, extensions: [noteMarkdown] });
+    let bold = 0;
+    ensureSyntaxTree(state, doc.length, 10_000)!.iterate({ enter: (n) => void (n.name === 'StrongEmphasis' && bold++) });
+    expect(bold).toBe(lines.length);
+  });
+
+  for (const [where, at] of [
+    ['at its start', 200],
+    ['in its middle', 512 * 1024],
+    ['near its end', 1024 * 1024 - 300],
+  ] as const)
+    it(`a key or a line break typed ${where} in a parsed 1 MiB note without blank lines reparses in under 5 ms`, () => {
+      const lines: string[] = [];
+      for (let size = 0, i = 0; size < 1024 * 1024; i++) {
+        lines.push(`Relevé ${i} du carnet : arrosage, semis et outils du jardin partagé.`);
+        size += lines[i].length + 1;
+      }
+      let state = EditorState.create({ doc: lines.join('\n'), extensions: [noteMarkdown] });
+      expect(ensureSyntaxTree(state, state.doc.length, 10_000)).not.toBeNull();
+      state = state.update({}).state;
+      const runs: number[] = [];
+      for (let i = 0; i < 9; i++) {
+        const start = performance.now();
+        state = state.update({ changes: { from: at + i, insert: i % 3 === 1 ? '\n' : 'x' } }).state;
+        runs.push(performance.now() - start);
+        // Still complete: the next keys reuse it too.
+        expect(syntaxTree(state).length).toBe(state.doc.length);
+      }
+      runs.sort((a, b) => a - b);
+      expect(runs[4]).toBeLessThan(5);
+    });
+
+  // Seed 7: a note without blank lines. The others mix in blank lines and runs of list items after
+  // cut paragraphs, where the old tree is reused up to a blank line instead of a cut.
+  // A correctness fuzz, not a time budget: seed 7 takes about 4 s alone and 6 s on a loaded CI
+  // runner, past Vitest's default 5 s, so each seed gets room to finish.
+  const FUZZ_TIMEOUT_MS = 30_000;
+  for (const [seed0, mixed, edits] of [
+    [7, false, 600],
+    [3, true, 200],
+    [19, true, 200],
+    [101, true, 200],
+  ] as const)
+    it(`an incrementally parsed note always has the tree of a fresh parse (seed ${seed0})`, () => {
+      // A seeded pseudo-random walk of edits in a 60 KB note, with markup and lines that start
+      // blocks; after each, the tree reused across edits must equal a fresh one.
+      let seed: number = seed0;
+      // The high bits of a linear congruential generator: its low bits repeat with a short period.
+      const rand = (n: number) => Math.floor(((seed = (Math.imul(seed, 1_103_515_245) + 12_345) >>> 0) / 2 ** 32) * n);
+      const prose = ['Relevé', '**gras**', '*Note*', '`cmd`', 'texte', 'du jardin', '[a](steno:note/1)'];
+      const marks = ['| a |', '- point', '1. un', '> cité', '# titre', '===', '---', '<u>', '[x]: y', ''];
+      const word = () => (rand(30) ? prose[rand(prose.length)] : marks[rand(marks.length)]);
+      const line = () => [rand(24) ? prose[rand(prose.length)] : marks[rand(marks.length)], ...Array.from({ length: rand(6) }, word)].join(' ');
+      const lines: string[] = [];
+      for (let size = 0; size < 60_000; ) {
+        // Mixed: now and then a blank line, alone or around a run of list items.
+        if (mixed && rand(40) === 0) lines.push('', ...Array.from({ length: rand(30) }, (_, i) => `- point ${i} de la liste`), ...(rand(2) ? [''] : []));
+        size += lines[lines.push(line()) - 1].length + 1;
+      }
+      let state = EditorState.create({ doc: lines.join('\n'), extensions: [noteMarkdown] });
+      // Enough cuts for the edits to land after one: top-level paragraphs one line break apart.
+      let cuts = 0;
+      ensureSyntaxTree(state, state.doc.length, 10_000)!.topNode.cursor().iterate((n) => {
+        const prev = n.node.prevSibling;
+        if (n.name === 'Paragraph' && prev?.name === 'Paragraph' && n.from - prev.to <= 4) cuts++;
+        return n.name === 'Document';
+      });
+      expect(cuts).toBeGreaterThan(mixed ? 15 : 40);
+      if (mixed) expect(state.doc.toString()).toMatch(/\n\n- point 0 de la liste/);
+      const shape = (st: EditorState) => {
+        const out: string[] = [];
+        ensureSyntaxTree(st, st.doc.length, 10_000)!.iterate({ enter: (n) => void out.push(`${n.name}@${n.from}-${n.to}`) });
+        return out.join(' ');
+      };
+      /** The starts of the cut paragraphs in `st`'s (complete) tree. */
+      const cutStarts = (st: EditorState) => {
+        const out: number[] = [];
+        syntaxTree(st).topNode.cursor().iterate((n) => {
+          const prev = n.node.prevSibling;
+          if (n.name === 'Paragraph' && prev?.name === 'Paragraph' && /^[ \t]*\n[ \t]*$/.test(st.doc.sliceString(prev.to, n.from))) out.push(n.from);
+          return n.name === 'Document';
+        });
+        return out;
+      };
+      // Aimed at the line right after a cut line, which decided the cut with it: turned into a
+      // setext underline, a thematic break or a delimiter row, given a pipe, or pushed down by a
+      // line break. The edit then lies one line break after the cut: reusing the tree up to the
+      // cut would keep a cut a fresh parse no longer makes.
+      const aimed = ['===', '---', '| --- |', '|', '\n'];
+      for (let i = 0; i < edits; i++) {
+        let from = rand(state.doc.length);
+        let del = rand(4) === 0 ? Math.min(rand(40), state.doc.length - from) : 0;
+        let insert = ['x', '\n', ' | ', '\n- ', '**', '\n===', '', '\n\n'][rand(mixed ? 8 : 7)];
+        const starts = rand(3) === 0 ? cutStarts(state) : [];
+        if (starts.length) {
+          const next = state.doc.lineAt(starts[rand(starts.length)]).number + 1;
+          if (next <= state.doc.lines) {
+            const line = state.doc.line(next);
+            const kind = rand(aimed.length);
+            insert = aimed[kind];
+            from = line.from;
+            // The first three replace the line; a pipe or a line break is inserted at its start.
+            del = kind < 3 ? line.length : 0;
+          }
+        }
+        state = state.update({ changes: { from, to: from + del, insert } }).state;
+        const fresh = EditorState.create({ doc: state.doc, extensions: [noteMarkdown] });
+        expect(shape(state), `edit ${i} at ${from}`).toBe(shape(fresh));
+      }
+    }, FUZZ_TIMEOUT_MS);
+
+  it('a key typed after a blank line, a long list and a paragraph cut before them reparses about as fast as stock markdown', () => {
+    // A paragraph with cuts, a blank line, 12,000 list items (300 KB), a blank line, a short
+    // paragraph: the old tree is reused up to the last blank line, not up to the earlier cut.
+    // Compared with stock `@lezer/markdown` on the same document and keys, so the check does not
+    // depend on the speed of the machine (without the fix: 52 ms against 1.8 ms).
+    const prose = Array.from({ length: 400 }, (_, i) => `Relevé ${i} du carnet : arrosage, semis et outils du jardin partagé.`);
+    const items = Array.from({ length: 12_000 }, (_, i) => `- point ${i} de la liste`);
+    const doc = [...prose, '', ...items, '', 'Fin du carnet.'].join('\n');
+    const median = (extensions: Extension) => {
+      let state = EditorState.create({ doc, extensions });
+      expect(ensureSyntaxTree(state, state.doc.length, 10_000)).not.toBeNull();
+      state = state.update({}).state;
+      const runs: number[] = [];
+      let complete = true;
+      // The first keys warm the parser up and are not measured.
+      for (let i = 0; i < 12; i++) {
+        const start = performance.now();
+        state = state.update({ changes: { from: state.doc.length, insert: 'x' } }).state;
+        if (i >= 3) runs.push(performance.now() - start);
+        complete &&= syntaxTree(state).length === state.doc.length;
+      }
+      runs.sort((a, b) => a - b);
+      return { median: runs[4], complete };
+    };
+    const stock = median(markdown({ base: markdownLanguage })).median;
+    const { median: wrapper, complete } = median(noteMarkdown);
+    expect(wrapper, `wrapper ${wrapper} ms, stock ${stock} ms`).toBeLessThanOrEqual(2 * stock + 1);
+    // Still complete: the next keys reuse it too.
+    expect(complete).toBe(true);
+  });
+
+  it('decorating a 3 KB range of a 1 MiB single-line document takes under 5 ms', () => {
+    // One made-up line of sentences with references and markup, up to 1 MiB: nothing may read it whole.
+    const sentence =
+      'Relevé du **jardin** partagé, voir [Réunion de quartier](steno:meeting/m7) et [Liste](steno:note/12), puis `arroser`. ';
+    const doc = sentence.repeat(Math.ceil((1024 * 1024) / sentence.length));
+    let state = EditorState.create({ doc, extensions: [markdown({ base: markdownLanguage })] });
+    expect(state.doc.lines).toBe(1);
+    ensureSyntaxTree(state, 503_000, 10_000);
+    state = state.update({}).state;
+
+    const runs: number[] = [];
+    for (let i = 0; i < 5; i++) {
+      const start = performance.now();
+      previewDecorations(state, [{ from: 500_000, to: 503_000 }]);
+      runs.push(performance.now() - start);
+    }
+    runs.sort((a, b) => a - b);
+    expect(runs[2]).toBeLessThan(5);
+  });
+});
+
+describe('parseToEnd without requestIdleCallback (WebKit: macOS and Linux)', () => {
+  // A 300 KB note without blank lines: more than CodeMirror parses ahead of the visible part.
+  const doc = Array.from({ length: 4_400 }, (_, i) => `Relevé ${i} du carnet : arrosage, semis et outils du jardin partagé.`).join('\n');
+  let parent: HTMLElement;
+  const open = (withPlugin = true) => {
+    parent = document.createElement('div');
+    document.body.appendChild(parent);
+    return new EditorView({ state: EditorState.create({ doc, extensions: [noteMarkdown, ...(withPlugin ? [parseToEnd] : [])] }), parent });
+  };
+  /** Runs the timers a pause at a time, as the page would between slices, up to `limit` pauses. */
+  const idle = (v: EditorView, limit = 2_000) => {
+    for (let i = 0; i < limit && !syntaxTreeAvailable(v.state, v.state.doc.length); i++) vi.advanceTimersByTime(10);
+  };
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.stubGlobal('requestIdleCallback', undefined);
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  it('finishes the parse of a 300 KB note through setTimeout, then schedules nothing more', () => {
+    expect(doc.length).toBeGreaterThan(300_000);
+    expect(doc).not.toContain('\n\n');
+    // Without the plugin, CodeMirror stops short of the end.
+    const stock = open(false);
+    idle(stock, 200);
+    expect(syntaxTreeAvailable(stock.state, stock.state.doc.length)).toBe(false);
+    stock.destroy();
+    expect(vi.getTimerCount()).toBe(0);
+
+    const v = open();
+    expect(vi.getTimerCount()).toBeGreaterThan(0);
+    idle(v);
+    expect(syntaxTreeAvailable(v.state, v.state.doc.length)).toBe(true);
+    // The step that finds the tree complete schedules no other.
+    vi.advanceTimersByTime(1_000);
+    expect(vi.getTimerCount()).toBe(0);
+    v.destroy();
+  });
+
+  it('stops when the editor is destroyed', () => {
+    const v = open();
+    expect(vi.getTimerCount()).toBeGreaterThan(0);
+    v.destroy();
+    expect(vi.getTimerCount()).toBe(0);
   });
 });

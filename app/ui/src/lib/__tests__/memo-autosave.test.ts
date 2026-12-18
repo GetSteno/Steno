@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Memo, MemoSummary } from '../types';
-import { MemoAutosave, type MemoText } from '../memos';
+import { MemoAutosave, memoSaveDelay, type MemoText } from '../memos';
 
 // The save logic of the note editor, without the component: when it writes, what a reload may
 // change, and what leaving does.
@@ -19,6 +19,7 @@ const summary = (text: MemoText, id = 4): MemoSummary => {
 let text: MemoText;
 let io: {
   read: () => MemoText;
+  size: () => number;
   create: ReturnType<typeof vi.fn>;
   update: ReturnType<typeof vi.fn>;
   remove: ReturnType<typeof vi.fn>;
@@ -36,6 +37,7 @@ beforeEach(() => {
   text = { title: '', body: '' };
   io = {
     read: () => ({ ...text }),
+    size: () => text.body.length,
     create: vi.fn(async (x: MemoText) => memo(x, 9)),
     update: vi.fn(async (id: number, patch: Partial<MemoText>) => summary({ ...text, ...patch }, id)),
     remove: vi.fn(async () => null),
@@ -122,6 +124,57 @@ describe('MemoAutosave', () => {
     expect(s.merge({ title: 'Atelier v3', body: 'Autre texte' }, { title: false, body: false })).toEqual({ title: 'Atelier v3' });
   });
 
+  it('a partial reload changes only the fields it carries and keeps a pending one', () => {
+    const s = saver(memo({ title: 'Atelier', body: 'Texte' }));
+    text = { title: 'Atelier', body: 'Texte' };
+    // A newer body seen while the body had focus waits for the body to be left.
+    expect(s.merge({ title: 'Atelier', body: 'Autre texte' }, { title: false, body: true })).toEqual({});
+    // A title change alone (a `meta` event) leaves that pending body alone.
+    expect(s.merge({ title: 'Atelier v2' }, { title: false, body: true })).toEqual({ title: 'Atelier v2' });
+    text.title = 'Atelier v2';
+    expect(s.blurred('body')).toBe('Autre texte');
+  });
+
+  it('a value from elsewhere waiting for blur is dropped once the user saved that field', async () => {
+    const s = saver(memo({ title: 'Atelier', body: 'Texte' }));
+    text = { title: 'Atelier', body: 'Texte' };
+    // Changed elsewhere while the body had focus: waits for the body to be left.
+    expect(s.merge({ title: 'Atelier', body: 'Autre texte' }, { title: false, body: true })).toEqual({});
+    text = { title: 'Atelier', body: 'Texte xyz' };
+    s.typed();
+    await vi.advanceTimersByTimeAsync(400);
+    expect(io.update).toHaveBeenCalledWith(4, { body: 'Texte xyz' });
+    // What the user saved is newer: leaving the body keeps it.
+    expect(s.blurred('body')).toBeUndefined();
+  });
+
+  it('a creation drops any value waiting for blur', async () => {
+    const s = saver(null);
+    text = { title: '', body: '' };
+    s.merge({ title: 'Ailleurs' }, { title: true, body: false });
+    text = { title: 'Courses', body: 'a' };
+    s.typed();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(io.create).toHaveBeenCalledTimes(1);
+    expect(s.blurred('title')).toBeUndefined();
+  });
+
+  it('reports which fields each write stored', async () => {
+    const s = saver(null);
+    text = { title: '', body: 'a' };
+    s.typed();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(io.stored).toHaveBeenLastCalledWith(expect.objectContaining({ id: 9 }), true, ['title', 'body']);
+    text = { title: '', body: 'ab' };
+    s.typed();
+    await vi.advanceTimersByTimeAsync(400);
+    expect(io.stored).toHaveBeenLastCalledWith(expect.objectContaining({ id: 9 }), false, ['body']);
+    text = { title: 'Courses', body: 'ab' };
+    s.typed();
+    await vi.advanceTimersByTimeAsync(400);
+    expect(io.stored).toHaveBeenLastCalledWith(expect.objectContaining({ id: 9 }), false, ['title']);
+  });
+
   it('never writes an empty note, deletes it when left if the user emptied it', async () => {
     const s = saver(memo({ title: 'Atelier', body: 'Texte' }));
     text = { title: ' ', body: '' };
@@ -137,5 +190,45 @@ describe('MemoAutosave', () => {
     await s.leave();
     expect(io.create).not.toHaveBeenCalled();
     expect(io.remove).not.toHaveBeenCalled();
+  });
+
+  it('memoSaveDelay scales with size', () => {
+    expect([0, 99_999, 100_000, 300_000, 500_000, 2_000_000].map(memoSaveDelay)).toEqual([400, 400, 400, 950, 1500, 1500]);
+  });
+
+  it('a 600,000-character note is saved 1.5 s after the last key, not before', async () => {
+    const s = saver(memo({ title: 'Journal', body: 'a'.repeat(600_000) }));
+    text = { title: 'Journal', body: 'a'.repeat(600_000) + 'b' };
+    s.typed();
+    await vi.advanceTimersByTimeAsync(1400);
+    expect(io.update).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(io.update).toHaveBeenCalledWith(4, { body: text.body });
+  });
+
+  it('typing does not read the text until the save', async () => {
+    const s = saver(memo({ title: 'Atelier', body: 'Texte' }));
+    const read = vi.fn(() => ({ ...text }));
+    io.read = read;
+    for (let i = 0; i < 50; i++) {
+      text = { title: 'Atelier', body: 'Texte' + 'x'.repeat(i + 1) };
+      s.typed();
+    }
+    expect(read).toHaveBeenCalledTimes(0);
+    await vi.advanceTimersByTimeAsync(400);
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(io.update).toHaveBeenCalledWith(4, { body: 'Texte' + 'x'.repeat(50) });
+  });
+
+  it('leaving a large note within the delay saves it', async () => {
+    const s = saver(memo({ title: 'Journal', body: 'a'.repeat(600_000) }));
+    text = { title: 'Journal', body: 'a'.repeat(600_000) + ' fin' };
+    s.typed();
+    await vi.advanceTimersByTimeAsync(200);
+    expect(io.update).not.toHaveBeenCalled();
+    await s.leave();
+    expect(io.update).toHaveBeenCalledWith(4, { body: text.body });
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(io.update).toHaveBeenCalledTimes(1);
   });
 });

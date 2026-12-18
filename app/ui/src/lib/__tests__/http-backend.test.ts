@@ -204,6 +204,26 @@ describe('httpBackend', () => {
       expect(reconnected).toHaveBeenCalledTimes(2);
     });
 
+    it('makes the note lists read again: a bulk steno://memos event, only when someone listens', async () => {
+      setup();
+      const b = httpBackend();
+      const memos = vi.fn();
+      const unMemos = await b.listen('steno://memos', memos);
+      FakeES.last.fire('open');
+      await flush();
+      expect(memos).not.toHaveBeenCalled();
+      FakeES.last.fire('error');
+      FakeES.last.fire('open');
+      await flush();
+      // `id: null` is what every list and the open editor treat as "read again".
+      expect(memos).toHaveBeenCalledExactlyOnceWith({ id: null, change: 'meta', memo: null });
+      unMemos();
+      FakeES.last.fire('error');
+      FakeES.last.fire('open');
+      await flush();
+      expect(memos).toHaveBeenCalledOnce();
+    });
+
     it('only reads the state that someone listens to, and stops calling a removed hook', async () => {
       const { commands } = setup();
       const b = httpBackend();

@@ -1,12 +1,20 @@
 // Notes outside meetings (#1081): the fake backend behaves like the core, and the meetings screens
 // leave out the tags only notes use.
 import { describe, expect, it } from 'vitest';
-import type { Memo, MemoPage, SearchHit, TagCount } from '../types';
+import type { Memo, MemoPage, MemosChanged, SearchHit, TagCount } from '../types';
 import { createMockBackend } from '../mock';
 import { api } from '../api';
 import { meetingTags } from '../tags';
 
 const fresh = () => createMockBackend();
+/** The test helpers of the last backend created (`window.__stenoMock`). */
+type Helpers = {
+  seedMemos(n: number, opts?: { bigBytes?: number; bigSingleLine?: boolean }): { bigId: number | null };
+  resetCounts(): void;
+  responseBytes(): number;
+  callCount(cmd: string): number;
+};
+const helpers = () => (window as unknown as { __stenoMock: Helpers }).__stenoMock;
 const refuses = async (p: Promise<unknown>) => {
   try {
     await p;
@@ -127,6 +135,50 @@ describe('mock memos', () => {
     await b.invoke('set_memo_tags', { id: m.id, tags: ['idée'] });
     const md = await b.invoke<string>('export_memo', { id: m.id });
     expect(md).toMatch(/^# Plan\n\nProjet : .+ · #idée\n\nUn\nDeux\n$/);
+  });
+
+  it('seedMemos adds the notes in one event and responseBytes counts answers', async () => {
+    const b = fresh();
+    const mock = helpers();
+    const before = (await b.invoke<MemoPage>('list_memo_summaries', { filter: { limit: 50 } })).total;
+    const events: MemosChanged[] = [];
+    await b.listen('steno://memos', (e) => events.push(e));
+    const { bigId } = mock.seedMemos(100, { bigBytes: 1_048_576 });
+    expect((await b.invoke<MemoPage>('list_memo_summaries', { filter: { limit: 50 } })).total).toBe(before + 101);
+    expect(events).toEqual([{ id: null, change: 'meta', memo: null }]);
+    // The big note is exactly that size in bytes, the most recent, and on many lines.
+    const big = await b.invoke<Memo>('get_memo', { id: bigId });
+    expect(new TextEncoder().encode(big.body).length).toBe(1_048_576);
+    expect(big.body.split('\n').length).toBeGreaterThan(1_000);
+    expect((await b.invoke<MemoPage>('list_memo_summaries', { filter: { limit: 1 } })).memos[0].id).toBe(bigId);
+    // The others: about 4 KB, three references each, some untitled, some in a project.
+    const all = await b.invoke<Memo[]>('list_memos');
+    const seeded = all.filter((m) => m.id !== bigId && m.id > 4);
+    expect(seeded).toHaveLength(100);
+    expect(seeded.every((m) => m.body.length > 3_500 && m.body.length < 4_500)).toBe(true);
+    expect(seeded.every((m) => (m.body.match(/\]\(steno:/g) ?? []).length === 3)).toBe(true);
+    expect(seeded.filter((m) => !m.title)).toHaveLength(20);
+    expect(seeded.filter((m) => m.project_id !== null)).toHaveLength(30);
+    expect(seeded.some((m) => m.confidential)).toBe(false);
+
+    mock.resetCounts();
+    expect(mock.responseBytes()).toBe(0);
+    expect(mock.callCount('list_memo_summaries')).toBe(0);
+    await b.invoke('list_memo_summaries', { filter: { limit: 50 } });
+    expect(mock.callCount('list_memo_summaries')).toBe(1);
+    expect(mock.responseBytes()).toBeGreaterThan(0);
+    expect(mock.responseBytes()).toBeLessThan(100_000);
+  });
+
+  it('seedMemos can make the big note a single line, and without it adds no big note', async () => {
+    fresh();
+    const mock = helpers();
+    expect(mock.seedMemos(3)).toEqual({ bigId: null });
+    const b = fresh();
+    const { bigId } = helpers().seedMemos(0, { bigBytes: 200_000, bigSingleLine: true });
+    const big = await b.invoke<Memo>('get_memo', { id: bigId });
+    expect(big.body).not.toContain('\n');
+    expect(new TextEncoder().encode(big.body).length).toBe(200_000);
   });
 
   it('api.updateMemo: null removes the project, other patches leave it', async () => {

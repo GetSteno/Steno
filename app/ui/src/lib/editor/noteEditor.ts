@@ -5,14 +5,16 @@ import { Compartment, EditorState, Transaction, type Extension } from '@codemirr
 import { Decoration, EditorView, ViewPlugin, WidgetType, keymap, type DecorationSet } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap, indentLess, indentMore } from '@codemirror/commands';
 import { LanguageSupport } from '@codemirror/language';
-import { markdownKeymap, markdownLanguage, pasteURLAsLink } from '@codemirror/lang-markdown';
+import { markdownKeymap, pasteURLAsLink } from '@codemirror/lang-markdown';
 import { livePreview } from './livePreview';
+import { noteMarkdown, parseToEnd } from './noteMarkdown';
 
 export type NoteEditorOptions = {
   doc: string;
   label: string;
   placeholder: string;
-  onChange: (text: string) => void;
+  /** The text changed. It is not passed: serializing a large note at every key costs too much (read `state.doc` when needed). */
+  onChange: () => void;
   onBlur: () => void;
   openLink: (url: string) => void;
   extensions?: Extension[];
@@ -143,7 +145,7 @@ export function createNoteEditor(parent: HTMLElement, o: NoteEditorOptions): Edi
       doc: o.doc,
       extensions: [
         // Not `markdown()`: it pulls the HTML, CSS and JavaScript grammars into the bundle.
-        new LanguageSupport(markdownLanguage, [pasteURLAsLink]),
+        new LanguageSupport(noteMarkdown, [pasteURLAsLink, parseToEnd]),
         historyCompartment.of(history()),
         keymap.of([
           ...markdownKeymap,
@@ -158,7 +160,7 @@ export function createNoteEditor(parent: HTMLElement, o: NoteEditorOptions): Edi
         theme,
         livePreview(o.openLink),
         EditorView.updateListener.of((u) => {
-          if (u.docChanged && !silent.has(u.view)) o.onChange(u.state.doc.toString());
+          if (u.docChanged && !silent.has(u.view)) o.onChange();
         }),
         EditorView.domEventHandlers({
           blur: () => {

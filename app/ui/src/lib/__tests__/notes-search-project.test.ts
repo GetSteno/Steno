@@ -1,6 +1,6 @@
 import { flushSync, mount, tick, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Memo, ProjectDetail, SearchHit } from '../types';
+import type { MemoPage, MemoSummary, ProjectDetail, SearchHit } from '../types';
 import { router } from '../router.svelte';
 import { projects } from '../projects.svelte';
 import Search from '../../routes/Search.svelte';
@@ -8,11 +8,12 @@ import ProjectPage from '../../routes/ProjectDetail.svelte';
 import Notes from '../../routes/Notes.svelte';
 
 // Notes in the Search page (one « Notes » group, links to the note) and in the project page
-// (a Notes tab listing the project's notes only, reloaded on `steno://memos`).
+// (a Notes tab listing the project's notes only, patched or reloaded on `steno://memos`).
 
 const mocks = vi.hoisted(() => ({
   search: vi.fn(),
   listMemos: vi.fn(),
+  listMemoSummaries: vi.fn(),
   getProject: vi.fn(),
   createMemo: vi.fn(),
   confirm: vi.fn(),
@@ -51,16 +52,18 @@ async function settle(ms = 0) {
   }
   await tick();
 }
-const memo = (id: number, title: string, extra: Partial<Memo> = {}): Memo => ({
-  id, title, body: '', project_id: 7, confidential: false, source: 'typed', tags: [],
+const memo = (id: number, title: string, extra: Partial<MemoSummary> = {}): MemoSummary => ({
+  id, title, first_line: '', excerpt: '', project_id: 7, confidential: false, source: 'typed', tags: [],
   created_at: '2026-12-10T11:00:00+01:00', updated_at: '2026-12-10T11:20:00+01:00', ...extra,
 });
+/** A last page of `list_memo_summaries`; `total` counts every page. */
+const page = (memos: MemoSummary[], total = memos.length): MemoPage => ({ memos, next: null, total });
 
 beforeEach(() => {
   target = document.createElement('div');
   document.body.appendChild(target);
   mocks.handlers.clear();
-  for (const m of [mocks.search, mocks.listMemos, mocks.getProject, mocks.createMemo]) m.mockReset();
+  for (const m of [mocks.search, mocks.listMemos, mocks.listMemoSummaries, mocks.getProject, mocks.createMemo]) m.mockReset();
   projects.list = [{ id: 7, name: 'Synthetic Nova', archived: false }] as never;
   projects.loaded = true;
 });
@@ -125,15 +128,23 @@ describe('Project deletion dialog', () => {
   });
 
   it('says the project\'s notes stay, without a project, when it has some', async () => {
-    mocks.listMemos.mockResolvedValue([memo(1, 'Pistes export'), memo(2, 'Point individuel')]);
+    mocks.listMemoSummaries.mockResolvedValue(page([memo(1, 'Pistes export'), memo(2, 'Point individuel')]));
     await deleteFromMenu('Supprimer le projet et ses réunions…');
     const asked = mocks.confirm.mock.calls[0][0] as { message: string };
     expect(asked.message).toContain('notes de réunion');
     expect(asked.message).toContain('Ses 2 notes restent dans Sténo, sans projet.');
   });
 
+  it('counts all the project\'s notes, not only the page loaded', async () => {
+    mocks.listMemoSummaries.mockResolvedValue(page([memo(1, 'Pistes export'), memo(2, 'Point individuel')], 130));
+    await deleteFromMenu('Supprimer le projet');
+    const asked = mocks.confirm.mock.calls[0][0] as { message: string };
+    expect(asked.message).toContain('Ses 130 notes restent dans Sténo, sans projet.');
+    expect(target.querySelector('#ptab-notes .cnt')?.textContent).toBe('130');
+  });
+
   it('says nothing of notes when the project has none', async () => {
-    mocks.listMemos.mockResolvedValue([]);
+    mocks.listMemoSummaries.mockResolvedValue(page([]));
     await deleteFromMenu('Supprimer le projet');
     const asked = mocks.confirm.mock.calls[0][0] as { message: string };
     expect(asked.message).toBe('Le contexte et les documents du projet sont supprimés.');
@@ -151,10 +162,11 @@ describe('Project Notes tab', () => {
   });
 
   it('asks for this project\'s notes and lists them, with the lock on a confidential one', async () => {
-    mocks.listMemos.mockResolvedValue([memo(1, 'Pistes export'), memo(2, 'Point individuel', { confidential: true })]);
+    mocks.listMemoSummaries.mockResolvedValue(page([memo(1, 'Pistes export'), memo(2, 'Point individuel', { confidential: true })]));
     open();
     await settle();
-    expect(mocks.listMemos).toHaveBeenCalledWith({ projectId: 7 });
+    expect(mocks.listMemoSummaries).toHaveBeenCalledWith({ projectId: 7, limit: 100 });
+    expect(mocks.listMemos).not.toHaveBeenCalled();
     const rows = [...target.querySelectorAll<HTMLAnchorElement>('a.nrow')];
     expect(rows.map((a) => a.getAttribute('href'))).toEqual(['#/notes/1', '#/notes/2']);
     expect(rows[0].textContent).toContain('Pistes export');
@@ -163,7 +175,7 @@ describe('Project Notes tab', () => {
   });
 
   it('says so when the project has no note, and offers « Nouvelle note » for this project', async () => {
-    mocks.listMemos.mockResolvedValue([]);
+    mocks.listMemoSummaries.mockResolvedValue(page([]));
     open();
     await settle();
     expect(target.textContent).toContain('Aucune note dans ce projet.');
@@ -173,22 +185,23 @@ describe('Project Notes tab', () => {
   });
 
   it('reloads once on a burst of steno://memos events', async () => {
-    mocks.listMemos.mockResolvedValue([]);
+    mocks.listMemoSummaries.mockResolvedValue(page([]));
     open();
     await settle();
-    mocks.listMemos.mockClear();
-    mocks.listMemos.mockResolvedValue([memo(3, 'Nouvelle piste')]);
-    for (let i = 0; i < 3; i++) for (const f of mocks.handlers.get('steno://memos') ?? []) f(null);
+    mocks.listMemoSummaries.mockClear();
+    mocks.listMemoSummaries.mockResolvedValue(page([memo(3, 'Nouvelle piste')]));
+    // Several notes changed at once (`id: null`): the tab reads its notes again.
+    for (let i = 0; i < 3; i++) for (const f of mocks.handlers.get('steno://memos') ?? []) f({ id: null, change: 'meta', memo: null });
     await settle(400);
-    expect(mocks.listMemos).toHaveBeenCalledTimes(1);
+    expect(mocks.listMemoSummaries).toHaveBeenCalledTimes(1);
     expect(target.textContent).toContain('Nouvelle piste');
   });
 });
 
 describe('« Nouvelle note » from a project', () => {
   async function newNote(project: string) {
-    mocks.listMemos.mockResolvedValue([]);
-    mocks.createMemo.mockImplementation(async (i: { projectId?: number | null }) => memo(9, 'Idée', { project_id: i.projectId ?? null }));
+    mocks.listMemoSummaries.mockResolvedValue(page([]));
+    mocks.createMemo.mockImplementation(async (i: { projectId?: number | null }) => ({ ...memo(9, 'Idée', { project_id: i.projectId ?? null }), body: '' }));
     projects.list = [
       { id: 7, name: 'Synthetic Nova', archived: false },
       { id: 8, name: 'Old Nova', archived: true },

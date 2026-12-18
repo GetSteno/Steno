@@ -1,14 +1,15 @@
 // Notes outside meetings (#1081): what the list shows for a note.
 import { t } from './i18n.svelte';
 import { referenceText } from './references';
-import type { Memo, MemoSummary, SearchHit } from './types';
+import type { Memo, MemoSummary, MemosChanged, SearchHit } from './types';
 
 /**
- * First line of the body that holds text, trimmed, with its references shown as their labels;
- * `''` when there is none.
+ * First line of a body that holds text, trimmed, with its references shown as their labels;
+ * `''` when there is none. Only for the editor's own label: a list reads `first_line` from the
+ * note's summary.
  */
-export function memoFirstLine(m: Pick<Memo, 'body'>): string {
-  for (const line of m.body.split('\n')) {
+export function memoFirstLine(body: string): string {
+  for (const line of body.split('\n')) {
     const text = referenceText(line).trim();
     if (text) return text;
   }
@@ -16,10 +17,10 @@ export function memoFirstLine(m: Pick<Memo, 'body'>): string {
 }
 
 /** What names a note in a list: its title, else its first line, else its creation date. */
-export function memoLabel(m: Pick<Memo, 'title' | 'body' | 'created_at'>, lang: string): string {
+export function memoLabel(m: Pick<MemoSummary, 'title' | 'first_line' | 'created_at'>, lang: string): string {
   const title = m.title.trim();
   if (title) return title;
-  const line = memoFirstLine(m);
+  const line = m.first_line.trim();
   if (line) return line;
   const d = new Date(m.created_at);
   if (!Number.isFinite(d.getTime())) return m.created_at;
@@ -37,27 +38,18 @@ function plainLine(line: string): string {
 }
 
 /**
- * The second line of text of a note, for a list: the first one when the note has a title (the
- * label is then the title), as plain text, cut at `max` characters with `…`. Empty for a
- * confidential note: its body is never shown in a list.
+ * The second line of text of a note, for a list: its first line when the note has a title (the
+ * label is then the title), its next one otherwise, as plain text, cut at `max` characters with
+ * `…`. Empty for a confidential note: its text is never shown in a list.
  */
-export function memoExcerpt(m: Pick<Memo, 'title' | 'body' | 'confidential'>, max = 80): string {
+export function memoExcerpt(m: Pick<MemoSummary, 'title' | 'first_line' | 'excerpt' | 'confidential'>, max = 80): string {
   if (m.confidential) return '';
-  let skip = m.title.trim() ? 0 : 1;
-  for (const line of m.body.split('\n')) {
-    const text = plainLine(line);
-    if (!text) continue;
-    if (skip > 0) {
-      skip--;
-      continue;
-    }
-    return text.length > max ? text.slice(0, max) + '…' : text;
-  }
-  return '';
+  const text = plainLine(m.title.trim() ? m.first_line : m.excerpt);
+  return text.length > max ? text.slice(0, max) + '…' : text;
 }
 
-/** What names a note in a mixed list: [`memoLabel`], but an untitled confidential note never gives its body. */
-export function memoListLabel(m: Pick<Memo, 'title' | 'body' | 'created_at' | 'confidential'>, lang: string): string {
+/** What names a note in a mixed list: [`memoLabel`], but an untitled confidential note never gives its text. */
+export function memoListLabel(m: Pick<MemoSummary, 'title' | 'first_line' | 'created_at' | 'confidential'>, lang: string): string {
   if (m.confidential && !m.title.trim()) return t('Note confidentielle');
   return memoLabel(m, lang);
 }
@@ -68,16 +60,77 @@ export function memoListLabel(m: Pick<Memo, 'title' | 'body' | 'created_at' | 'c
  * else its date (`started_at`: when the note was last changed).
  */
 export function memoHitLabel(h: Pick<SearchHit, 'title' | 'snippet' | 'started_at'>, lang: string): string {
-  return memoLabel({ title: h.title ?? '', body: h.snippet.replace(/^\s*(…|\.\.\.)/, ''), created_at: h.started_at }, lang);
+  return memoLabel({ title: h.title ?? '', first_line: memoFirstLine(h.snippet.replace(/^\s*(…|\.\.\.)/, '')), created_at: h.started_at }, lang);
+}
+
+export type MemoListOrder = 'recent' | 'fixed';
+
+/** `recent` order: most recently updated first, then the highest id (as `list_memo_summaries`). */
+const recentFirst = (a: MemoSummary, b: MemoSummary) =>
+  a.updated_at < b.updated_at ? 1 : a.updated_at > b.updated_at ? -1 : b.id - a.id;
+
+/**
+ * The list after one `steno://memos` event, or `null` when the caller must fetch again: the event
+ * names no note, or a row left a list that was full at `limit`. `recent`: by (updated_at, id) desc,
+ * a row sorting after the last one is left for a later page unless `complete`. `fixed`: rows are
+ * only replaced or removed, never inserted or moved (search results).
+ */
+export function applyMemoChange(
+  list: readonly MemoSummary[],
+  ev: MemosChanged,
+  opts: { keep?: (m: MemoSummary) => boolean; order?: MemoListOrder; complete?: boolean; limit?: number } = {},
+): MemoSummary[] | null {
+  const { keep = () => true, order = 'recent', complete = false, limit } = opts;
+  if (ev.id === null) return null;
+  const memo = ev.change === 'deleted' ? null : ev.memo;
+  // A change without the note as stored now: nothing to patch with.
+  if (ev.change !== 'deleted' && !memo) return null;
+  const at = list.findIndex((m) => m.id === ev.id);
+  const full = limit !== undefined && list.length >= limit;
+  if (!memo || !keep(memo)) {
+    if (at < 0) return [...list];
+    // The row that would come next is not loaded: only the core knows it.
+    if (full) return null;
+    return list.filter((_, i) => i !== at);
+  }
+  if (order === 'fixed') {
+    if (at < 0) return [...list];
+    const out = [...list];
+    out[at] = memo;
+    return out;
+  }
+  const rest = at < 0 ? [...list] : list.filter((_, i) => i !== at);
+  const before = rest.findIndex((m) => recentFirst(memo, m) < 0);
+  if (before >= 0) rest.splice(before, 0, memo);
+  else if (complete) rest.push(memo);
+  // Sorting after every loaded row: it belongs to a later page. Moved there from a full list, the
+  // row that takes its place is not loaded.
+  else if (at >= 0 && full) return null;
+  return limit === undefined ? rest : rest.slice(0, limit);
 }
 
 /** What the user types in a note: its title and its body. */
 export type MemoText = { title: string; body: string };
 export type MemoField = keyof MemoText;
-const FIELDS: MemoField[] = ['title', 'body'];
+const FIELDS: readonly MemoField[] = ['title', 'body'];
 
 /** Wait after the last key before a note is saved, as for the meeting notepad. */
 export const MEMO_SAVE_AFTER_MS = 400;
+/** The longest wait, for a note of [`MEMO_SAVE_SLOW_FROM`] characters or more. */
+const MEMO_SAVE_AFTER_MAX_MS = 1500;
+/** Below this size a note waits [`MEMO_SAVE_AFTER_MS`]. */
+const MEMO_SAVE_SLOW_AFTER = 100_000;
+const MEMO_SAVE_SLOW_FROM = 500_000;
+
+/**
+ * Wait after the last key before a note of `chars` characters is saved: [`MEMO_SAVE_AFTER_MS`]
+ * below 100,000 characters, 1.5 s from 500,000, linear in between. Each save of a large note
+ * serializes and sends all of it: a pause in typing is worth waiting a little longer for.
+ */
+export function memoSaveDelay(chars: number): number {
+  const at = Math.min(Math.max((chars - MEMO_SAVE_SLOW_AFTER) / (MEMO_SAVE_SLOW_FROM - MEMO_SAVE_SLOW_AFTER), 0), 1);
+  return Math.round(MEMO_SAVE_AFTER_MS + at * (MEMO_SAVE_AFTER_MAX_MS - MEMO_SAVE_AFTER_MS));
+}
 
 /** A note with neither a title nor a body (white space aside): the core refuses to create one. */
 export const blankMemo = (x: MemoText) => !x.title.trim() && !x.body.trim();
@@ -90,13 +143,18 @@ export type MemoMeta = Omit<MemoSummary, 'first_line' | 'excerpt'>;
 
 /** What the note editor gives [`MemoAutosave`]: its fields, the API, and where results go. */
 export type MemoAutosaveIo = {
-  /** The text in the editor now. */
+  /** The text in the editor now. Costly for a large note: read only when it is needed, never per key. */
   read: () => MemoText;
+  /** The size of the body now, in characters, without serializing it (the title is ignored). */
+  size: () => number;
   create: (text: MemoText) => Promise<Memo>;
   update: (id: number, patch: Partial<MemoText>) => Promise<MemoSummary>;
   remove: (id: number) => Promise<unknown>;
-  /** A write went through: the note as stored now (without its text); `created` for the write that created it. */
-  stored: (m: MemoMeta, created: boolean) => void;
+  /**
+   * A write went through: the note as stored now (without its text); `created` for the write that
+   * created it; `fields`, the text fields it wrote.
+   */
+  stored: (m: MemoMeta, created: boolean, fields: readonly MemoField[]) => void;
   failed: (e: unknown) => void;
 };
 
@@ -107,10 +165,10 @@ export type MemoAutosaveIo = {
  *
  * - A new note (`creates`) is created at the first character that is not white space; the text
  *   typed meanwhile is written once the core has answered. After a failed creation, it is tried
- *   again like any save, [`MEMO_SAVE_AFTER_MS`] after the last change: not at every key, each
- *   failure being reported.
- * - The text is written [`MEMO_SAVE_AFTER_MS`] after the last change ([`typed`]), when a field is
- *   left and when the editor is ([`save`], [`leave`]); only the fields that changed are sent.
+ *   again like any save, after the usual wait: not at every key, each failure being reported.
+ * - The text is written [`memoSaveDelay`] after the last change ([`typed`]: 400 ms, up to 1.5 s
+ *   for a large note), when a field is left and when the editor is ([`save`], [`leave`]); only
+ *   the fields that changed are sent. A key reads the text only for a note not created yet.
  * - A note is never written empty. One the user emptied is deleted when the editor is left.
  * - A reload ([`merge`]) changes a field only when it has no unsaved change and no focus; the
  *   value for a focused field waits until it is left ([`blurred`]).
@@ -156,7 +214,7 @@ export class MemoAutosave {
       void this.save();
       return;
     }
-    this.timer = setTimeout(() => void this.save(), MEMO_SAVE_AFTER_MS);
+    this.timer = setTimeout(() => void this.save(), memoSaveDelay(this.io.size()));
   }
 
   /** Writes the text now (after the writes already queued), if it changed. */
@@ -198,18 +256,21 @@ export class MemoAutosave {
   }
 
   /**
-   * The note read again from the core: the fields it may change now, with their new value. A
+   * The note read again from the core, or the fields an event carries (a `meta` event: the title):
+   * the fields it may change now, with their new value. Only the fields given are looked at. A
    * field with an unsaved change keeps it (written later over the core's copy); a focused one
    * keeps its text until it is left.
    */
-  merge(server: MemoText, focused: Record<MemoField, boolean>): Partial<MemoText> {
+  merge(server: Partial<MemoText>, focused: Record<MemoField, boolean>): Partial<MemoText> {
     const local = this.io.read();
     const set: Partial<MemoText> = {};
     for (const f of FIELDS) {
+      const value = server[f];
+      if (value === undefined) continue;
       delete this.later[f];
-      if (local[f] !== this.saved[f] || server[f] === this.saved[f]) continue;
-      if (focused[f]) this.later[f] = server[f];
-      else set[f] = this.saved[f] = server[f];
+      if (local[f] !== this.saved[f] || value === this.saved[f]) continue;
+      if (focused[f]) this.later[f] = value;
+      else set[f] = this.saved[f] = value;
     }
     return set;
   }
@@ -240,16 +301,21 @@ export class MemoAutosave {
         this.createFailed = false;
         this.id = m.id;
         this.saved = text;
-        this.io.stored(m, true);
+        // What the user wrote is now the newest version: nothing from elsewhere waits for a blur.
+        this.later = {};
+        this.io.stored(m, true, FIELDS);
         // What was typed while the core was creating it.
         return await this.write();
       }
       const patch: Partial<MemoText> = {};
-      for (const f of FIELDS) if (text[f] !== this.saved[f]) patch[f] = text[f];
-      if (!Object.keys(patch).length) return;
+      const fields = FIELDS.filter((f) => text[f] !== this.saved[f]);
+      if (!fields.length) return;
+      for (const f of fields) patch[f] = text[f];
       const m = await this.io.update(this.id, patch);
       Object.assign(this.saved, patch);
-      this.io.stored(m, false);
+      // A value from elsewhere waiting for these fields to be left is older than this write.
+      for (const f of fields) delete this.later[f];
+      this.io.stored(m, false, fields);
     } catch (e) {
       this.io.failed(e);
     }

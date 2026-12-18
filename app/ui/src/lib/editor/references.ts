@@ -16,15 +16,20 @@ import { ICON_PATHS } from '../components/Icon.svelte';
 import { locale, t } from '../i18n.svelte';
 import { toast, toastError } from '../ui.svelte';
 import { refKey, scanLine, scanReferences, titleLabel, type ScannedReference } from '../references';
+import { REFERENCE_SCAN } from './linkMatch';
+import { LONG_BLOCK } from './noteMarkdown';
 import type { LinkKind, LinkRef, LinkTarget, ResolvedLink } from '../types';
 
 /** What the editor asks of the screen that hosts it. */
 export type ReferenceHost = {
   resolve(links: LinkRef[]): Promise<ResolvedLink[]>;
+  /** The core's targets, in its order: at most `FIND_LIMIT`, and fewer only when there is no other match. */
   find(query: string, kinds: LinkKind[]): Promise<LinkTarget[]>;
   createNote(title: string): Promise<number | null>;
   open(r: ResolvedLink): void;
   picked(t: LinkTarget): void;
+  /** The note being edited, `null` while it is not created yet: its own body saves leave the chips alone. */
+  selfId?: () => number | null;
 };
 
 /** Wait after a change before the visible references are resolved. */
@@ -55,15 +60,25 @@ export function referencesChanged(u: ViewUpdate): boolean {
 }
 
 /**
- * The references of the lines touched by `ranges`, in document order, outside fenced code
- * (read from the syntax tree). Each line goes through the same scanner as the core's, so a chip
- * shows exactly where the core counts a reference.
+ * The references around `ranges`, in document order, outside fenced code (read from the syntax
+ * tree). Each line goes through the same scanner as the core's, so a chip shows exactly where the
+ * core counts a reference. A line of up to `LONG_BLOCK` units is read whole. A longer one is read
+ * within `REFERENCE_SCAN` of the ranges only, so a 1 MiB line stays cheap: a reference is shorter
+ * than that, so one with any part inside a range is found. Within its first `LONG_BLOCK` units the
+ * reading starts at the line's start, with code spans; past them its backticks read as plain text,
+ * as the live preview shows that tail (`LongBlockTail`), since a code span may open before.
  */
 export function referencesIn(state: EditorState, ranges: readonly { from: number; to: number }[]): ScannedReference[] {
   const doc = state.doc;
   const tree = syntaxTree(state);
   const out: ScannedReference[] = [];
-  let last = 0;
+  // The part of a line still to read: windows of the same line that meet are read once.
+  let pending: { line: number; from: number; to: number; whole: boolean } | null = null;
+  const flush = () => {
+    if (!pending) return;
+    for (const ref of scanLine(state.sliceDoc(pending.from, pending.to), pending.from, pending.whole)) out.push(ref);
+    pending = null;
+  };
   for (const r of ranges) {
     const fences: { from: number; to: number }[] = [];
     tree.iterate({
@@ -78,13 +93,21 @@ export function referencesIn(state: EditorState, ranges: readonly { from: number
     for (let pos = r.from; pos <= r.to; ) {
       const line = doc.lineAt(pos);
       pos = line.to + 1;
-      // Ranges are sorted: a line shared by two of them is read once.
-      if (line.number <= last) continue;
-      last = line.number;
       if (fences.some((f) => f.from <= line.from && line.from <= f.to)) continue;
-      for (const ref of scanLine(line.text, line.from)) out.push(ref);
+      // Read from the line's start, with code spans, wherever the live preview shows its markup.
+      const whole = line.length <= LONG_BLOCK || r.from - REFERENCE_SCAN - line.from < LONG_BLOCK;
+      const from = whole ? line.from : r.from - REFERENCE_SCAN;
+      const to = line.length <= LONG_BLOCK ? line.to : Math.min(line.to, r.to + REFERENCE_SCAN);
+      // Ranges are sorted: a line shared by two of them comes back right after.
+      if (pending && pending.line === line.number && from <= pending.to) {
+        pending.to = Math.max(pending.to, to);
+        continue;
+      }
+      flush();
+      pending = { line: line.number, from, to, whole };
     }
   }
+  flush();
   return out;
 }
 
@@ -97,8 +120,7 @@ export function visibleReferences(state: EditorState, ranges: readonly { from: n
 
 /** The reference at `pos` (inside or at an edge); the one starting there when two touch. */
 function referenceAt(state: EditorState, pos: number): ScannedReference | null {
-  const line = state.doc.lineAt(pos);
-  const refs = referencesIn(state, [{ from: line.from, to: line.to }]).filter((r) => r.from <= pos && pos <= r.to);
+  const refs = referencesIn(state, [{ from: pos, to: pos }]).filter((r) => r.from <= pos && pos <= r.to);
   return refs.find((r) => r.from === pos) ?? refs[0] ?? null;
 }
 

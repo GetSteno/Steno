@@ -5,8 +5,8 @@
   // first character, never written empty, deleted when left emptied.
   import { onDestroy, onMount, tick, untrack } from 'svelte';
   import { api, onEvent } from '../../lib/api';
-  import type { LinkRef, Memo } from '../../lib/types';
-  import { MemoAutosave, memoLabel, type MemoField, type MemoMeta } from '../../lib/memos';
+  import type { LinkRef, Memo, MemosChanged } from '../../lib/types';
+  import { MemoAutosave, memoFirstLine, memoLabel, type MemoField, type MemoMeta } from '../../lib/memos';
   import { confirmDialog, copyText, downloadText, slug, toast, toastError } from '../../lib/ui.svelte';
   import { navigate } from '../../lib/router.svelte';
   import { noteHost } from '../../lib/editor/noteHost';
@@ -29,7 +29,11 @@
   const initialId = untrack(() => id);
 
   let title = $state('');
-  let body = $state('');
+  /**
+   * The body the editor starts with (read once by `NoteEditor`). The text being typed lives in the
+   * editor only: [`bodyText`] copies it when it is needed, never at every key.
+   */
+  let initialBody = $state('');
   /** The note as last stored (tags, project, confidentiality); `null` before a new note exists. */
   let memo = $state<MemoMeta | null>(null);
   let missing = $state(false);
@@ -44,16 +48,24 @@
   let bodyEditor: NoteEditor | undefined = $state();
   let bodyView = $state<EditorView | null>(null);
   let destroyed = false;
+  /** The body editor, kept past `bind:this`, which forgets it as the page goes: the note is saved after that. */
+  let keptEditor: NoteEditor | undefined;
+  const editorNow = () => bodyEditor ?? keptEditor;
+  /** The body's text: copied for a save, the label, an export or the confidentiality notice. */
+  const bodyText = () => editorNow()?.getValue() ?? initialBody;
 
   const saver = new MemoAutosave(
     {
-      read: () => ({ title, body }),
+      read: () => ({ title, body: bodyText() }),
+      size: () => editorNow()?.length() ?? initialBody.length,
       create: (text) => api.createMemo({ ...text, projectId: draftProject, confidential: draftConfidential }),
       update: (memoId, patch) => api.updateMemo(memoId, patch),
       remove: (memoId) => api.deleteMemo(memoId),
-      stored: (m, created) => {
+      stored: (m, created, fields) => {
         memo = m;
         if (created && !destroyed) oncreated?.(m.id);
+        // A new body may cite, or stop citing, something confidential.
+        if (fields.includes('body')) void explainConfidential();
       },
       failed: toastError,
     },
@@ -73,21 +85,37 @@
       if (!m) throw new Error('note introuvable');
       memo = m;
       title = m.title;
-      body = m.body;
+      initialBody = m.body;
       saver.loaded(m);
     } catch {
       missing = true;
     }
   }
 
+  const focusedFields = () => ({ title: document.activeElement === titleField, body: bodyEditor?.hasFocus() ?? false });
+
+  /** Shows what the core gave for the text: only fields the user is not editing change. */
+  function show(text: Partial<Pick<Memo, 'title' | 'body'>>) {
+    const set = saver.merge(text, focusedFields());
+    if (set.title !== undefined) title = set.title;
+    if (set.body !== undefined) setBody(set.body);
+  }
+
   let reloadQueued = false;
-  /** Reads the note again after a write (here or elsewhere): only fields the user is not editing change. */
-  function reload() {
-    // A burst of events (each save emits one) needs one read, made after the writes queued.
+  let reloadForgets = false;
+  /**
+   * Reads the note again after a change made elsewhere, or to several notes at once (`bulk`: the
+   * confidentiality of what it cites may have changed too).
+   */
+  function reload(bulk = false) {
+    reloadForgets ||= bulk;
+    // A burst of events needs one read, made after the writes queued.
     if (reloadQueued) return;
     reloadQueued = true;
     void saver.run(async () => {
       reloadQueued = false;
+      const forget = reloadForgets;
+      reloadForgets = false;
       if (saver.id === null || destroyed) return;
       let m: Memo;
       try {
@@ -97,16 +125,43 @@
       }
       if (!m) return;
       memo = m;
-      const set = saver.merge(m, { title: document.activeElement === titleField, body: bodyEditor?.hasFocus() ?? false });
-      if (set.title !== undefined) title = set.title;
-      if (set.body !== undefined) setBody(set.body);
+      show(m);
+      // The body may cite something else now; references already resolved are not asked again
+      // unless several notes changed at once.
+      if (forget) cited = null;
+      void explainConfidential();
+    });
+  }
+
+  /**
+   * `steno://memos`, after the writes already queued (so after this editor's own save the event
+   * may come from): another note's change or a deletion changes nothing here; a `meta` change
+   * carries what the editor needs; a body change is read again only when it is not this editor's
+   * own write, which leaves the note at the `updated_at` the save answered with.
+   */
+  function changed(ev: MemosChanged) {
+    if (ev.id === null) return reload(true);
+    if (ev.change === 'deleted' || (saver.id !== null && ev.id !== saver.id)) return;
+    void saver.run(async () => {
+      if (ev.id !== saver.id || destroyed) return;
+      const m = ev.memo;
+      if (!m) return reload();
+      if (ev.change === 'meta') {
+        memo = m;
+        show({ title: m.title });
+      } else if (m.updated_at === memo?.updated_at) {
+        memo = m;
+      } else {
+        reload();
+      }
     });
   }
 
   /** Shows a stored body: the editor is told, since it only reads its value once. */
   function setBody(v: string) {
-    body = v;
-    bodyEditor?.setValue(v);
+    const editor = editorNow();
+    if (editor) editor.setValue(v);
+    else initialBody = v;
   }
 
   function left(f: MemoField) {
@@ -139,7 +194,7 @@
       await tick();
       bodyEditor?.focus();
     });
-    const off = onEvent('steno://memos', reload);
+    const off = onEvent('steno://memos', changed);
     document.addEventListener('visibilitychange', onvisibilitychange);
     return () => {
       off();
@@ -148,6 +203,7 @@
   });
   onDestroy(() => {
     destroyed = true;
+    keptEditor = bodyEditor;
     void saver.leave();
   });
 
@@ -187,25 +243,42 @@
   }
 
   // Why the note is confidential, when its references are the reason: the labels of the
-  // confidential ones it cites. Read after a load or a save, not at every keystroke.
+  // confidential ones it cites. Read on load, when the note's confidentiality changes and after a
+  // body save: not at every keystroke, nor at a save of the title or an event.
   let citedConfidential = $state<string[]>([]);
   let citedRun = 0;
   const citedText = $derived(citationNotice(citedConfidential));
+  /** The names of the confidential targets among the references last asked about (by sorted key). */
+  let cited: { keys: string; names: Promise<Map<string, string>> } | null = null;
+
+  async function confidentialNames(wanted: LinkRef[]): Promise<Map<string, string>> {
+    const names = new Map<string, string>();
+    for (let i = 0; i < wanted.length; i += RESOLVE_BATCH) {
+      for (const r of (await api.resolveLinks(wanted.slice(i, i + RESOLVE_BATCH))) ?? [])
+        if (r.confidential) names.set(refKey(r), r.title ?? '');
+    }
+    return names;
+  }
 
   async function explainConfidential() {
+    // A save that ends after the editor is gone: nothing shows the reason any more, so the body is
+    // neither copied nor scanned.
+    if (destroyed) return;
     const run = ++citedRun;
     const self = saver.id;
-    const refs = memo?.confidential && !lockedByProject ? scanReferences(body).filter((r) => r.ref.kind !== 'person' && !(r.ref.kind === 'note' && r.ref.target === String(self))) : [];
+    const refs = memo?.confidential && !lockedByProject ? scanReferences(bodyText()).filter((r) => r.ref.kind !== 'person' && !(r.ref.kind === 'note' && r.ref.target === String(self))) : [];
     const distinct = new Map<string, LinkRef>();
     for (const r of refs) distinct.set(refKey(r.ref), r.ref);
-    const wanted = [...distinct.values()];
-    const names = new Map<string, string>();
+    // The same references as last time: their answer is reused, only the labels are read again.
+    const keys = [...distinct.keys()].sort().join('\n');
+    if (cited?.keys !== keys) cited = { keys, names: confidentialNames([...distinct.values()]) };
+    const asked = cited;
+    let names: Map<string, string>;
     try {
-      for (let i = 0; i < wanted.length; i += RESOLVE_BATCH) {
-        for (const r of (await api.resolveLinks(wanted.slice(i, i + RESOLVE_BATCH))) ?? [])
-          if (r.confidential) names.set(refKey(r), r.title ?? '');
-      }
+      names = await asked.names;
     } catch {
+      // Asked again next time.
+      if (cited === asked) cited = null;
       return;
     }
     if (run !== citedRun || destroyed) return;
@@ -218,9 +291,11 @@
     }
     citedConfidential = labels;
   }
-  // `memo` is replaced by every load, save and reload: that is when the reason is read again.
+  // On load (the note's confidentiality is first known) and when it changes; a body save calls it
+  // from `stored`. Replacing `memo` with the same confidentiality (a save, an event) does not.
+  const memoConfidential = $derived(memo?.confidential ?? false);
   $effect(() => {
-    void memo;
+    void memoConfidential;
     void lockedByProject;
     untrack(() => void explainConfidential());
   });
@@ -235,7 +310,7 @@
   /** The new labels are saved by autosave, as typing is. */
   const retitle = () => retitleNote(async () => (await bodyEditor?.updateTitles()) ?? 0);
 
-  const label = () => memoLabel({ title, body, created_at: memo?.created_at ?? new Date().toISOString() }, i18n.lang);
+  const label = () => memoLabel({ title, first_line: memoFirstLine(bodyText()), created_at: memo?.created_at ?? new Date().toISOString() }, i18n.lang);
 
   /** The note in Markdown, as the core exports it, once what was typed is saved. */
   async function markdown(): Promise<string | null> {
@@ -342,13 +417,10 @@
     <FormatBar view={bodyView} />
     <NoteEditor
       bind:this={bodyEditor}
-      value={body}
+      value={initialBody}
       label={t('Texte de la note')}
       placeholder={t('Écrivez votre note…')}
-      onchange={(v) => {
-        body = v;
-        saver.typed();
-      }}
+      onchange={() => saver.typed()}
       onblur={() => left('body')}
       onview={(v) => (bodyView = v)}
       references={host}

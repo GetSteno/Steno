@@ -14,7 +14,7 @@ import type {
   AgentCapabilities, LocalModelStatus, ImportOutcome, OpenedMeetingFile, SharePreview, BulkOutcome,
   ProjectFilePreview, ProjectFileExport, ProjectImportOutcome, MergeOutcome,
   ShareSelection, SelectionShare, SelectionArchive, SavedSelectionArchive, ArchivePreview, ArchiveImportOutcome, Extract,
-  RecordingImport, RecordingPreview, TranscriptPreview, TranscriptImported, TranscriptBatchPreview, TranscriptBatchOutcome, Chapter, ExtractSuggestion, TagCount, Person, PersonSummary, Memo, MemoFilter, MemoPage, MemoSummary, LinkKind, LinkTarget, LinkRef, ResolvedLink,
+  RecordingImport, RecordingPreview, TranscriptPreview, TranscriptImported, TranscriptBatchPreview, TranscriptBatchOutcome, Chapter, ExtractSuggestion, TagCount, Person, PersonSummary, Memo, MemoFilter, MemoPage, MemoSummary, MemosChanged, LinkKind, LinkTarget, LinkRef, ResolvedLink,
 } from './types';
 import { normalizeLiveState, normalizeSettings } from './listening';
 import { ApiError, apiError } from './errors';
@@ -145,13 +145,16 @@ export function httpBackend(base = '', token = httpToken()): Backend {
     });
   };
   // Events sent while the stream was down are lost: each state event someone listens to is
-  // read again and dispatched, `steno://meetings` makes the lists reload, and the screens that
-  // keep their own copy (a meeting's transcript, an open answer) reload it in `onReconnect`.
+  // read again and dispatched, `steno://meetings` makes the lists reload, a bulk
+  // `steno://memos` (no note named) makes the note lists and the open note read again, and the
+  // screens that keep their own copy (a meeting's transcript, an open answer) reload it in
+  // `onReconnect`.
   const resync = () => {
     for (const [name, cmd] of RESYNC_STATE) {
       if (subs.get(name)?.size) backend.invoke(cmd).then((s) => dispatch(name, s)).catch(() => {});
     }
     dispatch('steno://meetings', null);
+    if (subs.get('steno://memos')?.size) dispatch('steno://memos', { id: null, change: 'meta', memo: null } satisfies MemosChanged);
     reconnectHooks.forEach((cb) => {
       try {
         cb();

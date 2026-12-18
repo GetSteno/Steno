@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildDay, msUntilMidnight, sameLocalDay } from '../today';
-import { memoExcerpt, memoListLabel } from '../memos';
-import type { Meeting, MeetingSummary, Memo, UpcomingEvent } from '../types';
+import type { Meeting, MeetingSummary, MemoSummary, UpcomingEvent } from '../types';
 
 // Dates are built with the local constructor: the tests check the local day whatever the UTC offset.
 const local = (day: number, h: number, m = 0) => new Date(2026, 10, day, h, m).toISOString();
@@ -20,8 +19,8 @@ const event = (id: string, start: string, p: Partial<UpcomingEvent> = {}): Upcom
   id, title: id, start, end: start, all_day: false, location: null, url: null, notes: null,
   calendar: null, attendees: [], meeting_id: null, ...p,
 });
-const memo = (id: number, created_at: string, p: Partial<Memo> = {}): Memo => ({
-  id, title: `n${id}`, body: '', project_id: null, confidential: false, source: 'typed', tags: [],
+const memo = (id: number, created_at: string, p: Partial<MemoSummary> = {}): MemoSummary => ({
+  id, title: `n${id}`, first_line: '', excerpt: '', project_id: null, confidential: false, source: 'typed', tags: [],
   created_at, updated_at: created_at, ...p,
 });
 const input = { now, meetings: [], planned: [], events: [], memos: [] };
@@ -125,34 +124,5 @@ describe('msUntilMidnight', () => {
   });
   it('is positive at midnight itself', () => {
     expect(msUntilMidnight(new Date(2026, 10, 26, 0, 0, 0))).toBe(24 * 3600_000);
-  });
-});
-
-describe('memoExcerpt', () => {
-  const body = '# Titre\n- [ ] **tâche** pour [Daily CYGNE](steno:meeting/m1)\n';
-  it('is readable text, no markdown or reference syntax', () => {
-    expect(memoExcerpt({ title: 'T', confidential: false, body })).toBe('Titre');
-    expect(memoExcerpt({ title: '', confidential: false, body })).toBe('tâche pour Daily CYGNE');
-  });
-  it('strips quotes, bullets, numbers, checked boxes and emphasis', () => {
-    expect(memoExcerpt({ title: 'T', confidential: false, body: '> `code` et __gras__ ~~barré~~ _it_' })).toBe('code et gras barré it');
-    expect(memoExcerpt({ title: 'T', confidential: false, body: '1. un\n+ [x] fait' })).toBe('un');
-    expect(memoExcerpt({ title: '', confidential: false, body: '1. un\n+ [x] fait' })).toBe('fait');
-  });
-  it('is empty when the body has no second line', () => {
-    expect(memoExcerpt({ title: '', confidential: false, body: 'seule' })).toBe('');
-  });
-  it('is cut at max with an ellipsis, empty when confidential', () => {
-    expect(memoExcerpt({ title: 'T', confidential: false, body: 'x'.repeat(100) }, 80)).toBe('x'.repeat(80) + '…');
-    expect(memoExcerpt({ title: 'T', confidential: true, body: 'secret' })).toBe('');
-  });
-});
-
-describe('memoListLabel', () => {
-  it('never shows the body of an untitled confidential note', () => {
-    const base = { body: 'secret', confidential: true, created_at: '2026-11-26T09:00:00Z' };
-    expect(memoListLabel({ ...base, title: '' }, 'fr')).toBe('Note confidentielle');
-    expect(memoListLabel({ ...base, title: 'Plan' }, 'fr')).toBe('Plan');
-    expect(memoListLabel({ ...base, confidential: false, title: '' }, 'fr')).toBe('secret');
   });
 });

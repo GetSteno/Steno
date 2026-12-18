@@ -1,6 +1,6 @@
 import { flushSync, mount, tick, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { MeetingFilter, MeetingSummary, ProjectDetail } from '../types';
+import type { MeetingFilter, MeetingSummary, MemoFilter, MemoPage, MemoSummary, ProjectDetail } from '../types';
 import { parseHash, router } from '../router.svelte';
 import { setLang } from '../i18n.svelte';
 import ProjectDetailScreen from '../../routes/ProjectDetail.svelte';
@@ -24,7 +24,25 @@ function listMeetings(f: MeetingFilter): Promise<MeetingSummary[]> {
   return Promise.resolve(all.slice(from, from + (f.limit ?? 50)));
 }
 
-const mocks = vi.hoisted(() => ({ getProject: vi.fn(), getSettings: vi.fn(), listMeetings: vi.fn() }));
+/** Made-up notes: 150 in project 1, one an hour, most recently changed first. */
+const note = (i: number): MemoSummary => {
+  const at = new Date(Date.UTC(2026, 10, 30) - i * 3_600_000).toISOString();
+  return { id: 1000 - i, title: `Project note ${i + 1}`, first_line: '', excerpt: '', project_id: 1, confidential: false, source: 'typed', tags: [], created_at: at, updated_at: at };
+};
+const projectNotes = Array.from({ length: 150 }, (_, i) => note(i));
+
+/** Keyset paging as the core does it: after `(updated_at, id)`, both descending. */
+function listMemoSummaries(f: MemoFilter = {}): Promise<MemoPage> {
+  const all = f.projectId === 1 ? projectNotes : [];
+  const after = f.after;
+  const rest = after ? all.filter((m) => m.updated_at < after.updated_at || (m.updated_at === after.updated_at && m.id < after.id)) : all;
+  const memos = rest.slice(0, f.limit ?? 50);
+  const last = memos.at(-1);
+  const next = rest.length > memos.length && last ? { updated_at: last.updated_at, id: last.id } : null;
+  return Promise.resolve({ memos, next, total: all.length });
+}
+
+const mocks = vi.hoisted(() => ({ getProject: vi.fn(), getSettings: vi.fn(), listMeetings: vi.fn(), listMemoSummaries: vi.fn() }));
 const events = vi.hoisted(() => new Map<string, () => void>());
 vi.mock('../api', () => ({
   isTauri: false,
@@ -69,6 +87,7 @@ beforeEach(() => {
   mocks.getProject.mockResolvedValue(project);
   mocks.getSettings.mockResolvedValue({ privacy: {}, report: {}, agent: {} });
   mocks.listMeetings.mockImplementation(listMeetings);
+  mocks.listMemoSummaries.mockImplementation(listMemoSummaries);
   events.clear();
   target = document.createElement('div');
   document.body.appendChild(target);
@@ -134,5 +153,27 @@ describe('ProjectDetail: meeting paging', () => {
     expect(options()).toHaveLength(3);
     expect(button('Show older meetings')).toBeUndefined();
     expect(button('Offer older meetings')).toBeUndefined();
+  });
+});
+
+describe('ProjectDetail: note paging', () => {
+  const notes = () => [...target.querySelectorAll('a.nrow .title')].map((e) => e.textContent?.trim());
+
+  it('Show older notes loads the next page', async () => {
+    router.route = parseHash('#/projects/1?tab=notes');
+    await open();
+    expect(notes()).toHaveLength(100);
+    expect(mocks.listMemoSummaries).toHaveBeenCalledWith({ projectId: 1, limit: 100 });
+    expect(target.querySelector('#ptab-notes .cnt')?.textContent).toBe('150');
+
+    button('Show older notes')!.click();
+    await settle();
+    // After the last row shown, not the core's cursor: a patched list never skips a note.
+    const last = projectNotes[99];
+    expect(mocks.listMemoSummaries).toHaveBeenLastCalledWith({ projectId: 1, limit: 100, after: { updated_at: last.updated_at, id: last.id } });
+    expect(notes()).toHaveLength(150);
+    expect(new Set(notes()).size).toBe(150);
+    expect(notes().at(-1)).toBe('Project note 150');
+    expect(button('Show older notes')).toBeUndefined();
   });
 });

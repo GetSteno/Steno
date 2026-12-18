@@ -1,0 +1,61 @@
+import { describe, expect, it } from 'vitest';
+import { memoExcerpt, memoFirstLine, memoHitLabel, memoLabel, memoListLabel } from '../memos';
+
+// The labels of a note in a list, read from its summary (`MemoSummary`): no body (#1111).
+
+const created_at = '2026-12-15T10:00:00+01:00';
+
+describe('memoLabel on a summary', () => {
+  it('is the title, else the first line, else the long date', () => {
+    expect(memoLabel({ title: 'Courses', first_line: 'Point budget', created_at }, 'fr')).toBe('Courses');
+    expect(memoLabel({ title: '', first_line: 'Point budget', created_at }, 'fr')).toBe('Point budget');
+    expect(memoLabel({ title: '  ', first_line: '  ', created_at }, 'fr')).toBe('15 décembre 2026');
+    expect(memoLabel({ title: '', first_line: '', created_at }, 'en')).toBe('15 December 2026');
+  });
+});
+
+describe('memoListLabel on a summary', () => {
+  it('never gives the first line of an untitled confidential note', () => {
+    const base = { first_line: 'secret', confidential: true, created_at };
+    expect(memoListLabel({ ...base, title: '' }, 'fr')).toBe('Note confidentielle');
+    expect(memoListLabel({ ...base, title: 'Plan' }, 'fr')).toBe('Plan');
+    expect(memoListLabel({ ...base, confidential: false, title: '' }, 'fr')).toBe('secret');
+  });
+});
+
+describe('memoExcerpt on a summary', () => {
+  it('is the first line as plain text when the note has a title', () => {
+    expect(memoExcerpt({ title: 'T', first_line: '- **Budget** validé', excerpt: 'x', confidential: false })).toBe('Budget validé');
+  });
+  it('is the second line as plain text when the first one is the label', () => {
+    expect(memoExcerpt({ title: '', first_line: 'a', excerpt: '> Suite', confidential: false })).toBe('Suite');
+    expect(memoExcerpt({ title: '', first_line: 'seule', excerpt: '', confidential: false })).toBe('');
+  });
+  it('strips quotes, bullets, numbers, checked boxes and emphasis', () => {
+    expect(memoExcerpt({ title: 'T', first_line: '> `code` et __gras__ ~~barré~~ _it_', excerpt: '', confidential: false })).toBe('code et gras barré it');
+    expect(memoExcerpt({ title: '', first_line: '1. un', excerpt: '+ [x] fait', confidential: false })).toBe('fait');
+  });
+  it('is cut at max with an ellipsis', () => {
+    expect(memoExcerpt({ title: 'T', first_line: 'x'.repeat(100), excerpt: '', confidential: false }, 80)).toBe('x'.repeat(80) + '…');
+  });
+  it('is empty when confidential', () => {
+    expect(memoExcerpt({ title: 'T', first_line: 'secret', excerpt: 'plus', confidential: true })).toBe('');
+    expect(memoExcerpt({ title: '', first_line: 'secret', excerpt: 'plus', confidential: true })).toBe('');
+  });
+});
+
+describe('memoFirstLine', () => {
+  it('reads a body: the first line with text, references as their labels', () => {
+    expect(memoFirstLine('\n  \nÀ dire à Inès\nsuite')).toBe('À dire à Inès');
+    expect(memoFirstLine('Voir [Daily CYGNE](steno:meeting/m1)')).toBe('Voir Daily CYGNE');
+    expect(memoFirstLine('')).toBe('');
+  });
+});
+
+describe('memoHitLabel', () => {
+  it('names a hit by its title, else its excerpt without the ellipsis, else its date', () => {
+    expect(memoHitLabel({ title: 'Plan', snippet: '… suite', started_at: created_at }, 'fr')).toBe('Plan');
+    expect(memoHitLabel({ title: null, snippet: '… Point budget\nsuite', started_at: created_at }, 'fr')).toBe('Point budget');
+    expect(memoHitLabel({ title: null, snippet: '', started_at: created_at }, 'fr')).toBe('15 décembre 2026');
+  });
+});
