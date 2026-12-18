@@ -61,7 +61,7 @@ export type MemoListOrder = 'recent' | 'fixed';
  * instant: a date carries the offset of when it was written, and its text does not sort across a
  * clock change or a time zone (#1151).
  */
-const recentFirst = (a: MemoSummary, b: MemoSummary) => Date.parse(b.updated_at) - Date.parse(a.updated_at) || b.id - a.id;
+export const recentFirst = (a: MemoSummary, b: MemoSummary) => Date.parse(b.updated_at) - Date.parse(a.updated_at) || b.id - a.id;
 
 /**
  * The list after one `steno://memos` event, or `null` when the caller must fetch again: the event

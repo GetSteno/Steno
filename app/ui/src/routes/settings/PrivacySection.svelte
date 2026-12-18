@@ -5,6 +5,7 @@
   import { confirmDialog, copyText, toast, toastError } from '../../lib/ui.svelte';
   import { navigate } from '../../lib/router.svelte';
   import { clearOpened } from '../../lib/opened.svelte';
+  import { clearHomeDraft } from '../../lib/homeDraft.svelte';
   import Icon from '../../lib/components/Icon.svelte';
   import TagInput from '../../lib/components/TagInput.svelte';
   import NumberInput from '../../lib/components/NumberInput.svelte';
@@ -59,6 +60,8 @@
       await api.deleteAllData();
       // The meetings remembered for the palette: their ids hold their dates and titles.
       clearOpened();
+      // The home's draft, kept locally: user text too.
+      clearHomeDraft();
       toast(t('Toutes les données ont été supprimées.'));
       navigate('/meetings');
     } catch (e) {

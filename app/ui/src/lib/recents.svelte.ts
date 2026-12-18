@@ -1,6 +1,7 @@
 // « Récents » (sidebar): the latest notes and meetings in one list.
 import { api, onEvent } from './api';
 import { applyMemoChange } from './memos';
+import { MemoReads } from './memoReads';
 import type { MeetingSummary, MemoSummary, MemosChanged } from './types';
 
 export type RecentItem =
@@ -37,10 +38,12 @@ export function initRecentMemos(): void {
   started = true;
   // A newer load replaces an older one still in flight.
   let seq = 0;
+  // A note changed while the list is read: the late read never undoes it.
+  const reads = new MemoReads();
   const load = () => {
     const my = ++seq;
-    api
-      .listMemoSummaries({ limit: RECENT_MEMOS })
+    reads
+      .read(api.listMemoSummaries({ limit: RECENT_MEMOS }), { limit: RECENT_MEMOS })
       .then((p) => {
         if (my === seq) recents.memos = p.memos;
       })
@@ -48,6 +51,7 @@ export function initRecentMemos(): void {
   };
   load();
   onEvent('steno://memos', (ev: MemosChanged) => {
+    reads.saw(ev);
     const list = recents.memos;
     // Fewer rows than the cap: every note is shown, a note sorting last is appended.
     const patched = applyMemoChange(list, ev, { limit: RECENT_MEMOS, complete: list.length < RECENT_MEMOS });
