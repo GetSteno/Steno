@@ -7,7 +7,7 @@ import type { MemoPage, MemoSummary, MemosChanged } from '../types';
 
 const memo = (id: number, at: string, over: Partial<MemoSummary> = {}): MemoSummary => ({
   id, title: '', first_line: `note ${id}`, excerpt: '', project_id: null, confidential: false, source: 'typed', tags: [],
-  created_at: '2026-11-20T09:00:00Z', updated_at: at, ...over,
+  created_at: '2026-11-20T09:00:00Z', updated_at: at, revision: 1, ...over,
 });
 const page = (memos: MemoSummary[], more = false): MemoPage => ({ memos, next: more ? { updated_at: memos.at(-1)!.updated_at, id: memos.at(-1)!.id } : null, total: memos.length });
 
