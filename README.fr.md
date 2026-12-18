@@ -367,11 +367,16 @@ propose un message à coller dans le chat de l'appel. Détails dans
   correspondent le mieux. Les listes montrent le début de chaque note en texte simple, sans ses
   marques Markdown, la dernière modifiée en premier, même après un changement d'heure ou un
   changement de fuseau horaire. Une note est enregistrée 400 ms après la dernière touche ; au-delà
-  de 100 000 caractères, l'attente s'allonge, jusqu'à 1,5 s à partir de 500 000. Quitter la note
-  l'enregistre toujours aussitôt. Une note supprimée ailleurs pendant qu'elle est ouverte le dit
-  aussitôt, n'enregistre plus rien et peut être recréée avec le texte qu'elle affichait. Dans une
-  très longue note, la mise en forme au-delà d'environ 20 000 caractères d'un même paragraphe
-  s'affiche en texte brut, mais les références restent des pastilles.
+  de 100 000 caractères, l'attente s'allonge, jusqu'à 1,5 s à partir de 500 000. Quand on tape sans
+  pause, elle est tout de même enregistrée toutes les 5 secondes. Quitter la note l'enregistre
+  toujours aussitôt. Si un enregistrement échoue, la note le dit (« Pas enregistrée », avec
+  « Réessayer »), garde son texte et réessaie seule après 5 s, 15 s puis chaque minute ; la quitter à
+  ce moment demande d'abord confirmation. Le texte d'une note est limité à 1 Mo : au-delà de 90 %, la
+  note indique sa taille, et une note trop longue n'est pas enregistrée tant qu'elle n'est pas
+  raccourcie. Une note supprimée ailleurs pendant qu'elle est ouverte le dit aussitôt, n'enregistre
+  plus rien et peut être recréée avec le texte qu'elle affichait. Dans une très longue note, la mise
+  en forme au-delà d'environ 20 000 caractères d'un même paragraphe s'affiche en texte brut, mais
+  les références restent des pastilles.
   Un tableau Markdown s'affiche en tableau (en-tête, cellules, alignement), et en Markdown tant que
   le curseur y est ; un clic dans une cellule la modifie.
   Une note peut citer d'autres contenus : tapez `[[` pour citer une note, ou `@` pour citer une

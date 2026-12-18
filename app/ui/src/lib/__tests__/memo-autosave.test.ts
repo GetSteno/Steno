@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Memo, MemoSummary } from '../types';
-import { MemoAutosave, memoSaveDelay, type MemoText } from '../memos';
+import { MEMO_MAX_BODY_BYTES, MEMO_RETRY_MS, MEMO_SAVE_MAX_WAIT_MS, MemoAutosave, memoBodyBytes, memoSaveDelay, type MemoText } from '../memos';
 
 // The save logic of the note editor, without the component: when it writes, what a reload may
 // change, and what leaving does.
@@ -25,6 +25,8 @@ let io: {
   remove: ReturnType<typeof vi.fn>;
   stored: ReturnType<typeof vi.fn>;
   failed: ReturnType<typeof vi.fn>;
+  unsaved: ReturnType<typeof vi.fn>;
+  bytes: ReturnType<typeof vi.fn>;
 };
 function saver(m: Memo | null) {
   const s = new MemoAutosave(io as never);
@@ -43,6 +45,8 @@ beforeEach(() => {
     remove: vi.fn(async () => null),
     stored: vi.fn(),
     failed: vi.fn(),
+    unsaved: vi.fn(),
+    bytes: vi.fn(),
   };
 });
 afterEach(() => vi.useRealTimers());
@@ -98,7 +102,8 @@ describe('MemoAutosave', () => {
     await vi.advanceTimersByTimeAsync(300);
     expect(io.create).toHaveBeenCalledTimes(2);
     expect(io.create).toHaveBeenLastCalledWith({ title: '', body: 'abcd' });
-    expect(io.failed).toHaveBeenCalledTimes(2);
+    // Still failing: reported once (the note says it is not saved meanwhile, #1149).
+    expect(io.failed).toHaveBeenCalledTimes(1);
     // Once it works, the note exists and the next keys update it.
     io.create.mockImplementation(async (x: MemoText) => memo(x, 9));
     text = { title: '', body: 'abcde' };
@@ -110,7 +115,7 @@ describe('MemoAutosave', () => {
     s.typed();
     await vi.advanceTimersByTimeAsync(400);
     expect(io.update).toHaveBeenCalledWith(9, { body: 'abcdef' });
-    expect(io.failed).toHaveBeenCalledTimes(2);
+    expect(io.failed).toHaveBeenCalledTimes(1);
   });
 
   it('a reload changes only clean fields without focus, and a focused one when it is left', () => {
@@ -269,5 +274,112 @@ describe('MemoAutosave', () => {
     expect(io.update).toHaveBeenCalledWith(4, { body: text.body });
     await vi.advanceTimersByTimeAsync(2000);
     expect(io.update).toHaveBeenCalledTimes(1);
+  });
+
+  describe('a write that fails (#1149)', () => {
+    it('keeps the text, says it is not saved, tries again, and says so once saved', async () => {
+      io.update.mockRejectedValue(new Error('Base de données verrouillée.'));
+      const s = saver(memo({ title: 'Atelier', body: 'Texte' }));
+      text = { title: 'Atelier', body: 'Texte modifié' };
+      s.typed();
+      await vi.advanceTimersByTimeAsync(400);
+      expect(s.failing).toBe(true);
+      expect(io.unsaved).toHaveBeenLastCalledWith(expect.objectContaining({ message: 'Base de données verrouillée.' }));
+      expect(io.failed).toHaveBeenCalledTimes(1);
+      // Tried again on its own, with growing waits; the toast is not repeated.
+      await vi.advanceTimersByTimeAsync(MEMO_RETRY_MS[0]);
+      expect(io.update).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(MEMO_RETRY_MS[1] - 1);
+      expect(io.update).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(io.update).toHaveBeenCalledTimes(3);
+      expect(io.failed).toHaveBeenCalledTimes(1);
+      io.update.mockImplementation(async (id: number, patch: Partial<MemoText>) => summary({ ...text, ...patch }, id));
+      await vi.advanceTimersByTimeAsync(MEMO_RETRY_MS[2]);
+      expect(io.update).toHaveBeenLastCalledWith(4, { body: 'Texte modifié' });
+      expect(s.failing).toBe(false);
+      expect(io.unsaved).toHaveBeenLastCalledWith(null);
+      // Saved: nothing more is tried.
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(io.update).toHaveBeenCalledTimes(4);
+    });
+
+    it('a failed update then leaving: one more try, nothing tried after', async () => {
+      io.update.mockRejectedValue(new Error('Disque plein.'));
+      const s = saver(memo({ title: 'Atelier', body: 'Texte' }));
+      text = { title: 'Atelier', body: 'Texte à garder' };
+      s.typed();
+      await vi.advanceTimersByTimeAsync(400);
+      expect(s.failing).toBe(true);
+      await s.leave();
+      expect(io.update).toHaveBeenCalledTimes(2);
+      expect(io.update).toHaveBeenLastCalledWith(4, { body: 'Texte à garder' });
+      expect(io.remove).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(io.update).toHaveBeenCalledTimes(2);
+      expect(io.failed).toHaveBeenCalledTimes(1);
+    });
+
+    it('typing after a failure tries again after the pause, not at the retry time', async () => {
+      io.update.mockRejectedValueOnce(new Error('Base de données verrouillée.'));
+      const s = saver(memo({ title: 'Atelier', body: 'Texte' }));
+      text = { title: 'Atelier', body: 'Texte 1' };
+      s.typed();
+      await vi.advanceTimersByTimeAsync(400);
+      text = { title: 'Atelier', body: 'Texte 12' };
+      s.typed();
+      await vi.advanceTimersByTimeAsync(400);
+      expect(io.update).toHaveBeenLastCalledWith(4, { body: 'Texte 12' });
+      expect(s.failing).toBe(false);
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(io.update).toHaveBeenCalledTimes(2);
+    });
+
+    it('a body over 1 MiB is not sent, is reported, and is not tried again until shortened', async () => {
+      const s = saver(memo({ title: 'Atelier', body: 'Texte' }));
+      // 'é' is two bytes: 600,000 characters are 1.2 MB though under a million characters.
+      text = { title: 'Atelier', body: 'é'.repeat(600_000) };
+      s.typed();
+      await vi.advanceTimersByTimeAsync(MEMO_SAVE_MAX_WAIT_MS);
+      expect(io.update).not.toHaveBeenCalled();
+      expect(s.failing).toBe(true);
+      expect(io.failed).toHaveBeenCalledTimes(1);
+      expect(io.bytes).toHaveBeenLastCalledWith(1_200_000);
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(io.update).not.toHaveBeenCalled();
+      // Shortened under the limit: saved.
+      text = { title: 'Atelier', body: 'é'.repeat(500_000) };
+      s.typed();
+      await vi.advanceTimersByTimeAsync(MEMO_SAVE_MAX_WAIT_MS);
+      expect(io.update).toHaveBeenCalledTimes(1);
+      expect(io.bytes).toHaveBeenLastCalledWith(1_000_000);
+      expect(s.failing).toBe(false);
+    });
+
+    it('measures bytes like the core, and never encodes a small note', () => {
+      expect(memoBodyBytes('court')).toBeNull();
+      expect(memoBodyBytes('a'.repeat(MEMO_MAX_BODY_BYTES))).toBe(MEMO_MAX_BODY_BYTES);
+      expect(memoBodyBytes('€'.repeat(400_000))).toBe(1_200_000);
+      expect(memoBodyBytes('😀'.repeat(200_000))).toBe(800_000);
+      const encode = vi.spyOn(TextEncoder.prototype, 'encode');
+      expect(memoBodyBytes('a'.repeat(300_000))).toBeNull();
+      expect(encode).not.toHaveBeenCalled();
+      encode.mockRestore();
+    });
+  });
+
+  it('typing without a pause longer than the maximum wait still saves every 5 s', async () => {
+    const s = saver(memo({ title: 'Atelier', body: '' }));
+    // A key every 100 ms for 12 s: the pause never comes.
+    for (let i = 1; i <= 120; i++) {
+      text = { title: 'Atelier', body: 'x'.repeat(i) };
+      s.typed();
+      await vi.advanceTimersByTimeAsync(100);
+    }
+    expect(io.update).toHaveBeenCalledTimes(2);
+    expect(io.update).toHaveBeenNthCalledWith(1, 4, { body: 'x'.repeat(MEMO_SAVE_MAX_WAIT_MS / 100) });
+    await vi.advanceTimersByTimeAsync(400);
+    expect(io.update).toHaveBeenCalledTimes(3);
+    expect(io.update).toHaveBeenLastCalledWith(4, { body: 'x'.repeat(120) });
   });
 });
