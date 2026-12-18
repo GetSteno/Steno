@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { undo } from '@codemirror/commands';
-import { ensureSyntaxTree, syntaxTree, syntaxTreeAvailable } from '@codemirror/language';
+import { ensureSyntaxTree, Language, syntaxTree, syntaxTreeAvailable } from '@codemirror/language';
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { EditorState, type Extension } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
@@ -447,38 +447,49 @@ describe('live preview', () => {
       }
     }, FUZZ_TIMEOUT_MS);
 
-  it('a key typed after a blank line, a long list and a paragraph cut before them reparses about as fast as stock markdown', () => {
+  it('a key typed after a blank line, a long list and a paragraph cut before them does not parse the list again', () => {
     // A paragraph with cuts, a blank line, 12,000 list items (300 KB), a blank line, a short
     // paragraph: the old tree is reused up to the last blank line, not up to the earlier cut.
-    // Compared with stock `@lezer/markdown` on the same document and keys, so the check does not
-    // depend on the speed of the machine (without the fix: 52 ms against 1.8 ms).
+    // Counted in characters the parser reads rather than timed, so the check does not depend on
+    // the speed of the machine: about 8.6 KB per key (stock markdown: 430 characters), and
+    // 170 KB without the fix, which also leaves the tree incomplete.
     const prose = Array.from({ length: 400 }, (_, i) => `Relevé ${i} du carnet : arrosage, semis et outils du jardin partagé.`);
     const items = Array.from({ length: 12_000 }, (_, i) => `- point ${i} de la liste`);
     const doc = [...prose, '', ...items, '', 'Fin du carnet.'].join('\n');
-    // Both parsers take turns, key by key, so a slow moment of the machine falls on both; the
-    // fastest key of each is compared: a slow path makes every key slow, a stall only one.
-    const open = (extensions: Extension) => {
-      const state = EditorState.create({ doc, extensions });
+    let read = 0;
+    const parser = noteMarkdown.parser;
+    const counting = Object.create(parser) as typeof parser;
+    counting.createParse = (input, fragments, ranges) =>
+      parser.createParse(
+        {
+          get length() {
+            return input.length;
+          },
+          lineChunks: input.lineChunks,
+          chunk(from) {
+            const text = input.chunk(from);
+            read += text.length;
+            return text;
+          },
+          read(from, to) {
+            read += to - from;
+            return input.read(from, to);
+          },
+        },
+        fragments,
+        ranges,
+      );
+    let state = EditorState.create({ doc, extensions: [new Language(noteMarkdown.data, counting, [], 'markdown')] });
+    expect(ensureSyntaxTree(state, state.doc.length, 10_000)).not.toBeNull();
+    state = state.update({}).state;
+    for (let i = 0; i < 10; i++) {
+      read = 0;
+      state = state.update({ changes: { from: state.doc.length, insert: 'x' } }).state;
+      expect(read, `key ${i}`).toBeLessThan(20_000);
+      // CodeMirror stops a reparse after 20 ms and finishes it later: a stall of the machine must
+      // not change what the next key reuses.
       expect(ensureSyntaxTree(state, state.doc.length, 10_000)).not.toBeNull();
-      return { state: state.update({}).state, runs: [] as number[], complete: true };
-    };
-    const stockRun = open(markdown({ base: markdownLanguage }));
-    const wrapperRun = open(noteMarkdown);
-    // The first keys warm the parsers up and are not measured.
-    for (let i = 0; i < 15; i++) {
-      for (const r of i % 2 ? [stockRun, wrapperRun] : [wrapperRun, stockRun]) {
-        const start = performance.now();
-        r.state = r.state.update({ changes: { from: r.state.doc.length, insert: 'x' } }).state;
-        if (i >= 3) r.runs.push(performance.now() - start);
-        r.complete &&= syntaxTree(r.state).length === r.state.doc.length;
-      }
     }
-    const stock = Math.min(...stockRun.runs);
-    const wrapper = Math.min(...wrapperRun.runs);
-    const complete = wrapperRun.complete;
-    expect(wrapper, `wrapper ${wrapper} ms, stock ${stock} ms`).toBeLessThanOrEqual(2 * stock + 1);
-    // Still complete: the next keys reuse it too.
-    expect(complete).toBe(true);
   });
 
   it('decorating a 3 KB range of a 1 MiB single-line document costs about what it costs in a 64 KiB one', () => {
