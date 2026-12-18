@@ -528,8 +528,11 @@ fn old_targets_among_10000_meetings() {
     eprintln!("fill: {:?} (10,000 meetings, 20,000 extracts, 30,000 actions, 20,000 decisions)", t.elapsed());
     let kinds = [LinkKind::Meeting, LinkKind::Extract, LinkKind::Action, LinkKind::Decision];
     for (q, oldest) in [("", false), ("bail", true), ("baill", true), ("renegocier", true), ("budjet 9999", false), ("zz", false)] {
+        // About 45 ms with nothing typed and 55 ms with a word on a recent Mac; a CI runner is about
+        // four times slower (its fill above takes about 20 s, against 4 s). The budget catches a
+        // regression of an order of magnitude (reading every extract's sentences, say), not noise.
         let found =
-            best_of(&format!("[[ « {q} », 10,000 meetings"), 100, 3, || core.find_link_targets(q, Some(&kinds), None, None).unwrap());
+            best_of(&format!("[[ « {q} », 10,000 meetings"), 400, 3, || core.find_link_targets(q, Some(&kinds), None, None).unwrap());
         let of_oldest = |t: &steno_core::model::LinkTarget| t.target.starts_with("m00000") || t.meeting.as_deref() == Some("Bail du dépôt");
         assert_eq!(found.iter().any(of_oldest), oldest, "{q}");
         assert_eq!(found.is_empty(), q == "zz", "{q}");
