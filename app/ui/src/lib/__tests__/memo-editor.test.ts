@@ -542,6 +542,41 @@ describe('Note editor events', () => {
     await settle();
     expect(reason()).toBe('Confidentielle : cite « Revue », « Atelier », « Bilan »');
   });
+
+  it('the confidential reason follows a cited meeting that stops being confidential, once per burst of events', async () => {
+    let secret = new Set(['m1', 'm2']);
+    mocks.resolveLinks.mockImplementation(async (links: LinkRef[]) => links.map((r) => resolved(r, { confidential: secret.has(r.target) })));
+    stored = memo({ confidential: true, body: 'Voir [Revue](steno:meeting/m1) et [Atelier](steno:meeting/m2).' });
+    await edit(1);
+    const reason = () => target.querySelector('#memo-conf-cites')?.textContent;
+    expect(reason()).toBe('Confidentielle : cite « Revue », « Atelier »');
+    await settle(200);
+    const asked = mocks.resolveLinks.mock.calls.length;
+    // « Atelier » is no longer confidential: only `steno://meetings` says something changed.
+    secret = new Set(['m1']);
+    for (let i = 0; i < 5; i++) emit('steno://meetings');
+    await settle(300);
+    expect(reason()).toBe('Confidentielle : cite « Revue »');
+    // Once for the reason, once for the chips (which follow `steno://meetings` already).
+    expect(mocks.resolveLinks).toHaveBeenCalledTimes(asked + 2);
+    // None is any more: the note stays confidential (the flag is sticky), without a reason.
+    secret = new Set();
+    emit('steno://meetings');
+    await settle(300);
+    expect(reason()).toBeUndefined();
+    expect(mocks.getMemo).toHaveBeenCalledTimes(1);
+  });
+
+  it('a public note does not ask about its references on steno://meetings', async () => {
+    stored = memo({ body: 'Voir [Revue](steno:meeting/m1).' });
+    await edit(1);
+    await settle(200);
+    const asked = mocks.resolveLinks.mock.calls.length;
+    emit('steno://meetings');
+    await settle(300);
+    // The chips only.
+    expect(mocks.resolveLinks).toHaveBeenCalledTimes(asked + 1);
+  });
 });
 
 describe('Note routes', () => {
