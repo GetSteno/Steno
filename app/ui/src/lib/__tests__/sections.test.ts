@@ -28,7 +28,7 @@ describe('memoTags', () => {
 describe('memoLabel', () => {
   const memo = (p: Partial<MemoSummary>): MemoSummary => ({
     id: 1, title: '', first_line: '', excerpt: '', project_id: null, confidential: false, source: 'typed', tags: [],
-    created_at: '2026-12-10T09:00:00Z', updated_at: '2026-12-10T09:00:00Z', ...p,
+    created_at: '2026-12-10T09:00:00Z', updated_at: '2026-12-10T09:00:00Z', revision: 1, ...p,
   });
   it('is the title, else the first line, else the date', () => {
     expect(memoLabel(memo({ title: 'Courses' }), 'fr')).toBe('Courses');

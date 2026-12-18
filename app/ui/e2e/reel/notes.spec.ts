@@ -107,3 +107,56 @@ test('the home screen loads against the real core', async ({ page }) => {
     if (memoId !== null) await page.request.post('/api/invoke/delete_memo', { data: { id: memoId } });
   }
 });
+
+test('notes: two pages on one note, a change made in one is never written over by the other (#1152)', async ({ page, context }) => {
+  const invoke = async (cmd: string, data: Record<string, unknown> = {}) => {
+    const r = await page.request.post(`/api/invoke/${cmd}`, { data });
+    expect(r.ok(), `${cmd}: ${await r.text()}`).toBe(true);
+    return r.json();
+  };
+  await invoke('complete_onboarding');
+  const created = await invoke('create_memo', { title: 'Tournée des phares', body: 'Compter les lanternes.' });
+  const id = created.id as number;
+  const other = await context.newPage();
+  try {
+    const bodyOf = (p: typeof page) => main(p).getByRole('textbox', { name: 'Texte de la note' });
+    await go(page, `/notes/${id}`);
+    await go(other, `/notes/${id}`);
+    await expect(bodyOf(page)).toHaveText('Compter les lanternes.');
+    await expect(bodyOf(other)).toHaveText('Compter les lanternes.');
+    // Page 1 has the caret at the end of the body.
+    await bodyOf(page).click();
+    await page.keyboard.press('ControlOrMeta+End');
+
+    // Page 2 changes the body and saves it.
+    await bodyOf(other).click();
+    await other.keyboard.press('ControlOrMeta+End');
+    await other.keyboard.type(' Puis les balises.');
+    await expect.poll(async () => (await invoke('get_memo', { id })).body).toBe('Compter les lanternes. Puis les balises.');
+    const theirs = (await invoke('get_memo', { id })).revision as number;
+    expect(theirs).toBeGreaterThan(created.revision as number);
+
+    // Page 1 types on the text it had: its save is refused, its text kept, the other version stays.
+    await page.keyboard.type(' Et le chenal.');
+    const banner = main(page).locator('[data-memo-conflict]');
+    await expect(banner).toContainText('Modifiée ailleurs · ce que vous avez écrit n’est pas enregistré');
+    await expect(bodyOf(page)).toHaveText('Compter les lanternes. Et le chenal.');
+    await page.waitForTimeout(1_000);
+    const stored = await invoke('get_memo', { id });
+    expect([stored.body, stored.revision]).toEqual(['Compter les lanternes. Puis les balises.', theirs]);
+
+    // « Garder ma version »: page 1's text is written over the other version, deliberately.
+    await banner.getByRole('button', { name: 'Garder ma version' }).click();
+    await expect(banner).toHaveCount(0);
+    await expect.poll(async () => (await invoke('get_memo', { id })).body).toBe('Compter les lanternes. Et le chenal.');
+    // And saving goes on from there.
+    await bodyOf(page).click();
+    await page.keyboard.press('ControlOrMeta+End');
+    await page.keyboard.type(' Mardi.');
+    await expect.poll(async () => (await invoke('get_memo', { id })).body).toBe('Compter les lanternes. Et le chenal. Mardi.');
+    await expect(banner).toHaveCount(0);
+  } finally {
+    await other.close();
+    await page.request.post('/api/invoke/delete_memo', { data: { id } });
+  }
+});

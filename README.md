@@ -341,8 +341,15 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
   saved", with "Try again"), keeps its text and tries again on its own after 5 s, 15 s, then every
   minute; leaving it then asks first. A note's text is limited to 1 MB: past 90% the note shows its
   size, and a note too long is not saved until it is shortened. A note deleted elsewhere while it is
-  open says so at once, saves nothing more, and can be created again with the text it showed. In a
-  very large note, formatting past about 20,000 characters of one paragraph shows as plain text,
+  open says so at once, saves nothing more, and can be created again with the text it showed. A
+  change made elsewhere (another window, another `steno serve` tab) is never written over without
+  asking: each note carries a revision, and a save made on an older one is refused. A change from
+  elsewhere shows at once in a field you are not editing, and in the field you are in when you
+  leave it or come back to the window; if you had already typed there, the note says "Changed
+  elsewhere · what you wrote is not saved", stops saving, keeps your text and offers "Keep my
+  version" (written over the other one) or "Take the other version" (asks first: your text is then
+  lost). Leaving the note then asks first. A change elsewhere of only its tags, project or
+  confidentiality never asks. In a very large note, formatting past about 20,000 characters of one paragraph shows as plain text,
   while references still show as chips.
   A Markdown table shows as a table (header, cells, alignment), and as Markdown while the cursor is
   in it; a click in a cell edits that cell.

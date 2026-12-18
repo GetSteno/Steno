@@ -7,7 +7,7 @@ import type { MemoSummary, MemosChanged } from '../types';
 
 const memo = (id: number, updated_at: string, extra: Partial<MemoSummary> = {}): MemoSummary => ({
   id, title: `Note ${id}`, first_line: '', excerpt: '', project_id: null, confidential: false, source: 'typed', tags: [],
-  created_at: '2026-12-01T09:00:00Z', updated_at, ...extra,
+  created_at: '2026-12-01T09:00:00Z', updated_at, revision: 1, ...extra,
 });
 /** Most recently updated first, as `list_memo_summaries` answers. */
 const list = (): MemoSummary[] => [

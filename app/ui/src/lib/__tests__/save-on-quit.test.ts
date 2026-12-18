@@ -21,7 +21,7 @@ const { initSaveOnQuit } = await import('../saveOnQuit');
 
 const memo = (text: MemoText, id: number): Memo => ({
   id, ...text, project_id: null, confidential: false, source: 'typed', tags: [],
-  created_at: '2026-12-10T11:00:00+01:00', updated_at: '2026-12-10T11:00:00+01:00',
+  created_at: '2026-12-10T11:00:00+01:00', updated_at: '2026-12-10T11:00:00+01:00', revision: 1,
 });
 const summary = (text: MemoText, id: number): MemoSummary => {
   const { body, ...rest } = memo(text, id);
@@ -36,6 +36,7 @@ function openNote(id: number, body: string, update: (id: number, patch: Partial<
     size: () => text.body.length,
     create: vi.fn(),
     update,
+    get: vi.fn(),
     remove: vi.fn(async () => null),
     stored: vi.fn(),
     failed: vi.fn(),
@@ -70,8 +71,8 @@ describe('saving the open notes when the app quits', () => {
     const small = openNote(2, 'Point Cygne', update);
     mocks.handlers.get('steno://quitting')?.(null);
     await vi.advanceTimersByTimeAsync(0);
-    expect(update).toHaveBeenCalledWith(1, { body: 'a'.repeat(600_000) });
-    expect(update).toHaveBeenCalledWith(2, { body: 'Point Cygne' });
+    expect(update).toHaveBeenCalledWith(1, { body: 'a'.repeat(600_000) }, 1);
+    expect(update).toHaveBeenCalledWith(2, { body: 'Point Cygne' }, 1);
     expect(order.at(-1)).toBe('notes_saved');
     // Nothing is written twice once the delay passes.
     await vi.advanceTimersByTimeAsync(2000);

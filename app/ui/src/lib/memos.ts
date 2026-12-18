@@ -1,4 +1,5 @@
 // Notes outside meetings (#1081): what the list shows for a note.
+import { MEMO_CONFLICT, errorCode } from './errors';
 import { t } from './i18n.svelte';
 import { plainLine } from './plainLine';
 import type { Memo, MemoSummary, MemosChanged, SearchHit } from './types';
@@ -130,6 +131,11 @@ export function memoSaveDelay(chars: number): number {
 export const MEMO_SAVE_MAX_WAIT_MS = 5_000;
 /** Waits before a failed write is tried again, the last one repeated (#1149). */
 export const MEMO_RETRY_MS: readonly number[] = [5_000, 15_000, 60_000];
+/**
+ * Times in a row a refused write is made again on the revision stored now, when only something else
+ * than the text changed (a tag, the project: [`MemoAutosave`]).
+ */
+const MEMO_REBASES = 3;
 /** The core's limit for a note's text, in UTF-8 bytes (`MAX_BODY_BYTES`). */
 export const MEMO_MAX_BODY_BYTES = 1_048_576;
 /** From this many bytes the editor says how full the note is. */
@@ -161,7 +167,13 @@ export type MemoAutosaveIo = {
   /** The size of the body now, in characters, without serializing it (the title is ignored). */
   size: () => number;
   create: (text: MemoText) => Promise<Memo>;
-  update: (id: number, patch: Partial<MemoText>) => Promise<MemoSummary>;
+  /**
+   * Writes `patch`; `baseRevision`, the revision the text was last read or written at: a note changed
+   * since then is not written, and the call fails with the code `memo_conflict` (#1152).
+   */
+  update: (id: number, patch: Partial<MemoText>, baseRevision?: number) => Promise<MemoSummary>;
+  /** Reads the note as stored now (to resolve a conflict). */
+  get: (id: number) => Promise<Memo>;
   remove: (id: number) => Promise<unknown>;
   /**
    * A write went through: the note as stored now (without its text); `created` for the write that
@@ -177,12 +189,25 @@ export type MemoAutosaveIo = {
   unsaved?: (e: unknown) => void;
   /** The body's size in bytes at each write when it may be near the limit ([`memoBodyBytes`]). */
   bytes?: (n: number | null) => void;
+  /**
+   * Whether the note was changed elsewhere since the text shown was based on it (#1152): `true` when
+   * a save is refused for that (nothing more is written until the user chooses), `false` once
+   * resolved ([`keepMine`], [`takeTheirs`]).
+   */
+  conflict?: (on: boolean) => void;
 };
 
 /**
  * Saves the note being edited (#1081). Every write, and every reload the editor asks for, goes
  * through one queue: two writes never overlap, the note is created only once however fast the
  * user types, and a reload never reads the note in the middle of one of the editor's own writes.
+ *
+ * - Each write is made on the revision the text shown is based on ([`revision`], #1152): the
+ *   revision last read or written, taken from a change made elsewhere only once its text is shown
+ *   here too. A note whose text changed elsewhere since is not written over: the core refuses the
+ *   write (`memo_conflict`), nothing more is saved, and the user chooses ([`keepMine`],
+ *   [`takeTheirs`]). When only its tags, project or confidentiality changed, the write is made
+ *   again on the revision stored now, without asking.
  *
  * - A new note (`creates`) is created at the first character that is not white space; the text
  *   typed meanwhile is written once the core has answered. After a failed creation, it is tried
@@ -210,8 +235,17 @@ export class MemoAutosave {
   id: number | null = null;
   /** The text as stored: last read or last written. */
   private saved: MemoText = { title: '', body: '' };
+  /**
+   * The note's revision that [`saved`] is: what the next write is made on. `null` before the note is
+   * read or created.
+   */
+  revision: number | null = null;
   /** Newer stored values seen while their field had focus. */
   private later: Partial<MemoText> = {};
+  /** The revision [`later`] holds the values of: taken once they are all shown. */
+  private laterRevision: number | null = null;
+  /** The core refused a write because the note changed elsewhere: nothing is written until resolved. */
+  private conflicting = false;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private queue: Promise<unknown> = Promise.resolve();
   private creating = false;
@@ -243,7 +277,10 @@ export class MemoAutosave {
   loaded(m: Memo): void {
     this.id = m.id;
     this.saved = { title: m.title, body: m.body };
+    this.revision = m.revision;
     this.later = {};
+    this.laterRevision = null;
+    this.resolved();
   }
 
   /** The user changed the text: saved shortly, or created now for a new note's first character. */
@@ -251,6 +288,8 @@ export class MemoAutosave {
     if (this.done) return;
     this.touched = true;
     clearTimeout(this.timer);
+    // Changed elsewhere: nothing is written until the user chooses.
+    if (this.conflicting) return;
     if (this.id === null && this.creates && !this.creating && !this.createFailed && !blankMemo(this.io.read())) {
       void this.save();
       return;
@@ -266,6 +305,25 @@ export class MemoAutosave {
     return this.failure !== null;
   }
 
+  /** Whether the note changed elsewhere and the text shown is not saved until the user chooses. */
+  get conflicted(): boolean {
+    return this.conflicting;
+  }
+
+  /**
+   * Whether a change at `revision`, of which only some fields are known (a `meta` event: the title),
+   * is the next one after [`revision`]: the fields it does not carry are then as this editor knows
+   * them. Otherwise the note must be read again to know what changed.
+   */
+  follows(revision: number): boolean {
+    return this.revision !== null && revision === this.revision + 1;
+  }
+
+  /** Whether `revision` is one this editor's text is already based on, or older. */
+  knows(revision: number): boolean {
+    return this.revision !== null && revision <= this.revision;
+  }
+
   /** Writes the text now (after the writes already queued), if it changed. */
   save(): Promise<void> {
     clearTimeout(this.timer);
@@ -275,13 +333,18 @@ export class MemoAutosave {
     return this.run(() => this.write()).finally(() => (this.creating = false));
   }
 
-  /** The editor goes away: the text is written, or the note deleted if the user emptied it. */
+  /**
+   * The editor goes away: the text is written, or the note deleted if the user emptied it. In a
+   * conflict, neither: the note keeps the version saved elsewhere.
+   */
   leave(): Promise<void> {
     clearTimeout(this.timer);
     clearTimeout(this.retryTimer);
     return this.run(async () => {
       if (this.done) return;
-      if (!blankMemo(this.io.read())) await this.write();
+      if (this.conflicting) {
+        // Nothing written over the other version (the user was asked before leaving).
+      } else if (!blankMemo(this.io.read())) await this.write();
       else if (this.id !== null && this.touched) {
         // Not something the user asked for in so many words: a failure (already deleted
         // elsewhere) is not reported.
@@ -300,10 +363,11 @@ export class MemoAutosave {
    */
   amend(body: string): Promise<boolean> {
     return this.run(async () => {
-      if (this.id === null || this.removed) return false;
+      if (this.id === null || this.removed || this.conflicting) return false;
       try {
-        await this.io.update(this.id, { body });
+        const m = await this.io.update(this.id, { body }, this.revision ?? undefined);
         this.saved.body = body;
+        this.revision = m.revision;
         return true;
       } catch (e) {
         this.io.failed(e);
@@ -346,19 +410,40 @@ export class MemoAutosave {
   /**
    * The note read again from the core, or the fields an event carries (a `meta` event: the title):
    * the fields it may change now, with their new value. Only the fields given are looked at. A
-   * field with an unsaved change keeps it (written later over the core's copy); a focused one
-   * keeps its text until it is left.
+   * field with an unsaved change keeps it (its next write then meets the conflict, #1152); a
+   * focused one keeps its text until it is left or the window comes back ([`parked`]).
+   *
+   * `revision`: the note's revision these values are at. A field not given must be as this editor
+   * knows it at that revision (a whole read, or a change that [`follows`]). Once every field shows
+   * those values, the next write is made on it; while a value waits for its field, once it is shown.
    */
-  merge(server: Partial<MemoText>, focused: Record<MemoField, boolean>): Partial<MemoText> {
+  merge(server: Partial<MemoText>, focused: Record<MemoField, boolean>, revision?: number): Partial<MemoText> {
     const local = this.io.read();
     const set: Partial<MemoText> = {};
+    let waits = false;
+    let differs = false;
     for (const f of FIELDS) {
       const value = server[f];
       if (value === undefined) continue;
       delete this.later[f];
-      if (local[f] !== this.saved[f] || value === this.saved[f]) continue;
-      if (focused[f]) this.later[f] = value;
-      else set[f] = this.saved[f] = value;
+      if (value === this.saved[f]) continue;
+      // The same change made here and there: nothing to show, nothing to write.
+      if (local[f] === value) this.saved[f] = value;
+      else if (local[f] !== this.saved[f]) differs = true;
+      else if (focused[f]) {
+        this.later[f] = value;
+        waits = true;
+      } else set[f] = this.saved[f] = value;
+    }
+    // A value parked before for a field not given here still waits.
+    waits ||= FIELDS.some((f) => this.later[f] !== undefined);
+    if (revision !== undefined && !this.knows(revision)) {
+      if (differs) this.laterRevision = null;
+      else if (waits) this.laterRevision = revision;
+      else {
+        this.revision = revision;
+        this.laterRevision = null;
+      }
     }
     return set;
   }
@@ -367,13 +452,94 @@ export class MemoAutosave {
   blurred(f: MemoField): string | undefined {
     const v = this.later[f];
     delete this.later[f];
-    if (v === undefined || this.io.read()[f] !== this.saved[f]) return undefined;
+    if (v === undefined) return undefined;
+    if (this.io.read()[f] !== this.saved[f]) {
+      // Changed here meanwhile: the next write meets the conflict.
+      this.laterRevision = null;
+      return undefined;
+    }
     this.saved[f] = v;
+    if (this.laterRevision !== null && !FIELDS.some((g) => this.later[g] !== undefined)) {
+      this.revision = this.laterRevision;
+      this.laterRevision = null;
+    }
     return v;
   }
 
-  private async write(): Promise<void> {
-    if (this.done) return;
+  /**
+   * The window came back: every value from elsewhere that waited for its field to be left, shown
+   * now if the field was not changed since (#1152). A focused field keeps the focus in a window in
+   * the background, and nothing else would show it.
+   */
+  parked(): Partial<MemoText> {
+    const set: Partial<MemoText> = {};
+    for (const f of FIELDS) {
+      const v = this.blurred(f);
+      if (v !== undefined) set[f] = v;
+    }
+    return set;
+  }
+
+  /**
+   * « Garder ma version »: writes the text shown, title and body, over the version saved elsewhere,
+   * on the revision stored now (read first). `false` when the note changed once more meanwhile (the
+   * conflict stays) or the write failed (reported).
+   */
+  keepMine(): Promise<boolean> {
+    clearTimeout(this.timer);
+    clearTimeout(this.retryTimer);
+    return this.run(async () => {
+      if (this.id === null || this.done) return false;
+      const text = this.io.read();
+      try {
+        const stored = await this.io.get(this.id);
+        const m = await this.io.update(this.id, { ...text }, stored.revision);
+        this.saved = text;
+        this.revision = m.revision;
+        this.later = {};
+        this.laterRevision = null;
+        this.resolved();
+        this.succeeded();
+        this.io.stored(m, false, FIELDS);
+        return true;
+      } catch (e) {
+        if (errorCode(e) !== MEMO_CONFLICT) this.io.failed(e);
+        return false;
+      }
+    });
+  }
+
+  /**
+   * « Prendre l'autre version »: the note as stored now, to show instead of the text typed here
+   * (which is not written); saving goes on from it. `null` when it could not be read (reported).
+   */
+  takeTheirs(): Promise<Memo | null> {
+    clearTimeout(this.timer);
+    clearTimeout(this.retryTimer);
+    return this.run(async () => {
+      if (this.id === null || this.done) return null;
+      try {
+        const m = await this.io.get(this.id);
+        this.loaded(m);
+        this.succeeded();
+        return m;
+      } catch (e) {
+        this.io.failed(e);
+        return null;
+      }
+    });
+  }
+
+  /** The conflict is over: writes go on. */
+  private resolved(): void {
+    if (!this.conflicting) return;
+    this.conflicting = false;
+    this.io.conflict?.(false);
+  }
+
+  /** `attempt`: how many times this write was made again on a revision moved by a change of something else than the text. */
+  private async write(attempt = 0): Promise<void> {
+    if (this.done || this.conflicting) return;
     const text = this.io.read();
     // Emptied: nothing to write (leaving deletes it).
     if (blankMemo(text)) return this.succeeded();
@@ -398,6 +564,7 @@ export class MemoAutosave {
         this.createFailed = false;
         this.id = m.id;
         this.saved = text;
+        this.revision = m.revision;
         // What the user wrote is now the newest version: nothing from elsewhere waits for a blur.
         this.later = {};
         this.succeeded();
@@ -409,15 +576,53 @@ export class MemoAutosave {
       const fields = FIELDS.filter((f) => text[f] !== this.saved[f]);
       if (!fields.length) return this.succeeded();
       for (const f of fields) patch[f] = text[f];
-      const m = await this.io.update(this.id, patch);
+      const m = await this.io.update(this.id, patch, this.revision ?? undefined);
       Object.assign(this.saved, patch);
+      this.revision = m.revision;
       // A value from elsewhere waiting for these fields to be left is older than this write.
       for (const f of fields) delete this.later[f];
       this.io.stored(m, false, fields);
       this.succeeded();
     } catch (e) {
-      this.failedWrite(e);
+      if (errorCode(e) !== MEMO_CONFLICT) return this.failedWrite(e);
+      let rebased: boolean;
+      try {
+        rebased = attempt < MEMO_REBASES && (await this.rebase());
+      } catch (err) {
+        return this.failedWrite(err);
+      }
+      if (rebased) return this.write(attempt + 1);
+      this.refused();
     }
+  }
+
+  /**
+   * After a refused write: whether only something else than the text changed since [`revision`]
+   * (the tags, the project, the confidentiality, from this editor or elsewhere). The stored title
+   * and body are then the ones the text shown is based on: their revision is taken, and the write
+   * can be made again without losing anything.
+   */
+  private async rebase(): Promise<boolean> {
+    if (this.id === null) return false;
+    const m = await this.io.get(this.id);
+    if (m.title !== this.saved.title || m.body !== this.saved.body) return false;
+    this.revision = m.revision;
+    return true;
+  }
+
+  /**
+   * The core refused a write: the note changed elsewhere since the revision it was made on. The text
+   * is kept and nothing more is written (no retry: the next one would be refused too) until the
+   * user chooses; the failure of an earlier write is no longer shown, the conflict says more.
+   */
+  private refused(): void {
+    clearTimeout(this.timer);
+    clearTimeout(this.retryTimer);
+    this.due = 0;
+    this.succeeded();
+    if (this.conflicting) return;
+    this.conflicting = true;
+    this.io.conflict?.(true);
   }
 
   /** A write went through, or nothing was left to write: the text shown is saved. */

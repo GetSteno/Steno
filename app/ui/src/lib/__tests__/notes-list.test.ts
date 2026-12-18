@@ -53,7 +53,7 @@ const seedSummary = (id: number, extra: Partial<MemoSummary> = {}): MemoSummary 
 /** 120 notes, one minute apart, answered by pages as the core does (keyset after `(updated_at, id)`). */
 const many: MemoSummary[] = Array.from({ length: 120 }, (_, k) => ({
   id: 120 - k, title: `Note numéro ${120 - k}`, first_line: '', excerpt: '', project_id: null, confidential: false, source: 'typed', tags: [],
-  created_at: '2026-12-01T09:00:00.000Z', updated_at: new Date(Date.UTC(2026, 11, 10, 12, 0) - k * 60_000).toISOString(),
+  created_at: '2026-12-01T09:00:00.000Z', updated_at: new Date(Date.UTC(2026, 11, 10, 12, 0) - k * 60_000).toISOString(), revision: 1,
 }));
 function paged(f: MemoFilter = {}): MemoPage {
   const a = f.after;

@@ -49,7 +49,7 @@ const project = {
 const ours = { id: 'synthetic-ours', title: 'Revue Nova', status: 'done', started_at: '2026-11-24T10:00:00+01:00', project_id: 7 } as unknown as MeetingSummary;
 
 const memo = (id: number, title: string, projectId: number | null, at: string): MemoSummary => ({
-  id, title, first_line: '', excerpt: '', project_id: projectId, confidential: false, source: 'typed', tags: [], created_at: at, updated_at: at,
+  id, title, first_line: '', excerpt: '', project_id: projectId, confidential: false, source: 'typed', tags: [], created_at: at, updated_at: at, revision: 1,
 });
 /** The project's notes as the core lists them; `next` set when an older page follows. */
 let notes: MemoSummary[] = [];

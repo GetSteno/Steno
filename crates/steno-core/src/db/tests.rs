@@ -1467,6 +1467,38 @@ fn memos_migration_keeps_existing_data() {
     );
 }
 
+/// `037_memo_revision.sql`: notes written before it read revision 1 and keep their text; the next
+/// write raises it. A database opened read-only before it (`steno mcp` does not migrate) reads 1.
+#[test]
+fn memo_revision_migration() {
+    use rusqlite_migration::{M, Migrations};
+    let before = MIGRATIONS.iter().position(|sql| sql.contains("ADD COLUMN revision")).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("steno.db");
+    {
+        let mut conn = Connection::open(&path).unwrap();
+        conn.pragma_update(None, "foreign_keys", "ON").unwrap();
+        Migrations::new(MIGRATIONS[..before].iter().map(|sql| M::up(sql)).collect()).to_latest(&mut conn).unwrap();
+        conn.execute_batch(
+            "INSERT INTO memos (id, title, created_at, updated_at, first_line) VALUES (4, 'Idée', '2026-03-12T12:00:00Z', '2026-03-12T12:00:00Z', 'Trois écrans');
+             INSERT INTO memo_bodies (memo_id, body, search_body) VALUES (4, 'Trois écrans', 'Trois écrans');",
+        )
+        .unwrap();
+    }
+    let ro = Db::open_read_only(&path).unwrap();
+    assert_eq!(ro.memo(4).unwrap().map(|m| m.revision), Some(1), "read-only, not migrated");
+    assert_eq!(ro.memo_summary(4).unwrap().map(|m| m.revision), Some(1));
+    drop(ro);
+
+    let db = Db::open(&path).unwrap();
+    let m = db.memo(4).unwrap().unwrap();
+    assert_eq!((m.title.as_str(), m.body.as_str(), m.revision), ("Idée", "Trois écrans", 1));
+    let (summary, _) = db.update_memo(4, &memos::MemoChange { body: Some("Deux salles"), ..Default::default() }).unwrap();
+    assert_eq!(summary.revision, 2);
+    let new = db.insert_memo(&memos::NewMemo { title: "Autre", body: "", project_id: None, confidential: false, source: "typed" }).unwrap();
+    assert_eq!(new.revision, 1);
+}
+
 #[test]
 fn item_sources_migration() {
     use rusqlite_migration::{M, Migrations};

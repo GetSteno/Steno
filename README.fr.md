@@ -381,7 +381,16 @@ propose un message à coller dans le chat de l'appel. Détails dans
   confirmation. Le texte d'une note est limité à 1 Mo : au-delà de 90 %, la note indique sa taille,
   et une note trop longue n'est pas enregistrée tant qu'elle n'est pas raccourcie. Une note
   supprimée ailleurs pendant qu'elle est ouverte le dit aussitôt, n'enregistre plus rien et peut
-  être recréée avec le texte qu'elle affichait. Dans une très longue note, la mise en forme au-delà
+  être recréée avec le texte qu'elle affichait. Une modification faite ailleurs (une autre
+  fenêtre, un autre onglet `steno serve`) n'est jamais écrasée sans demander : chaque note a une
+  révision, et un enregistrement fait sur une révision plus ancienne est refusé. Une modification
+  venue d'ailleurs s'affiche aussitôt dans un champ que vous ne modifiez pas, et dans celui où vous
+  êtes quand vous le quittez ou revenez à la fenêtre ; si vous y aviez déjà tapé, la note affiche
+  « Modifiée ailleurs · ce que vous avez écrit n'est pas enregistré », n'enregistre plus, garde
+  votre texte et propose « Garder ma version » (écrite par-dessus l'autre) ou « Prendre l'autre
+  version » (demande d'abord : votre texte est alors perdu). La quitter à ce moment demande d'abord
+  confirmation. Une modification faite ailleurs seulement sur ses étiquettes, son projet ou sa
+  confidentialité ne demande jamais rien. Dans une très longue note, la mise en forme au-delà
   d'environ 20 000 caractères d'un même paragraphe s'affiche en texte brut, mais les références
   restent des pastilles.
   Un tableau Markdown s'affiche en tableau (en-tête, cellules, alignement), et en Markdown tant que

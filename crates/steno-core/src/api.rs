@@ -214,6 +214,9 @@ pub enum ApiError {
     /// The `.steno` file is protected by a password and none was given: the interface asks for
     /// it ([`ApiError::code`]: `password_required`).
     PasswordRequired(String),
+    /// `update_memo` made on an older revision than the note's: nothing was written, the interface
+    /// asks which version to keep ([`ApiError::code`]: `memo_conflict`).
+    MemoConflict(String),
 }
 
 impl ApiError {
@@ -223,16 +226,19 @@ impl ApiError {
             | ApiError::InvalidArgument(message)
             | ApiError::Failed(message)
             | ApiError::Unavailable(message)
-            | ApiError::PasswordRequired(message) => message,
+            | ApiError::PasswordRequired(message)
+            | ApiError::MemoConflict(message) => message,
         }
     }
 
     /// Stable code of the failures the interface tells apart (the message is for people, never
-    /// matched): `password_required` ([`crate::share::PasswordRequired::CODE`]).
+    /// matched): `password_required` ([`crate::share::PasswordRequired::CODE`]) and
+    /// `memo_conflict` ([`crate::core::MemoConflict::CODE`]).
     #[must_use]
     pub fn code(&self) -> Option<&'static str> {
         match self {
             ApiError::PasswordRequired(_) => Some(crate::share::PasswordRequired::CODE),
+            ApiError::MemoConflict(_) => Some(crate::core::MemoConflict::CODE),
             _ => None,
         }
     }
@@ -245,6 +251,7 @@ impl ApiError {
             ApiError::Failed(m) => ApiError::Failed(tr(&m)),
             ApiError::Unavailable(m) => ApiError::Unavailable(tr(&m)),
             ApiError::PasswordRequired(m) => ApiError::PasswordRequired(tr(&m)),
+            ApiError::MemoConflict(m) => ApiError::MemoConflict(tr(&m)),
         }
     }
 }
@@ -355,6 +362,9 @@ fn e(err: anyhow::Error) -> ApiError {
     if crate::share::PasswordRequired::find(&err) {
         return ApiError::PasswordRequired(format!("{err:#}"));
     }
+    if crate::core::MemoConflict::find(&err) {
+        return ApiError::MemoConflict(format!("{err:#}"));
+    }
     ApiError::Failed(format!("{err:#}"))
 }
 
@@ -371,7 +381,8 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> 
 /// [`ApiError::UnknownCommand`] for a command outside [`COMMANDS`],
 /// [`ApiError::InvalidArgument`] for a missing or invalid argument, [`ApiError::Unavailable`]
 /// for an agent feature the local model does not offer, [`ApiError::PasswordRequired`] for a
-/// protected `.steno` file read without a password, [`ApiError::Failed`] when the command itself
+/// protected `.steno` file read without a password, [`ApiError::MemoConflict`] for a note changed
+/// since the revision `update_memo` was made on, [`ApiError::Failed`] when the command itself
 /// fails.
 pub async fn dispatch(core: &Core, cmd: &str, args: Value) -> Result<Value, ApiError> {
     run(core, cmd, args).await.map_err(|err| err.localized(core.settings().lang()))
@@ -422,7 +433,7 @@ async fn run(core: &Core, cmd: &str, args: Value) -> Result<Value, ApiError> {
         "get_memo" => ok(core.memo(a.get("id")?).map_err(e)?),
         "export_memo" => ok(core.export_memo(a.get("id")?).map_err(e)?),
         "create_memo" => ok(core.create_memo_as(a.memo_input()?, a.opt("writeId")?).map_err(e)?),
-        "update_memo" => ok(core.update_memo_as(a.get("id")?, a.memo_input()?, a.opt("writeId")?).map_err(e)?),
+        "update_memo" => ok(core.update_memo_as(a.get("id")?, a.memo_input()?, a.opt("baseRevision")?, a.opt("writeId")?).map_err(e)?),
         "delete_memo" => ok(core.delete_memo(a.get("id")?).map_err(e)?),
         "set_memo_tags" => ok(core.set_memo_tags(a.get("id")?, &a.get::<Vec<String>>("tags")?).map_err(e)?),
         "find_link_targets" => {

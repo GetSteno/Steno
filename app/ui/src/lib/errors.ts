@@ -13,6 +13,8 @@ export class ApiError extends Error {
 
 /** Code of a protected `.steno` file read without its password. */
 export const PASSWORD_REQUIRED = 'password_required';
+/** Code of `update_memo` made on an older revision of the note than the stored one (#1152). */
+export const MEMO_CONFLICT = 'memo_conflict';
 
 /** The code of a failed command, if it has one. */
 export function errorCode(e: unknown): string | null {

@@ -199,6 +199,9 @@ async fn invoke(State(core): State<Core>, Path(cmd): Path<String>, body: Result<
                 // A protected `.steno` file sent without its password: the request is understood,
                 // the file cannot be read as is.
                 ApiError::PasswordRequired(_) => StatusCode::UNPROCESSABLE_ENTITY,
+                // A note changed since the revision the change was made on: the request is valid,
+                // the note's state refuses it.
+                ApiError::MemoConflict(_) => StatusCode::CONFLICT,
             };
             // The code, for the failures the interface tells apart (never their text).
             let body = match err.code() {
@@ -461,6 +464,31 @@ mod tests {
         assert_eq!(status, 413);
         let error: Value = serde_json::from_str(&answer).unwrap();
         assert_eq!(error["error"], "requête trop volumineuse (plus de 48 Mo)");
+        server.abort();
+    }
+
+    /// A note changed since the revision a change was made on: 409, with the code the interface
+    /// recognises (`memo_conflict`) next to the message, and nothing written (#1152).
+    #[tokio::test]
+    async fn a_change_on_an_older_revision_of_a_note_answers_its_code() {
+        let token = "0123456789abcdef0123456789abcdef";
+        let core = Core::new(steno_core::db::Db::open_in_memory().unwrap(), Default::default()).unwrap();
+        let mut settings = core.settings();
+        settings.profile.language = "fr".into();
+        core.save_settings(settings).unwrap();
+        let memo =
+            core.create_memo(steno_core::core::MemoInput { body: Some("Compter les lanternes".into()), ..Default::default() }).unwrap();
+        core.update_memo(memo.id, steno_core::core::MemoInput { body: Some("Ailleurs".into()), ..Default::default() }).unwrap();
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let app = router(core.clone(), None, port, token, CancellationToken::new());
+        let server = tokio::spawn(async move { axum::serve(listener, app).await });
+        let body = json!({ "id": memo.id, "body": "Ici", "baseRevision": 1 }).to_string();
+        let (status, answer) = call(port, token, "update_memo", body.as_bytes()).await;
+        assert_eq!(status, 409, "{answer}");
+        let error: Value = serde_json::from_str(&answer).unwrap();
+        assert_eq!((error["code"].as_str(), error["error"].as_str()), (Some("memo_conflict"), Some("cette note a été modifiée ailleurs")));
+        assert_eq!(core.memo(memo.id).unwrap().body, "Ailleurs");
         server.abort();
     }
 

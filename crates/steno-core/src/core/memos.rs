@@ -31,6 +31,32 @@ pub struct MemoInput {
     pub confidential: Option<bool>,
 }
 
+/// A change made on an older revision of a note than the stored one (`baseRevision`, #1152): another
+/// window or client changed it meanwhile, and `update_memo` refuses to write over that change. The
+/// interface recognises it by its code ([`MemoConflict::CODE`], `ApiError::MemoConflict`) and asks
+/// which version to keep.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MemoConflict;
+
+impl MemoConflict {
+    /// Stable code of the API error (`docs/contracts.md` §5): never match on the message.
+    pub const CODE: &'static str = "memo_conflict";
+
+    /// The refusal behind `err`, if any.
+    #[must_use]
+    pub fn find(err: &anyhow::Error) -> bool {
+        err.chain().any(|cause| cause.downcast_ref::<Self>().is_some())
+    }
+}
+
+impl std::fmt::Display for MemoConflict {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("cette note a été modifiée ailleurs")
+    }
+}
+
+impl std::error::Error for MemoConflict {}
+
 /// The refusal of a `createdFrom` that is not an RFC 3339 date, `None` when `filter` has a valid
 /// one or none. Checked by [`Core::list_memo_summaries`] and, before it, by the API, which gives it
 /// as an invalid argument.
@@ -116,20 +142,28 @@ impl Core {
     /// Refused as for [`Core::create_memo`] (a note may be emptied), for an unknown note, and
     /// when a note of a confidential project is made public.
     pub fn update_memo(&self, id: i64, input: MemoInput) -> Result<MemoSummary> {
-        self.update_memo_as(id, input, None)
+        self.update_memo_as(id, input, None, None)
     }
 
-    /// [`Core::update_memo`], for the writer `write_id` names: the `steno://memos` it emits for the
-    /// note carries it back (`MemosChanged::write_id`).
+    /// [`Core::update_memo`], made on the revision `base_revision` of the note and for the writer
+    /// `write_id` names: the `steno://memos` it emits for the note carries `write_id` back
+    /// (`MemosChanged::write_id`). With a `base_revision`, a note changed since that revision is
+    /// left as it is and the call fails with [`MemoConflict`]; without one, the change is written
+    /// whatever the note's revision. A change raises the revision by one.
     ///
     /// # Errors
     ///
-    /// Those of [`Core::update_memo`].
-    pub fn update_memo_as(&self, id: i64, input: MemoInput, write_id: Option<i64>) -> Result<MemoSummary> {
+    /// Those of [`Core::update_memo`], and [`MemoConflict`].
+    pub fn update_memo_as(&self, id: i64, input: MemoInput, base_revision: Option<i64>, write_id: Option<i64>) -> Result<MemoSummary> {
         let title = input.title.as_deref().map(checked_title).transpose()?;
         let body = input.body.as_deref().map(checked_body).transpose()?;
-        let change =
-            MemoChange { title: title.as_deref(), body: body.as_deref(), project_id: input.project_id, confidential: input.confidential };
+        let change = MemoChange {
+            title: title.as_deref(),
+            body: body.as_deref(),
+            project_id: input.project_id,
+            confidential: input.confidential,
+            base_revision,
+        };
         let (summary, write) = self.inner.db.update_memo(id, &change)?;
         if write.changed {
             let kind = if write.body_changed { MemoChangeKind::Body } else { MemoChangeKind::Meta };

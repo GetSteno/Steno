@@ -10,6 +10,7 @@ import { navigate, router } from '../router.svelte';
 import { projects } from '../projects.svelte';
 import { dialogs, toasts } from '../ui.svelte';
 import { noteHost } from '../editor/noteHost';
+import { ApiError, MEMO_CONFLICT } from '../errors';
 import type { LinkRef, ResolvedLink } from '../types';
 import MemoEditor from '../../routes/notes/MemoEditor.svelte';
 import Notes from '../../routes/Notes.svelte';
@@ -29,6 +30,8 @@ const mocks = vi.hoisted(() => ({
   listTags: vi.fn(),
   handlers: new Map<string, Set<(p: unknown) => void>>(),
   writeIds: [] as (number | undefined)[],
+  /** The `baseRevision` of each `updateMemo`, kept apart like `writeIds`. */
+  baseRevisions: [] as (number | undefined)[],
 }));
 vi.mock('../api', () => ({
   isTauri: false,
@@ -36,10 +39,12 @@ vi.mock('../api', () => ({
     {},
     {
       get: (_, k: string) =>
-        // The editor's `writeId` is kept apart (`mocks.writeIds`): the tests look at what is written.
+        // The editor's `writeId` and `baseRevision` are kept apart (`mocks.writeIds`,
+        // `mocks.baseRevisions`): the tests look at what is written.
         k === 'updateMemo'
-          ? (id: number, { writeId, ...patch }: { writeId?: number }) => {
+          ? (id: number, { writeId, baseRevision, ...patch }: { writeId?: number; baseRevision?: number }) => {
               mocks.writeIds.push(writeId);
+              mocks.baseRevisions.push(baseRevision);
               return mocks.updateMemo(id, patch);
             }
           : k === 'createMemo'
@@ -63,7 +68,7 @@ vi.mock('../api', () => ({
 
 const memo = (extra: Partial<Memo> = {}): Memo => ({
   id: 1, title: 'Atelier du jeudi', body: 'Un atelier court.', project_id: null, confidential: false, source: 'typed', tags: [],
-  created_at: '2026-12-10T11:00:00+01:00', updated_at: '2026-12-10T11:20:00+01:00', ...extra,
+  created_at: '2026-12-10T11:00:00+01:00', updated_at: '2026-12-10T11:20:00+01:00', revision: 1, ...extra,
 });
 
 const resolved = (r: LinkRef, extra: Partial<ResolvedLink> = {}): ResolvedLink => ({
@@ -148,6 +153,7 @@ beforeEach(() => {
   document.body.appendChild(target);
   mocks.handlers.clear();
   mocks.writeIds = [];
+  mocks.baseRevisions = [];
   stored = memo();
   mocks.getMemo.mockReset().mockImplementation(async () => ({ ...stored, tags: [...stored.tags] }));
   mocks.createMemo.mockReset().mockImplementation(async (input: { title?: string; body?: string }) => {
@@ -671,7 +677,7 @@ describe('Note editor events', () => {
     await edit(1);
     const toggle = target.querySelector<HTMLInputElement>('input[data-memo-confidential]')!;
     expect(toggle.checked).toBe(false);
-    stored = { ...stored, confidential: true, title: 'Nouveau titre', updated_at: 'W' };
+    stored = { ...stored, confidential: true, title: 'Nouveau titre', updated_at: 'W', revision: 2 };
     emitMemo(1, 'meta');
     await settle();
     expect(toggle.checked).toBe(true);
@@ -983,5 +989,193 @@ describe('Note editor, a save that fails (#1149)', () => {
     await settle(5_000);
     expect(banner()?.textContent).toContain('Note trop longue pour être enregistrée');
     expect(mocks.updateMemo).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('Note editor, a note changed elsewhere (#1152)', () => {
+  const conflictBanner = () => target.querySelector<HTMLElement>('[data-memo-conflict]');
+  const button = (label: string) => [...(conflictBanner()?.querySelectorAll('button') ?? [])].find((b) => b.textContent === label);
+  /** The core's rule: a write on an older revision than the stored one is refused; each write raises it. */
+  function enforceRevisions() {
+    mocks.updateMemo.mockReset().mockImplementation(async (_id: number, patch: Partial<Memo>) => {
+      const base = mocks.baseRevisions.at(-1);
+      if (base !== undefined && base !== stored.revision) throw new ApiError('Cette note a été modifiée ailleurs.', MEMO_CONFLICT);
+      stored = { ...stored, ...patch, revision: stored.revision + 1 };
+      return summaryOf(stored);
+    });
+  }
+  /** Another window saves `body` while this one has the caret in the body: the change waits. */
+  async function changedElsewhereWhileFocused(body: string) {
+    bodyView().focus();
+    stored = { ...stored, body, revision: stored.revision + 1, updated_at: 'V' };
+    emitMemo(1, 'body');
+    await settle();
+  }
+
+  beforeEach(() => {
+    router.route = { path: '/notes/1', parts: ['notes', '1'], query: {} };
+    location.hash = '#/notes/1';
+    enforceRevisions();
+  });
+
+  it('each save carries the revision it was made on', async () => {
+    await edit(1);
+    typeInBody('Un atelier court, salle Nova');
+    await settle(400);
+    typeInBody('Un atelier court, salle Nova, 10 h');
+    await settle(400);
+    expect(mocks.baseRevisions).toEqual([1, 2]);
+    expect(stored.body).toBe('Un atelier court, salle Nova, 10 h');
+  });
+
+  it('a save refused for a change made elsewhere: the text stays, the banner says so, nothing is tried again', async () => {
+    await edit(1);
+    await changedElsewhereWhileFocused('Changé ailleurs');
+    typeInBody('Un atelier court, écrit ici');
+    await settle(400);
+    expect(conflictBanner()?.textContent).toContain('Modifiée ailleurs · ce que vous avez écrit n’est pas enregistré');
+    expect(target.querySelector('[data-memo-unsaved]')).toBeNull();
+    expect(bodyText()).toBe('Un atelier court, écrit ici');
+    expect(stored.body).toBe('Changé ailleurs');
+    typeInBody('Un atelier court, écrit ici, encore');
+    await settle(60_000);
+    expect(mocks.updateMemo).toHaveBeenCalledTimes(1);
+    expect(toastTexts()).toEqual([]);
+  });
+
+  it('« Garder ma version » writes what is shown here over the other version', async () => {
+    await edit(1);
+    await changedElsewhereWhileFocused('Changé ailleurs');
+    typeInBody('Écrit ici');
+    await settle(400);
+    button('Garder ma version')!.click();
+    await settle();
+    expect(mocks.updateMemo).toHaveBeenLastCalledWith(1, { title: 'Atelier du jeudi', body: 'Écrit ici' });
+    expect(mocks.baseRevisions.at(-1)).toBe(2);
+    expect([stored.body, stored.revision]).toEqual(['Écrit ici', 3]);
+    expect(conflictBanner()).toBeNull();
+    // Saving goes on, on the revision just written.
+    typeInBody('Écrit ici, suite');
+    await settle(400);
+    expect(stored.body).toBe('Écrit ici, suite');
+    expect(mocks.baseRevisions.at(-1)).toBe(3);
+  });
+
+  it('« Prendre l’autre version » asks first, then shows the other version and saves on from it', async () => {
+    await edit(1);
+    await changedElsewhereWhileFocused('Changé ailleurs');
+    typeInBody('Écrit ici');
+    await settle(400);
+    button('Prendre l’autre version')!.click();
+    await settle();
+    expect(dialogs.current?.title).toBe('Prendre l’autre version ?');
+    dialogs.current!.resolve(false);
+    await settle();
+    expect(bodyText()).toBe('Écrit ici');
+    expect(conflictBanner()).not.toBeNull();
+
+    button('Prendre l’autre version')!.click();
+    await settle();
+    dialogs.current!.resolve(true);
+    await settle();
+    expect(bodyText()).toBe('Changé ailleurs');
+    expect(conflictBanner()).toBeNull();
+    expect(mocks.updateMemo).toHaveBeenCalledTimes(1);
+    typeInBody('Changé ailleurs, puis ici');
+    await settle(400);
+    expect(stored.body).toBe('Changé ailleurs, puis ici');
+    expect(mocks.baseRevisions.at(-1)).toBe(2);
+  });
+
+  it('leaving a note in conflict asks first, then writes nothing over the other version', async () => {
+    await edit(1);
+    await changedElsewhereWhileFocused('Changé ailleurs');
+    typeInBody('Écrit ici');
+    await settle(400);
+    navigate('/notes');
+    await settle();
+    expect(dialogs.current?.title).toBe('Quitter sans enregistrer ?');
+    expect(dialogs.current?.message).toContain('Cette note a été modifiée ailleurs');
+    dialogs.current!.resolve(false);
+    await settle();
+    expect(router.route.path).toBe('/notes/1');
+    navigate('/notes');
+    await settle();
+    dialogs.current!.resolve(true);
+    await settle();
+    expect(router.route.path).toBe('/notes');
+    for (const c of components) await leave(c);
+    expect(mocks.updateMemo).toHaveBeenCalledTimes(1);
+    expect(mocks.deleteMemo).not.toHaveBeenCalled();
+    expect(stored.body).toBe('Changé ailleurs');
+  });
+
+  it('a change parked while the body had the focus is shown when the window comes back', async () => {
+    await edit(1);
+    await changedElsewhereWhileFocused('Changé ailleurs');
+    expect(bodyText()).toBe('Un atelier court.');
+    window.dispatchEvent(new Event('focus'));
+    await settle();
+    expect(bodyText()).toBe('Changé ailleurs');
+    // Typing goes on from it, on its revision: no conflict.
+    typeInBody('Changé ailleurs, puis ici');
+    await settle(400);
+    expect(mocks.baseRevisions).toEqual([2]);
+    expect(stored.body).toBe('Changé ailleurs, puis ici');
+    expect(conflictBanner()).toBeNull();
+  });
+
+  it('the window shown again (visibilitychange) shows a parked change too', async () => {
+    await edit(1);
+    await changedElsewhereWhileFocused('Changé ailleurs');
+    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+    await settle();
+    expect(bodyText()).toBe('Changé ailleurs');
+  });
+
+  it('a parked change is not shown over text typed since: the next save meets the conflict', async () => {
+    await edit(1);
+    await changedElsewhereWhileFocused('Changé ailleurs');
+    typeInBody('Écrit ici');
+    window.dispatchEvent(new Event('focus'));
+    await settle();
+    expect(bodyText()).toBe('Écrit ici');
+    await settle(400);
+    expect(conflictBanner()).not.toBeNull();
+    expect(stored.body).toBe('Changé ailleurs');
+  });
+
+  it('a revision moved only by tags set while a save is on its way: the save is made again, no banner', async () => {
+    await edit(1);
+    // The tags change lands first (no event seen yet): the text stored is still the one shown.
+    stored = { ...stored, tags: ['Cygne'], revision: 2 };
+    typeInBody('Un atelier court, salle Nova');
+    await settle(400);
+    expect(mocks.baseRevisions).toEqual([1, 2]);
+    expect([stored.body, stored.revision]).toEqual(['Un atelier court, salle Nova', 3]);
+    expect(conflictBanner()).toBeNull();
+  });
+
+  it('a change of the note’s tags elsewhere is taken without a read: saving goes on without a conflict', async () => {
+    await edit(1);
+    stored = { ...stored, tags: ['Cygne'], revision: 2 };
+    emitMemo(1, 'meta');
+    await settle();
+    expect(mocks.getMemo).toHaveBeenCalledTimes(1);
+    typeInBody('Un atelier court, salle Nova');
+    await settle(400);
+    expect(mocks.baseRevisions).toEqual([2]);
+    expect(conflictBanner()).toBeNull();
+  });
+
+  it('a meta change that skips a revision reads the note again before anything is written on it', async () => {
+    await edit(1);
+    // A body change whose event this editor has not seen, then a tags change.
+    stored = { ...stored, body: 'Changé ailleurs', tags: ['Cygne'], revision: 3 };
+    emitMemo(1, 'meta');
+    await settle();
+    expect(mocks.getMemo).toHaveBeenCalledTimes(2);
+    expect(bodyText()).toBe('Changé ailleurs');
   });
 });

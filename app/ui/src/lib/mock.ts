@@ -387,7 +387,7 @@ export function createMockBackend(): Backend {
       if (deleteMeetings) meetings = meetings.filter((m) => !gone(m));
       else for (const m of meetings.filter(gone)) m.meeting.project_id = null;
       // Their notes stay, without a project.
-      for (const m of memos) if (out.deleted.includes(m.project_id ?? 0)) m.project_id = null;
+      for (const m of memos) if (out.deleted.includes(m.project_id ?? 0)) Object.assign(m, { project_id: null, revision: m.revision + 1 });
       projects = projects.filter((p) => !out.deleted.includes(p.id));
       emit('steno://meetings', null);
       emit('steno://memos', MANY_MEMOS);
@@ -1529,7 +1529,7 @@ export function createMockBackend(): Backend {
       memos.push({
         id, title: i % 5 === 0 ? '' : `Carnet du jardin n° ${i + 1}`, body: `${paragraphs.join('\n\n')}\n`,
         project_id: i % 10 < 3 ? (i % 2) + 1 : null, confidential: false, source: 'typed', tags: [],
-        created_at: at, updated_at: at,
+        created_at: at, updated_at: at, revision: 1,
       });
     }
     let bigId: number | null = null;
@@ -1548,7 +1548,7 @@ export function createMockBackend(): Backend {
       const at = iso(new Date(latest));
       memos.push({
         id: bigId, title: 'Grand carnet du jardin', body: parts.join(sep).slice(0, opts.bigBytes),
-        project_id: null, confidential: false, source: 'typed', tags: [], created_at: at, updated_at: at,
+        project_id: null, confidential: false, source: 'typed', tags: [], created_at: at, updated_at: at, revision: 1,
       });
     }
     emit('steno://memos', MANY_MEMOS);
@@ -1778,7 +1778,7 @@ export function createMockBackend(): Backend {
         // A note citing confidential content is confidential from its first save.
         confidential: Boolean(a.confidential) || !!projects.find((p) => p.id === project_id)?.confidential || confidentialCited(body).length > 0,
         source: 'typed', tags: [],
-        created_at: now, updated_at: now,
+        created_at: now, updated_at: now, revision: 1,
       };
       memos.push(m);
       emit('steno://memos', { id: m.id, change: 'body', memo: summaryOf(m), write_id: typeof a.writeId === 'number' ? a.writeId : null });
@@ -1786,6 +1786,10 @@ export function createMockBackend(): Backend {
     },
     update_memo: (a) => {
       const m = findMemo(a.id);
+      // As the core: a change made on an older revision than the note's writes nothing (#1152).
+      if (typeof a.baseRevision === 'number' && a.baseRevision !== m.revision) {
+        throw { message: 'Cette note a été modifiée ailleurs.', code: 'memo_conflict' };
+      }
       const title = a.title !== undefined ? memoTitle(a.title) : m.title;
       const body = a.body !== undefined ? memoBody(a.body) : m.body;
       const project_id = memoProject(a, m.project_id);
@@ -1803,7 +1807,7 @@ export function createMockBackend(): Backend {
       }
       if (title !== m.title || body !== m.body || project_id !== m.project_id || confidential !== m.confidential) {
         const change = body !== m.body ? 'body' : 'meta';
-        Object.assign(m, { title, body, project_id, confidential, updated_at: iso(new Date()) });
+        Object.assign(m, { title, body, project_id, confidential, updated_at: iso(new Date()), revision: m.revision + 1 });
         emit('steno://memos', { id: m.id, change, memo: summaryOf(m), write_id: typeof a.writeId === 'number' ? a.writeId : null });
       }
       return summaryOf(m);
@@ -1820,6 +1824,7 @@ export function createMockBackend(): Backend {
       if (tags.length > 30) throw 'Trop d’étiquettes sur une note (plus de 30).';
       m.tags = tags.map(memoSpelled);
       m.updated_at = iso(new Date());
+      m.revision++;
       emit('steno://memos', { id: m.id, change: 'meta', memo: summaryOf(m), write_id: null });
       return sortTags(m.tags);
     },
@@ -2825,6 +2830,7 @@ export function createMockBackend(): Backend {
         for (const m of meetings) if (m.meeting.project_id === p.id) m.meeting.confidential = true;
         for (const m of memos) if (m.project_id === p.id && !m.confidential) {
           m.confidential = true;
+          m.revision++;
           notesMade++;
         }
         forgetStatus(p.id);
@@ -2868,6 +2874,7 @@ export function createMockBackend(): Backend {
         if (m.project_id === src.id) {
           m.project_id = dst.id;
           if (dst.confidential) m.confidential = true;
+          m.revision++;
         }
       }
       projects = projects.filter((x) => x.id !== src.id);
@@ -3635,6 +3642,10 @@ export function createMockBackend(): Backend {
     /** Test helper: the saved body of a note. */
     memoBody(id: number): string {
       return (handlers.get_memo({ id }) as { body: string }).body;
+    },
+    /** Test helper: changes a note as another window would (no `writeId`): its event reaches every open editor. */
+    editMemo(id: number, patch: { title?: string; body?: string }): void {
+      handlers.update_memo({ id, ...patch });
     },
     /** Raccourci : appel Teams (ou fin d'appel avec `false`). */
     teams(active: boolean, title: string | null = TEAMS_TITLE): boolean {

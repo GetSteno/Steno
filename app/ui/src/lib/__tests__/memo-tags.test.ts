@@ -24,7 +24,7 @@ vi.mock('../api', () => ({
 
 const memo: MemoSummary = {
   id: 1, title: 'Atelier du jeudi', first_line: '', excerpt: '', project_id: null, confidential: false, source: 'typed', tags: ['idée'],
-  created_at: '2026-12-10T11:00:00+01:00', updated_at: '2026-12-10T11:20:00+01:00',
+  created_at: '2026-12-10T11:00:00+01:00', updated_at: '2026-12-10T11:20:00+01:00', revision: 1,
 };
 const emit = (ev: MemosChanged) => {
   for (const f of mocks.handlers.get('steno://memos') ?? []) f(ev);

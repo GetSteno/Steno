@@ -51,7 +51,7 @@ const yesterday = () => {
   return new Date(d.getFullYear(), d.getMonth(), d.getDate() - 1, 12).toISOString();
 };
 const memo = (id: number, title: string, created_at: string, updated_at = created_at): MemoSummary => ({
-  id, title, first_line: '', excerpt: '', project_id: null, confidential: false, source: 'typed', tags: [], created_at, updated_at,
+  id, title, first_line: '', excerpt: '', project_id: null, confidential: false, source: 'typed', tags: [], created_at, updated_at, revision: 1,
 });
 const page = (memos: MemoSummary[]): MemoPage => ({ memos, next: null, total: memos.length });
 const rail = () => [...target.querySelectorAll('section[aria-labelledby="rec-h"] li.nt a')].map((a) => a.textContent ?? '');

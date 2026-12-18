@@ -44,7 +44,7 @@ fn er(err: anyhow::Error) -> String {
 
 /// Error of a command whose failures the interface tells apart: the message, as [`e`] gives it,
 /// and a stable code (`steno_core::api::ApiError::code`), never the text. Serialized
-/// `{ "message": "…", "code": "password_required" | null }`.
+/// `{ "message": "…", "code": "password_required" | "memo_conflict" | null }`.
 #[derive(Debug, serde::Serialize)]
 pub(crate) struct CodedError {
     message: String,
@@ -57,9 +57,16 @@ impl From<String> for CodedError {
     }
 }
 
-/// [`er`], with the code of a protected `.steno` file read without its password.
+/// [`er`], with the code of a protected `.steno` file read without its password, or of a note
+/// changed since the revision a change was made on.
 fn coded(err: anyhow::Error) -> CodedError {
-    let code = steno_core::share::PasswordRequired::find(&err).then_some(steno_core::share::PasswordRequired::CODE);
+    let code = if steno_core::share::PasswordRequired::find(&err) {
+        Some(steno_core::share::PasswordRequired::CODE)
+    } else if steno_core::core::MemoConflict::find(&err) {
+        Some(steno_core::core::MemoConflict::CODE)
+    } else {
+        None
+    };
     CodedError { message: er(err), code }
 }
 

@@ -47,6 +47,8 @@ export type Memo = {
   tags: string[];
   created_at: string;
   updated_at: string;
+  /** Raised by every write that changes the title, the body, the project, the confidentiality or the tags (#1152). */
+  revision: number;
 };
 
 /** The filter of `list_memos` and `list_memo_summaries`: everything unset keeps every note; `query` searches the title and the body. */
@@ -79,6 +81,8 @@ export type MemoSummary = {
   tags: string[];
   created_at: string;
   updated_at: string;
+  /** The note's revision (`Memo.revision`). */
+  revision: number;
 };
 
 /** Where a page of `list_memo_summaries` ends: its last note, given back as `after`. */

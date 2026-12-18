@@ -1,7 +1,7 @@
 // CodeMirror 6 editor for the body of a note. The document is the markdown text itself:
 // nothing is converted, rendering is done by the live preview's decorations (`livePreview.ts`);
 // other modules add theirs through `extensions`.
-import { Compartment, EditorState, Transaction, type Extension } from '@codemirror/state';
+import { EditorState, Transaction, type Extension } from '@codemirror/state';
 import { Decoration, EditorView, ViewPlugin, WidgetType, keymap, type DecorationSet } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap, indentLess, indentMore } from '@codemirror/commands';
 import { LanguageSupport } from '@codemirror/language';
@@ -134,9 +134,6 @@ function notePlaceholder(text: string): Extension {
   return [plugin, EditorView.contentAttributes.of({ 'aria-placeholder': text })];
 }
 
-// The undo history lives in a compartment so `replaceDoc` can reset it.
-const historyCompartment = new Compartment();
-
 // Set while `replaceDoc` runs, so the change it makes is not reported.
 const silent = new WeakSet<EditorView>();
 
@@ -148,7 +145,7 @@ export function createNoteEditor(parent: HTMLElement, o: NoteEditorOptions): Edi
       extensions: [
         // Not `markdown()`: it pulls the HTML, CSS and JavaScript grammars into the bundle.
         new LanguageSupport(noteMarkdown, [pasteURLAsLink, parseToEnd]),
-        historyCompartment.of(history()),
+        history(),
         keymap.of([
           ...markdownKeymap,
           // A list item nests by its marker's width; any other line by the indent unit.
@@ -182,21 +179,44 @@ export function createNoteEditor(parent: HTMLElement, o: NoteEditorOptions): Edi
   return view;
 }
 
+const isHigh = (c: number) => c >= 0xd800 && c <= 0xdbff;
+const isLow = (c: number) => c >= 0xdc00 && c <= 0xdfff;
+
 /**
- * Replaces the whole document without reporting it, and forgets the undo history: an earlier
- * edit mapped through the replacement would write old text back into the note.
+ * The one change that turns `from` into `to`: what lies between their common start and their
+ * common end, never splitting a surrogate pair. Linear in their length.
+ */
+export function minimalChange(from: string, to: string): { from: number; to: number; insert: string } | null {
+  if (from === to) return null;
+  const max = Math.min(from.length, to.length);
+  let start = 0;
+  while (start < max && from.charCodeAt(start) === to.charCodeAt(start)) start++;
+  if (start > 0 && isHigh(from.charCodeAt(start - 1))) start--;
+  let a = from.length;
+  let b = to.length;
+  while (a > start && b > start && from.charCodeAt(a - 1) === to.charCodeAt(b - 1)) {
+    a--;
+    b--;
+  }
+  if (a < from.length && isLow(from.charCodeAt(a))) {
+    a++;
+    b++;
+  }
+  return { from: start, to: a, insert: to.slice(start, b) };
+}
+
+/**
+ * Shows `text` (a version saved elsewhere) without reporting it as typed and without an undo step
+ * of its own: only what differs is changed ([`minimalChange`]), so the caret and the selection stay
+ * where they were in the text around them, and the user's own edits before it can still be undone
+ * (each mapped through it, as CodeMirror does for a change made by someone else).
  */
 export function replaceDoc(view: EditorView, text: string): void {
-  const head = Math.min(view.state.selection.main.head, text.length);
+  const change = minimalChange(view.state.doc.toString(), text);
+  if (!change) return;
   silent.add(view);
   try {
-    view.dispatch({
-      changes: { from: 0, to: view.state.doc.length, insert: text },
-      selection: { anchor: head },
-      annotations: Transaction.addToHistory.of(false),
-      effects: historyCompartment.reconfigure([]),
-    });
-    view.dispatch({ effects: historyCompartment.reconfigure(history()) });
+    view.dispatch({ changes: change, annotations: Transaction.addToHistory.of(false) });
   } finally {
     silent.delete(view);
   }

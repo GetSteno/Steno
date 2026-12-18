@@ -27,7 +27,7 @@ function listMeetings(f: MeetingFilter): Promise<MeetingSummary[]> {
 /** Made-up notes: 150 in project 1, one an hour, most recently changed first. */
 const note = (i: number): MemoSummary => {
   const at = new Date(Date.UTC(2026, 10, 30) - i * 3_600_000).toISOString();
-  return { id: 1000 - i, title: `Project note ${i + 1}`, first_line: '', excerpt: '', project_id: 1, confidential: false, source: 'typed', tags: [], created_at: at, updated_at: at };
+  return { id: 1000 - i, title: `Project note ${i + 1}`, first_line: '', excerpt: '', project_id: 1, confidential: false, source: 'typed', tags: [], created_at: at, updated_at: at, revision: 1 };
 };
 const projectNotes = Array.from({ length: 150 }, (_, i) => note(i));
 

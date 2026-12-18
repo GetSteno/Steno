@@ -54,7 +54,7 @@ async function settle(ms = 0) {
 }
 const memo = (id: number, title: string, extra: Partial<MemoSummary> = {}): MemoSummary => ({
   id, title, first_line: '', excerpt: '', project_id: 7, confidential: false, source: 'typed', tags: [],
-  created_at: '2026-12-10T11:00:00+01:00', updated_at: '2026-12-10T11:20:00+01:00', ...extra,
+  created_at: '2026-12-10T11:00:00+01:00', updated_at: '2026-12-10T11:20:00+01:00', revision: 1, ...extra,
 });
 /** A last page of `list_memo_summaries`; `total` counts every page. */
 const page = (memos: MemoSummary[], total = memos.length): MemoPage => ({ memos, next: null, total });
