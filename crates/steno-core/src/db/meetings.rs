@@ -82,7 +82,7 @@ impl Db {
                 ],
             )?;
             let flagged = if c.query_row("SELECT confidential <> 0 FROM meetings WHERE id=?1", [&m.id], |r| r.get::<_, bool>(0))? {
-                !super::links::spread(c)?.is_empty()
+                !super::links::spread(c, &super::links::Seeds::meeting(&m.id))?.is_empty()
             } else {
                 false
             };

@@ -161,7 +161,7 @@ fn create(t: &Transaction<'_>, m: &ImportedMeeting<'_>) -> Result<(String, bool)
     )?;
     // `new_meeting_id` gives no id a note cites, so this flags nothing today; it keeps the rule that
     // every write runs the spread (`links::spread`).
-    let flagged = confidential && !super::links::spread(t)?.is_empty();
+    let flagged = confidential && !super::links::spread(t, &super::links::Seeds::meeting(&id))?.is_empty();
     Ok((id, flagged))
 }
 

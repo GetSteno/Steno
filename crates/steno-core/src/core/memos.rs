@@ -206,9 +206,14 @@ impl Core {
     }
 
     /// The notes the filter keeps, most recently changed first: the user's own list, confidential
-    /// ones included.
+    /// ones included, each with its body. `limit` of them: 50 by default, between 1 and 200 (#1147:
+    /// unlimited before, every body of every note at once).
+    ///
+    /// Deprecated (`docs/contracts.md`, `list_memos`): no screen reads it since #1111; the lists use
+    /// [`Core::list_memo_summaries`] and a note's body comes with [`Core::memo`].
     pub fn list_memos(&self, filter: &MemoFilter) -> Result<Vec<Memo>> {
-        self.inner.db.list_memos(filter)
+        let limit = filter.limit.unwrap_or(PAGE_DEFAULT).clamp(1, PAGE_MAX);
+        self.inner.db.list_memos(&MemoFilter { limit: Some(limit), ..filter.clone() })
     }
 
     /// A page of note summaries (no body), confidential ones included (the user's own list):

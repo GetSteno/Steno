@@ -400,7 +400,10 @@ export const api = {
   tagMeetings: (ids: string[], add: string[], remove: string[]) => call<number>('tag_meetings', { ids, add, remove }),
   /** Every tag used on a meeting or a note, with its number of meetings and of notes. */
   listTags: () => call<TagCount[]>('list_tags'),
-  /** The notes outside meetings (#1081), most recently changed first. */
+  /**
+   * The notes outside meetings (#1081), most recently changed first, with their bodies: 50 by default, 200 at most (#1147).
+   * @deprecated No screen uses it since #1111: use `listMemoSummaries` and `getMemo`.
+   */
   listMemos: (filter?: MemoFilter) => call<Memo[]>('list_memos', { filter }),
   /** A page of notes without their bodies (#1111): 50 by default, 200 at most; `next` is the `after` of the next page. */
   listMemoSummaries: (filter?: MemoFilter) => call<MemoPage>('list_memo_summaries', { filter }),

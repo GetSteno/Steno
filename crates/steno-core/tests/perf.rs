@@ -382,6 +382,20 @@ fn ten_thousand_notes_stay_fast() {
     assert_eq!(resolved.len(), 500);
     let md = best_of("export_memo of the 1 MiB note", 200, 3, || core.export_memo(fx.big).unwrap());
     assert!(md.len() > 1_000_000);
+    // `[[` among the 10,001 notes (#1147): scored in the database on the stored title keys.
+    for q in ["", "note", "budjet", "note 4242 recette", "zz"] {
+        let found = best_of(&format!("[[ « {q} », 10,001 notes"), 50, 3, || {
+            core.find_link_targets(q, Some(&[LinkKind::Note]), Some(fx.projects[0]), None).unwrap()
+        });
+        assert_eq!(found.is_empty(), q == "zz", "{q}");
+    }
+    // The global search, which reads the notes too (#1147). Its cost is the snippets: each reads
+    // its note's whole text, about 15 ms for each of the 20 notes of 200 KB that two common words
+    // bring into the 100 kept (about 330 ms here; 60 ms without them).
+    for (q, budget) in [("recette budget", 2000), ("point 4242", 100)] {
+        let hits = best_of(&format!("global search « {q} », 10,001 notes"), budget, 3, || core.db().search(q, 100).unwrap());
+        assert!(!hits.is_empty(), "{q}");
+    }
     let page = best_of("MCP page at offset 5,000 (public only)", 50, 3, || {
         core.db().list_memo_summaries(&MemoFilter { public_only: true, offset: Some(5000), limit: Some(51), ..Default::default() }).unwrap()
     });
@@ -449,7 +463,7 @@ fn fill_5000_meetings_2000_people(core: &steno_core::core::Core) {
 #[test]
 #[ignore]
 fn people_menu_among_5000_meetings() {
-    use steno_core::model::LinkKind;
+    use steno_core::model::{LinkKind, LinkRef};
     use steno_core::planning::Participant;
     let dir = tempfile::tempdir().unwrap();
     let core = steno_core::core::Core::new(Db::open(&dir.path().join("perf.db")).unwrap(), Default::default()).unwrap();
@@ -466,6 +480,41 @@ fn people_menu_among_5000_meetings() {
         // Every kind: meetings, notes, extracts… (about 12 ms here).
         best_of(&format!("@ « {q} », every kind"), 100, 3, || core.find_link_targets(q, None, None, None).unwrap());
     }
+    // A note citing a person, saved again and again: its chips resolve from the people already
+    // read, the save does not read every name again (#1147; about 29 ms each before).
+    use steno_core::core::MemoInput;
+    let seen = people("ines").into_iter().next().unwrap();
+    let person = LinkRef { kind: LinkKind::Person, target: seen.target.clone() };
+    let cite = |more: &str| format!("[{}](steno:person/{}){more}", seen.title, seen.target);
+    let memo = core.create_memo(MemoInput { body: Some(cite("")), ..Default::default() }).unwrap();
+    timed("resolve_links of a person, people read again", 200, || core.resolve_links(std::slice::from_ref(&person)).unwrap());
+    let mut i = 0;
+    let resolved = best_of("note autosave, then resolve_links of a person", 5, 5, || {
+        i += 1;
+        let body = cite(&format!(" retouche {i}"));
+        core.update_memo(memo.id, MemoInput { body: Some(body), ..Default::default() }).unwrap();
+        core.resolve_links(std::slice::from_ref(&person)).unwrap()
+    });
+    assert_eq!(resolved[0].title.as_deref(), Some(seen.title.as_str()));
+    // A sentence of a meeting (no action of its speaker) leaves them read too.
+    let mut s = 0;
+    best_of("a sentence said, then resolve_links of a person", 5, 5, || {
+        s += 1;
+        core.db()
+            .insert_segment(&NewSegment {
+                meeting_id: "p4999".into(),
+                ts: "2026-03-12T10:01:00+01:00".into(),
+                t0: Some(f64::from(s)),
+                t1: Some(f64::from(s) + 1.0),
+                channel: "them".into(),
+                speaker: "Eux".into(),
+                text: format!("Phrase {s}."),
+                private: false,
+                is_echo: false,
+            })
+            .unwrap();
+        core.resolve_links(std::slice::from_ref(&person)).unwrap()
+    });
     // A name added since is found at once.
     core.set_participants("p0000", &[Participant { name: "Ophélie Zébulon".into(), email: None, source: "calendar".into() }]).unwrap();
     let found = timed("@ « zébu », after a change", 200, || people("zébu"));
@@ -537,4 +586,141 @@ fn old_targets_among_10000_meetings() {
         assert_eq!(found.iter().any(of_oldest), oldest, "{q}");
         assert_eq!(found.is_empty(), q == "zz", "{q}");
     }
+}
+
+// ------------------------------------------------------------------ 50,000 notes (#1147)
+
+/// 50,000 notes of about 600 bytes (20 % untitled, 30 % in 3 projects), each citing nine earlier
+/// notes and a project: about 500,000 references. The last 5,000 are confidential, and cited by
+/// none (a citer would be confidential too). Written straight into the database by another
+/// connection, as an older version left them (no reference indexed, no first line, markers
+/// removed), so that [`Db::open`] runs the one-time reindex on them. Returns the database's path.
+fn write_50k_unindexed_notes(dir: &std::path::Path) -> std::path::PathBuf {
+    let path = dir.join("perf.db");
+    drop(Db::open(&path).unwrap());
+    let mut c = rusqlite::Connection::open(&path).unwrap();
+    let t = c.transaction().unwrap();
+    for name in ["Cygne", "Hublot", "Brindille"] {
+        t.execute(
+            "INSERT INTO projects (name, created_at, updated_at) VALUES (?1, '2026-01-05T09:00:00Z', '2026-01-05T09:00:00Z')",
+            [name],
+        )
+        .unwrap();
+    }
+    let projects: Vec<i64> =
+        t.prepare("SELECT id FROM projects ORDER BY id").unwrap().query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect();
+    let mut rng = Rng(23);
+    {
+        let mut memo =
+            t.prepare("INSERT INTO memos (title, project_id, confidential, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?4)").unwrap();
+        let mut body = t.prepare("INSERT INTO memo_bodies (memo_id, body, search_body) VALUES (?1, ?2, '')").unwrap();
+        for n in 0..50_000usize {
+            let title = if n % 5 == 0 { String::new() } else { format!("Note {n} {}", NOTE_WORDS[n % NOTE_WORDS.len()]) };
+            let project = (n % 10 < 3).then(|| projects[n % 3]);
+            let at = format!("2026-{:02}-{:02}T{:02}:{:02}:00+01:00", 1 + n / 5000, 1 + n % 28, n % 24, n % 60);
+            memo.execute(rusqlite::params![title, project, n >= 45_000, at]).unwrap();
+            let id = i64::try_from(n).unwrap() + 1;
+            let mut text = format!("Point {n} sur la {}\n", NOTE_WORDS[rng.below(NOTE_WORDS.len())]);
+            if n > 0 {
+                for _ in 0..9 {
+                    let to = 1 + rng.below(n.min(45_000));
+                    text.push_str(&format!("Voir [Note {to}](steno:note/{to}).\n"));
+                }
+            }
+            let p = projects[rng.below(projects.len())];
+            text.push_str(&format!("Projet [P](steno:project/{p}).\n"));
+            pad_with_words(&mut text, 600, &mut rng);
+            body.execute(rusqlite::params![id, text]).unwrap();
+        }
+    }
+    t.execute("DELETE FROM runtime WHERE key IN ('memo_summaries_indexed', 'memo_links_indexed', 'memo_lines_plain')", []).unwrap();
+    t.commit().unwrap();
+    path
+}
+
+/// 50,000 notes and about 500,000 references (#1147): the one-time reindex never keeps another
+/// process waiting long, then a list page, a search, a note opened, saved with a new reference,
+/// made confidential, and `[[`, each within its budget whatever the number of references.
+#[test]
+#[ignore]
+fn fifty_thousand_notes_stay_fast() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use steno_core::core::{Core, CoreOptions, MemoInput};
+    use steno_core::model::{LinkKind, MemoFilter};
+    let dir = tempfile::tempdir().unwrap();
+    let t = Instant::now();
+    let path = write_50k_unindexed_notes(dir.path());
+    eprintln!("fill: {:?} (50,000 notes written as an older version left them)", t.elapsed());
+
+    // Another process writes while the one-time reindex runs: none of its writes waits long.
+    let reindexing = std::sync::Arc::new(AtomicBool::new(true));
+    let writer = {
+        let (path, reindexing) = (path.clone(), reindexing.clone());
+        std::thread::spawn(move || {
+            let c = rusqlite::Connection::open(&path).unwrap();
+            c.pragma_update(None, "busy_timeout", 5000).unwrap();
+            let (mut longest, mut writes, mut refused) = (std::time::Duration::ZERO, 0, 0);
+            while reindexing.load(Ordering::Relaxed) {
+                let t = Instant::now();
+                let written = c.execute(
+                    "INSERT INTO runtime (key, value, updated_at) VALUES ('perf_other_process', ?1, '2026-01-05T09:00:00Z') \
+                     ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                    [writes.to_string()],
+                );
+                longest = longest.max(t.elapsed());
+                writes += 1;
+                // « database is locked » once its `busy_timeout` is over.
+                refused += usize::from(written.is_err());
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            (longest, writes, refused)
+        })
+    };
+    let db = timed("Db::open with the one-time reindex of 50,000 notes", 60_000, || Db::open(&path).unwrap());
+    reindexing.store(false, Ordering::Relaxed);
+    let (longest, writes, refused) = writer.join().unwrap();
+    eprintln!("  another process wrote {writes} times meanwhile ({refused} refused), its longest wait {longest:?}");
+    assert_eq!(refused, 0, "another process could not write during the reindex");
+    assert!(longest.as_millis() < 1500, "another process waited {longest:?} for the reindex");
+    let core = Core::new(db, CoreOptions::default()).unwrap();
+    let links: i64 = {
+        let c = rusqlite::Connection::open(&path).unwrap();
+        c.query_row("SELECT count(*) FROM memo_links", [], |r| r.get(0)).unwrap()
+    };
+    eprintln!("  {links} references indexed");
+    assert!(links > 450_000, "{links}");
+
+    let page = best_of("list_memo_summaries limit 50, 50,000 notes", 10, 3, || {
+        core.list_memo_summaries(&MemoFilter { limit: Some(50), ..Default::default() }).unwrap()
+    });
+    assert_eq!(page.memos.len(), 50);
+    for (q, budget) in [("recette budget", 250), ("point 42424", 100)] {
+        let page = best_of(&format!("ranked search « {q} », 50,000 notes"), budget, 3, || {
+            core.list_memo_summaries(&MemoFilter { query: Some(q.into()), ranked: true, ..Default::default() }).unwrap()
+        });
+        assert!(!page.memos.is_empty(), "{q}");
+        let hits = best_of(&format!("global search « {q} », 50,000 notes"), budget, 3, || core.db().search(q, 100).unwrap());
+        assert!(!hits.is_empty(), "{q}");
+    }
+    for q in ["", "note 4242", "budjet"] {
+        let found = best_of(&format!("[[ « {q} », 50,000 notes"), 100, 3, || {
+            core.find_link_targets(q, Some(&[LinkKind::Note]), None, None).unwrap()
+        });
+        assert!(!found.is_empty(), "{q}");
+    }
+    let note = best_of("open a note, 50,000 notes", 5, 3, || core.memo(25_000).unwrap());
+    // Each save adds a reference the note did not have: the spread runs (it read every reference
+    // before #1147, whatever the change).
+    let mut i = 0;
+    best_of("save adding a reference, 50,000 notes", 5, 5, || {
+        i += 1;
+        let body = format!("{}\nVoir aussi [Note {i}](steno:note/{i}).\n", note.body);
+        core.update_memo(25_000, MemoInput { body: Some(body), ..Default::default() }).unwrap()
+    });
+    // Recent public notes have few citers: each made confidential flags them, and their citers.
+    let mut id = 45_000;
+    best_of("a note made confidential, 50,000 notes", 5, 5, || {
+        id -= 1;
+        core.update_memo(id, MemoInput { confidential: Some(true), ..Default::default() }).unwrap()
+    });
 }

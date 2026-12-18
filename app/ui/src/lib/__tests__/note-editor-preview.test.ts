@@ -57,6 +57,34 @@ function bestOfEach(a: () => void, b: () => void, runs = 15): [number, number] {
   return [best[0], best[1]];
 }
 
+/** `noteMarkdown` counting the characters its parses read (`read()`), from the last `reset()`. */
+function countingMarkdown() {
+  let read = 0;
+  const parser = noteMarkdown.parser;
+  const counting = Object.create(parser) as typeof parser;
+  counting.createParse = (input, fragments, ranges) =>
+    parser.createParse(
+      {
+        get length() {
+          return input.length;
+        },
+        lineChunks: input.lineChunks,
+        chunk(from) {
+          const text = input.chunk(from);
+          read += text.length;
+          return text;
+        },
+        read(from, to) {
+          read += to - from;
+          return input.read(from, to);
+        },
+      },
+      fragments,
+      ranges,
+    );
+  return { language: new Language(noteMarkdown.data, counting, [], 'markdown'), read: () => read, reset: () => void (read = 0) };
+}
+
 const lines = (v: EditorView) => [...v.contentDOM.querySelectorAll<HTMLElement>('.cm-line')];
 
 function mousedown(el: Element) {
@@ -384,40 +412,90 @@ describe('live preview', () => {
     expect(bold).toBe(lines.length);
   });
 
-  for (const [where, at] of [
+  /** A made-up note of at least `bytes` UTF-16 units without blank lines: `line(i)` lines, in a fence if `fenced`. */
+  const longNote = (bytes: number, line: (i: number) => string, fenced = false) => {
+    const lines: string[] = fenced ? ['```'] : [];
+    for (let size = 0, i = 0; size < bytes; i++) size += lines[lines.push(line(i)) - 1].length + 1;
+    if (fenced) lines.push('```');
+    return lines.join('\n');
+  };
+  const proseLine = (i: number) => `Relevé ${i} du carnet : arrosage, semis et outils du jardin partagé.`;
+  /** Notes that hold no cut paragraph: one tight list, one checklist, one fenced block of code. */
+  const otherShapes = [
+    ['that is one tight list', (i: number) => `- point ${i} du carnet : arrosage, semis et outils du jardin partagé.`, false],
+    ['that is one checklist', (i: number) => `- [${i % 3 ? ' ' : 'x'}] tâche ${i} : arroser, semer et ranger les outils du jardin.`, false],
+    ['that is one fenced code block', (i: number) => `arroser(bac_${i}, "semis et outils du jardin partagé", ${i % 7});`, true],
+  ] as const;
+  const wheres = [
     ['at its start', (_: number) => 200],
     ['in its middle', (size: number) => size / 2],
     ['near its end', (size: number) => size - 300],
-  ] as const)
+  ] as const;
+
+  /**
+   * Keys typed one after the other at `from` in `doc`, parsed whole first: a line break every third
+   * key, `x` otherwise. `complete` tells whether the tree stayed complete after each, within the
+   * time an update gives the parser. With `finish`, a parse an update left unfinished (a slow
+   * machine) is finished at once, so what each key costs in work does not depend on the machine.
+   */
+  const typist = (doc: string, from: number, language: Language = noteMarkdown, finish = false) => {
+    let state = EditorState.create({ doc, extensions: [language] });
+    expect(ensureSyntaxTree(state, state.doc.length, 10_000)).not.toBeNull();
+    state = state.update({}).state;
+    let i = 0;
+    let complete = true;
+    const key = () => {
+      state = state.update({ changes: { from: from + i, insert: i % 3 === 1 ? '\n' : 'x' } }).state;
+      i++;
+      if (finish && syntaxTree(state).length < state.doc.length) {
+        expect(ensureSyntaxTree(state, state.doc.length, 10_000)).not.toBeNull();
+        state = state.update({}).state;
+      }
+      // Still complete: the next keys reuse it too.
+      complete &&= syntaxTree(state).length === state.doc.length;
+    };
+    return { key, complete: () => complete };
+  };
+
+  for (const [where, at] of wheres)
     it(`a key or a line break typed ${where} in a parsed 1 MiB note without blank lines costs about what it costs in a 64 KiB one`, () => {
       // Only the paragraph's cut around the key is parsed again, so the cost does not grow with the
       // note (a full reparse of 1 MiB takes 75 to 110 ms). Compared with a 64 KiB note rather than
       // a fixed time, which a slow CI runner (Windows) went past.
-      const typeKeys = (bytes: number) => {
-        const lines: string[] = [];
-        for (let size = 0, i = 0; size < bytes; i++) {
-          lines.push(`Relevé ${i} du carnet : arrosage, semis et outils du jardin partagé.`);
-          size += lines[i].length + 1;
-        }
-        let state = EditorState.create({ doc: lines.join('\n'), extensions: [noteMarkdown] });
-        expect(ensureSyntaxTree(state, state.doc.length, 10_000)).not.toBeNull();
-        state = state.update({}).state;
-        const from = at(bytes);
-        let i = 0;
-        let complete = true;
-        const key = () => {
-          state = state.update({ changes: { from: from + i, insert: i % 3 === 1 ? '\n' : 'x' } }).state;
-          i++;
-          // Still complete: the next keys reuse it too.
-          complete &&= syntaxTree(state).length === state.doc.length;
-        };
-        return { key, complete: () => complete };
-      };
-      const smallNote = typeKeys(64 * 1024);
-      const bigNote = typeKeys(1024 * 1024);
+      const smallNote = typist(longNote(64 * 1024, proseLine), at(64 * 1024));
+      const bigNote = typist(longNote(1024 * 1024, proseLine), at(1024 * 1024));
       const [small, big] = bestOfEach(smallNote.key, bigNote.key);
       expect(smallNote.complete() && bigNote.complete()).toBe(true);
       expect(big, `1 MiB ${big} ms, 64 KiB ${small} ms`).toBeLessThanOrEqual(2 * small + 1);
+    }, 30_000);
+
+  for (const [shape, line, fenced] of otherShapes)
+    it(`a key typed in a parsed 1 MiB note ${shape} reads only the text around it, or the fence once`, () => {
+      // Counted in characters the parser reads, not timed, so the check does not depend on the speed
+      // of the machine (a CI runner is several times slower and noisier). Each parse is finished
+      // before the next key, so a slow machine counts the same work. A key in the list reads the
+      // items around it wherever it is (before the cuts between items, from the list's start: about
+      // 2,000,000 characters a key in its middle); one in the fence reads the fence again (its end
+      // depends on every line), but nothing back from the key to a blank line (up to 1.55 MB).
+      const doc = longNote(1024 * 1024, line, fenced);
+      const most: Record<string, number> = {};
+      for (const [where, at] of wheres) {
+        const counted = countingMarkdown();
+        const note = typist(doc, at(doc.length), counted.language, true);
+        most[where] = 0;
+        for (let i = 0; i < 10; i++) {
+          counted.reset();
+          note.key();
+          most[where] = Math.max(most[where], counted.read());
+        }
+        expect(note.complete(), where).toBe(true);
+        expect(most[where], where).toBeLessThan(fenced ? 1.1 * doc.length : 20_000);
+      }
+      // Wherever the key is, about what it costs at the note's start.
+      for (const [where] of wheres.slice(1))
+        expect(most[where], `${where}: ${most[where]} characters, at its start ${most['at its start']}`).toBeLessThanOrEqual(
+          2 * most['at its start'] + 2_000,
+        );
     }, 30_000);
 
   // Seed 7: a note without blank lines. The others mix in blank lines and runs of list items after
@@ -499,6 +577,108 @@ describe('live preview', () => {
       }
     }, FUZZ_TIMEOUT_MS);
 
+  for (const seed0 of [5, 23, 71])
+    it(`an incrementally parsed note of lists always has the tree of a fresh parse (seed ${seed0})`, () => {
+      // Top-level lists are reused up to a cut between two items: tight and loose lists, checklists,
+      // ordered lists, lists nesting others, fences, tables and HTML in their items, lazy
+      // continuation lines, and a paragraph, a table or a fence right after a list. After each edit,
+      // the tree reused across edits must equal a fresh one.
+      let seed: number = seed0;
+      const rand = (n: number) => Math.floor(((seed = (Math.imul(seed, 1_103_515_245) + 12_345) >>> 0) / 2 ** 32) * n);
+      const pick = <T,>(a: readonly T[]) => a[rand(a.length)];
+      const inItem = [
+        ['  - sous-point du bac'],
+        ['  - [ ] sous-tâche', '    1. détail de la sous-tâche'],
+        ['suite du point, sans retrait'],
+        ['  suite du point, avec retrait'],
+        ['  ```', '  - pas un point', '  ```'],
+        ['  | Jour | Tâche |', '  | --- | --- |', '  | lundi | arroser |'],
+        ['  <div>', '  - pas un point non plus'],
+        ['  > cité dans le point'],
+        ['', '  second paragraphe du point'],
+      ];
+      const list = () => {
+        const kind = rand(5);
+        const n = 3 + rand(rand(4) ? 40 : 200);
+        const loose = rand(6) === 0;
+        const marker = pick(['-', '*', '+']);
+        const delimiter = pick(['.', ')']);
+        const out: string[] = [];
+        for (let k = 0; k < n; k++) {
+          if (loose && k) out.push('');
+          const text = rand(5) ? `point ${k} du **jardin**` : `point ${k}`;
+          if (kind === 0) out.push(`${k + 1}${delimiter} ${text}`);
+          else if (kind === 1) out.push(`- [${rand(2) ? ' ' : 'x'}] ${text}`);
+          else out.push(`${marker} ${text}`);
+          if (rand(2) === 0) out.push(...pick(inItem));
+        }
+        return out;
+      };
+      const after = [
+        ['Fin de la liste, sans ligne vide.'],
+        ['| Jour | Tâche |', '| --- | --- |', '| mardi | tailler |'],
+        ['```', '- dans la clôture', '```'],
+        ['# Titre suivant'],
+        ['---'],
+        ['<div>', '- dans le bloc HTML', '</div>'],
+      ];
+      const lines: string[] = [];
+      for (let size = 0; size < 40_000; ) {
+        const prose = [`Relevé ${rand(100)} du **carnet** du jardin.`];
+        // Now and then a fence right after a paragraph: both are top-level blocks, one line apart.
+        if (rand(2)) prose.push('```', ...Array.from({ length: 1 + rand(30) }, (_, k) => `arroser(bac_${k});`), '```');
+        const block = rand(3) ? [...list(), ...(rand(2) ? pick(after) : [])] : prose;
+        if (rand(3) === 0) block.push('');
+        lines.push(...block);
+        size += block.join('\n').length + 1;
+      }
+      let state = EditorState.create({ doc: lines.join('\n'), extensions: [noteMarkdown] });
+      const shape = (st: EditorState) => {
+        const out: string[] = [];
+        ensureSyntaxTree(st, st.doc.length, 10_000)!.iterate({ enter: (n) => void out.push(`${n.name}@${n.from}-${n.to}`) });
+        return out.join(' ');
+      };
+      /** The starts of the top-level list items and fenced code blocks in `st`'s tree. */
+      const targets = (st: EditorState) => {
+        const out: number[] = [];
+        let fences = 0;
+        ensureSyntaxTree(st, st.doc.length, 10_000)!.topNode.cursor().iterate((n) => {
+          if (n.name === 'ListItem' || n.name === 'FencedCode') out.push(n.from);
+          if (n.name === 'FencedCode') fences++;
+          return n.name === 'Document' || n.name === 'BulletList' || n.name === 'OrderedList';
+        });
+        return Object.assign(out, { fences });
+      };
+      expect(targets(state).length).toBeGreaterThan(500);
+      expect(targets(state).fences).toBeGreaterThan(10);
+      // Aimed at a top-level item's or fence's first line or the line after, which decided where the
+      // block before ended, at its start or just after its marker: the marker broken (`-x`, two
+      // backticks), removed, changed or indented, a line break or a blank line typed, or the rest of
+      // the line replaced by a fence, a delimiter row, a thematic break or an underline.
+      const aimed = ['x', '', '  ', '* ', '1. ', '\n', '\n\n', '```', '| --- |', '---', '==='];
+      for (let i = 0; i < 300; i++) {
+        let from = rand(state.doc.length);
+        let del = rand(4) === 0 ? Math.min(rand(40), state.doc.length - from) : 0;
+        let insert = pick(['x', '\n', '- ', '  ', '\n- ', '\n\n', '```', '\n```\n', ' | ', '1. ', '> ', '<div>', '']);
+        const starts = rand(2) === 0 ? targets(state) : [];
+        if (starts.length) {
+          const at = state.doc.lineAt(starts[rand(starts.length)]).number + rand(2);
+          if (at <= state.doc.lines) {
+            const line = state.doc.line(at);
+            const kind = rand(aimed.length);
+            insert = aimed[kind];
+            from = line.from + Math.min(rand(3), line.length);
+            // The first five replace up to two characters or go before them, line breaks are typed
+            // there, and the rest replace the rest of the line.
+            del = kind < 5 ? Math.min(rand(3), line.to - from) : kind < 7 ? 0 : line.to - from;
+          }
+        }
+        state = state.update({ changes: { from, to: from + del, insert } }).state;
+        const fresh = EditorState.create({ doc: state.doc, extensions: [noteMarkdown] });
+        expect(shape(state), `edit ${i} at ${from}`).toBe(shape(fresh));
+      }
+    }, FUZZ_TIMEOUT_MS);
+
   it('a key typed after a blank line, a long list and a paragraph cut before them does not parse the list again', () => {
     // A paragraph with cuts, a blank line, 12,000 list items (300 KB), a blank line, a short
     // paragraph: the old tree is reused up to the last blank line, not up to the earlier cut.
@@ -508,36 +688,14 @@ describe('live preview', () => {
     const prose = Array.from({ length: 400 }, (_, i) => `Relevé ${i} du carnet : arrosage, semis et outils du jardin partagé.`);
     const items = Array.from({ length: 12_000 }, (_, i) => `- point ${i} de la liste`);
     const doc = [...prose, '', ...items, '', 'Fin du carnet.'].join('\n');
-    let read = 0;
-    const parser = noteMarkdown.parser;
-    const counting = Object.create(parser) as typeof parser;
-    counting.createParse = (input, fragments, ranges) =>
-      parser.createParse(
-        {
-          get length() {
-            return input.length;
-          },
-          lineChunks: input.lineChunks,
-          chunk(from) {
-            const text = input.chunk(from);
-            read += text.length;
-            return text;
-          },
-          read(from, to) {
-            read += to - from;
-            return input.read(from, to);
-          },
-        },
-        fragments,
-        ranges,
-      );
-    let state = EditorState.create({ doc, extensions: [new Language(noteMarkdown.data, counting, [], 'markdown')] });
+    const counted = countingMarkdown();
+    let state = EditorState.create({ doc, extensions: [counted.language] });
     expect(ensureSyntaxTree(state, state.doc.length, 10_000)).not.toBeNull();
     state = state.update({}).state;
     for (let i = 0; i < 10; i++) {
-      read = 0;
+      counted.reset();
       state = state.update({ changes: { from: state.doc.length, insert: 'x' } }).state;
-      expect(read, `key ${i}`).toBeLessThan(20_000);
+      expect(counted.read(), `key ${i}`).toBeLessThan(20_000);
       // CodeMirror stops a reparse after 20 ms and finishes it later: a stall of the machine must
       // not change what the next key reuses.
       expect(ensureSyntaxTree(state, state.doc.length, 10_000)).not.toBeNull();

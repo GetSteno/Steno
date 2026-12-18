@@ -1,7 +1,7 @@
 //! Notes outside meetings ("memos", issue #1081).
 
 use super::Db;
-use super::links::{INDEXED_KEY, MEMO_CONFIDENTIAL, PLAIN_LINES_KEY, reindex_links, spread};
+use super::links::{INDEXED_KEY, MEMO_CONFIDENTIAL, PLAIN_LINES_KEY, Seeds, reindex_links, spread};
 use super::memo_lines::{memo_lines, memo_title_key};
 use super::privacy::{attach_memo, project_flags, set_memo_confidential};
 use super::search::fts_query;
@@ -351,7 +351,7 @@ impl Db {
             // A note that cites confidential content becomes confidential, and a confidential one
             // flags the notes that already cited its id (typed ahead). A public note citing nothing
             // confidential changes no flag.
-            let flagged = if links.any_confidential || confidential { spread(t)? } else { Vec::new() };
+            let flagged = if links.any_confidential || confidential { spread(t, &Seeds::memo(id))? } else { Vec::new() };
             Ok((id, flagged.iter().any(|&f| f != id)))
         })?;
         Ok((self.memo(id)?.ok_or_else(|| anyhow!("note introuvable"))?, flagged_others))
@@ -436,7 +436,7 @@ impl Db {
             // project) runs it in its own transaction: without a new reference and without this
             // note becoming confidential, it would flag nothing.
             let became_secret = (!before.confidential && moved.confidential) || (!before.secret && moved.secret);
-            let flagged = if links_changed || became_secret { spread(t)? } else { Vec::new() };
+            let flagged = if links_changed || became_secret { spread(t, &Seeds::memo(id))? } else { Vec::new() };
             let after = if flagged.contains(&id) { narrow(t, id)?.context("note introuvable")? } else { moved };
             let changed = body_changed
                 || (&before.title, before.project_id, before.confidential) != (&after.title, after.project_id, after.confidential);
