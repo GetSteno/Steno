@@ -21,6 +21,12 @@ impl LinkQuery {
         LinkQuery { words: normalize(q).split_whitespace().map(|w| w.chars().collect()).collect() }
     }
 
+    /// Whether the query has no word (nothing typed, or only spaces and punctuation): it matches
+    /// everything.
+    pub(crate) fn is_empty(&self) -> bool {
+        self.words.is_empty()
+    }
+
     /// How well `key` (already `text::normalize`d) matches: `Some(0)` when every query word is the
     /// start of some word of `key`; `Some(1)` when one query word of 4 characters or more is, but
     /// for one edit (a character inserted, deleted or replaced, or two neighbours swapped), the

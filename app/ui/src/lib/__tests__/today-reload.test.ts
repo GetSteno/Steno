@@ -88,7 +88,7 @@ describe('Today: targeted reloads', () => {
     expect(mocks.listMemoSummaries).toHaveBeenCalledTimes(2);
     expect(rail()[0]).toContain('Note du matin');
 
-    const ev: MemosChanged = { id: 3, change: 'body', memo: memo(3, 'Idée de midi', ago(5)) };
+    const ev: MemosChanged = { id: 3, change: 'body', memo: memo(3, 'Idée de midi', ago(5)), write_id: null };
     emit('steno://memos', ev);
     await settle();
     expect(day()).toContain('Idée de midi');
@@ -96,13 +96,13 @@ describe('Today: targeted reloads', () => {
     expect(rail()[1]).toContain('Note du matin');
 
     // A note created yesterday and saved now: first in the rail, never in the day.
-    emit('steno://memos', { id: 2, change: 'body', memo: memo(2, 'Plan de la semaine', yesterday(), ago(0)) } satisfies MemosChanged);
+    emit('steno://memos', { id: 2, change: 'body', memo: memo(2, 'Plan de la semaine', yesterday(), ago(0)), write_id: null } satisfies MemosChanged);
     await settle();
     expect(rail()[0]).toContain('Plan de la semaine');
     expect(day()).not.toContain('Plan de la semaine');
 
     // Deleted: it leaves the day (the rail is not full, it leaves it too).
-    emit('steno://memos', { id: 3, change: 'deleted', memo: null } satisfies MemosChanged);
+    emit('steno://memos', { id: 3, change: 'deleted', memo: null, write_id: null } satisfies MemosChanged);
     await settle();
     expect(day()).not.toContain('Idée de midi');
     expect(rail().join()).not.toContain('Idée de midi');
@@ -111,8 +111,8 @@ describe('Today: targeted reloads', () => {
   });
 
   it('several notes changed at once read the notes again, not the meetings', async () => {
-    emit('steno://memos', { id: null, change: 'meta', memo: null } satisfies MemosChanged);
-    emit('steno://memos', { id: null, change: 'meta', memo: null } satisfies MemosChanged);
+    emit('steno://memos', { id: null, change: 'meta', memo: null, write_id: null } satisfies MemosChanged);
+    emit('steno://memos', { id: null, change: 'meta', memo: null, write_id: null } satisfies MemosChanged);
     await settle(400);
     expect(mocks.listMemoSummaries).toHaveBeenCalledTimes(4);
     expect(mocks.listMeetings).toHaveBeenCalledTimes(1);

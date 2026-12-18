@@ -20,16 +20,26 @@ pub(crate) struct AgentSession {
 
 /// Id of a new meeting that starts at `start` (in its zone): `YYYY-MM-DD-HHMM-<title slug>`
 /// (`reunion` without a title or for one with no letter or digit), followed by `-2`, `-3`… when
-/// it is taken.
+/// it is taken: by a meeting, or by a note that still cites it, as a meeting or through the address
+/// of one of its actions or decisions (`<id>/<n>`).
 pub(super) fn new_meeting_id(c: &Connection, start: &jiff::ZonedDateTime, title: Option<&str>) -> rusqlite::Result<String> {
     let slug = crate::text::slugify(title.unwrap_or("reunion"));
     let base = format!("{}-{}", start.strftime("%Y-%m-%d-%H%M"), if slug.is_empty() { "reunion" } else { &slug });
     let mut id = base.clone();
     let mut n = 2;
     // An id a note still cites is never given again: the reference would point at a new meeting.
+    // An action's or a decision's address starts with `<id>/`: the targets from `<id>/` (included)
+    // to `<id>0` (excluded, `0` follows `/`) are exactly those, read on the `(kind, target)` index.
     let taken = |id: &str| -> rusqlite::Result<bool> {
         Ok(c.query_row("SELECT 1 FROM meetings WHERE id=?1", [id], |_| Ok(())).optional()?.is_some()
-            || c.query_row("SELECT 1 FROM memo_links WHERE kind='meeting' AND target=?1 LIMIT 1", [id], |_| Ok(())).optional()?.is_some())
+            || c.query_row("SELECT 1 FROM memo_links WHERE kind='meeting' AND target=?1 LIMIT 1", [id], |_| Ok(())).optional()?.is_some()
+            || c.query_row(
+                "SELECT 1 FROM memo_links WHERE kind IN ('action','decision') AND target >= ?1 || '/' AND target < ?1 || '0' LIMIT 1",
+                [id],
+                |_| Ok(()),
+            )
+            .optional()?
+            .is_some())
     };
     while taken(&id)? {
         id = format!("{base}-{n}");

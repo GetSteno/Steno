@@ -42,9 +42,14 @@ vi.mock('../api', () => ({
               mocks.writeIds.push(writeId);
               return mocks.updateMemo(id, patch);
             }
-          : k in mocks && k !== 'handlers'
-            ? mocks[k as 'getMemo']
-            : async () => null,
+          : k === 'createMemo'
+            ? ({ writeId, ...input }: { writeId?: number }) => {
+                mocks.writeIds.push(writeId);
+                return mocks.createMemo(input);
+              }
+            : k in mocks && k !== 'handlers'
+              ? mocks[k as 'getMemo']
+              : async () => null,
     },
   ),
   onEvent: (name: string, f: (p: unknown) => void) => {
@@ -564,6 +569,22 @@ describe('Note editor events', () => {
     expect(mocks.updateMemo).toHaveBeenCalledTimes(1);
     expect(mocks.getMemo).toHaveBeenCalledTimes(1);
     expect(bodyText()).toBe('Un atelier court, salle Nova');
+  });
+
+  it('the event of the note it creates is its own write: the note is not read back (#1155)', async () => {
+    await edit(null);
+    // The core emits the new note's event before it answers.
+    mocks.createMemo.mockImplementationOnce(async (input: { title?: string; body?: string }) => {
+      stored = memo({ id: 7, title: input.title ?? '', body: input.body ?? '' });
+      emitMemo(7, 'body', stored, mocks.writeIds.at(-1) ?? null);
+      return { ...stored };
+    });
+    typeInBody('Un atelier');
+    await settle();
+    expect(mocks.createMemo).toHaveBeenCalledTimes(1);
+    expect(mocks.writeIds).toEqual([expect.any(Number)]);
+    expect(mocks.getMemo).not.toHaveBeenCalled();
+    expect(bodyText()).toBe('Un atelier');
   });
 
   it('a body saved elsewhere in the same second as its own save is read, not taken for its own (#1125)', async () => {

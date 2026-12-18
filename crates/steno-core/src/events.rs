@@ -98,8 +98,9 @@ pub struct MemosChanged {
     pub id: Option<i64>,
     pub change: MemoChangeKind,
     pub memo: Option<MemoSummary>,
-    /// The `writeId` the `update_memo` that made this change was given, `None` otherwise: an
-    /// editor tells its own saves from another window's, even within the same second (#1125).
+    /// The `writeId` the `create_memo` or `update_memo` that made this change was given, `None`
+    /// otherwise: an editor tells its own saves from another window's, even within the same second
+    /// (#1125).
     pub write_id: Option<i64>,
 }
 

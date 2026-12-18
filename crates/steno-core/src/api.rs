@@ -421,7 +421,7 @@ async fn run(core: &Core, cmd: &str, args: Value) -> Result<Value, ApiError> {
         }
         "get_memo" => ok(core.memo(a.get("id")?).map_err(e)?),
         "export_memo" => ok(core.export_memo(a.get("id")?).map_err(e)?),
-        "create_memo" => ok(core.create_memo(a.memo_input()?).map_err(e)?),
+        "create_memo" => ok(core.create_memo_as(a.memo_input()?, a.opt("writeId")?).map_err(e)?),
         "update_memo" => ok(core.update_memo_as(a.get("id")?, a.memo_input()?, a.opt("writeId")?).map_err(e)?),
         "delete_memo" => ok(core.delete_memo(a.get("id")?).map_err(e)?),
         "set_memo_tags" => ok(core.set_memo_tags(a.get("id")?, &a.get::<Vec<String>>("tags")?).map_err(e)?),
@@ -985,6 +985,27 @@ mod tests {
         assert_eq!(m["project_id"], Value::Null);
         let listed = dispatch(&core, "list_memos", json!({ "filter": { "noProject": true } })).await.unwrap();
         assert_eq!(listed.as_array().map(Vec::len), Some(1));
+    }
+
+    /// `create_memo` takes an optional `writeId`, given back in the `steno://memos` of the new note
+    /// (#1155), as `update_memo` does.
+    #[tokio::test]
+    async fn create_memo_gives_its_write_id_back() {
+        let core = Core::new(crate::Db::open_in_memory().unwrap(), Default::default()).unwrap();
+        let mut rx = core.subscribe();
+        let write_id = |rx: &mut tokio::sync::broadcast::Receiver<crate::events::CoreEvent>| {
+            let mut ids = Vec::new();
+            while let Ok(ev) = rx.try_recv() {
+                if let Some(("steno://memos", wire)) = ev.to_wire() {
+                    ids.push(wire["write_id"].clone());
+                }
+            }
+            ids
+        };
+        dispatch(&core, "create_memo", json!({ "title": "Idée", "writeId": 7 })).await.unwrap();
+        assert_eq!(write_id(&mut rx), [json!(7)]);
+        dispatch(&core, "create_memo", json!({ "title": "Idée" })).await.unwrap();
+        assert_eq!(write_id(&mut rx), [Value::Null]);
     }
 
     /// `update_memo` answers with the note's summary: its first line, never its body.

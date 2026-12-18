@@ -61,6 +61,17 @@ impl Core {
     /// "New note" left without typing leaves nothing behind), a title of more than 500 characters,
     /// a body of more than 1 MiB, and an unknown or archived project.
     pub fn create_memo(&self, input: MemoInput) -> Result<Memo> {
+        self.create_memo_as(input, None)
+    }
+
+    /// [`Core::create_memo`], for the writer `write_id` names: the `steno://memos` it emits for the
+    /// new note carries it back (`MemosChanged::write_id`), so the editor that created the note
+    /// tells that write from another window's.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`Core::create_memo`].
+    pub fn create_memo_as(&self, input: MemoInput, write_id: Option<i64>) -> Result<Memo> {
         let title = checked_title(input.title.as_deref().unwrap_or_default())?;
         let body = checked_body(input.body.as_deref().unwrap_or_default())?;
         if title.is_empty() && body.trim().is_empty() {
@@ -73,7 +84,7 @@ impl Core {
             confidential: input.confidential.unwrap_or(false),
             source: "typed",
         })?;
-        self.emit_memo(memo.id, MemoChangeKind::Body);
+        self.emit_memo(memo.id, MemoChangeKind::Body, write_id);
         if flagged_others {
             self.inner.emit(CoreEvent::Memos(MemosChanged::many()));
         }
@@ -81,10 +92,11 @@ impl Core {
     }
 
     /// Tells the lists that the note `id` changed (`steno://memos`), with its summary as stored
-    /// now; that several notes did if it cannot be read (deleted meanwhile).
-    fn emit_memo(&self, id: i64, change: MemoChangeKind) {
+    /// now and the writer's `write_id`; that several notes did if it cannot be read (deleted
+    /// meanwhile).
+    fn emit_memo(&self, id: i64, change: MemoChangeKind, write_id: Option<i64>) {
         let changed = match self.inner.db.memo_summary(id) {
-            Ok(Some(memo)) => MemosChanged::one(memo, change),
+            Ok(Some(memo)) => MemosChanged { write_id, ..MemosChanged::one(memo, change) },
             Ok(None) => MemosChanged::many(),
             Err(e) => {
                 tracing::warn!("cannot read note {id} for steno://memos: {e:#}");
@@ -155,7 +167,7 @@ impl Core {
     pub fn set_memo_tags(&self, id: i64, tags: &[String]) -> Result<Vec<String>> {
         let tags = inbound::tags::checked_memo(tags)?;
         let saved = self.inner.db.set_memo_tags(id, &tags)?;
-        self.emit_memo(id, MemoChangeKind::Meta);
+        self.emit_memo(id, MemoChangeKind::Meta, None);
         Ok(saved)
     }
 

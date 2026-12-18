@@ -551,6 +551,14 @@ fn each_write_says_what_changed() {
         CoreEvent::Memos(MemosChanged { write_id: Some(41), ..MemosChanged::one(up.clone(), MemoChangeKind::Body) }).to_wire().unwrap().1;
     assert_eq!(wire["write_id"], 41);
 
+    // The editor that creates a note knows its write too (#1155); a creation without one says none.
+    let created = core.create_memo_as(MemoInput { body: Some("Une salle".into()), ..Default::default() }, Some(42)).unwrap();
+    let events = memo_events(&mut rx);
+    assert_eq!(events.len(), 1, "{events:?}");
+    assert_eq!((events[0].id, events[0].change, events[0].write_id), (Some(created.id), MemoChangeKind::Body, Some(42)));
+    core.create_memo(MemoInput { body: Some("Une autre".into()), ..Default::default() }).unwrap();
+    assert_eq!(memo_events(&mut rx).iter().map(|e| e.write_id).collect::<Vec<_>>(), [None]);
+
     // An update that changes nothing says nothing.
     core.update_memo(m.id, MemoInput { title: Some("Idée Nova".into()), body: Some("Deux salles".into()), ..Default::default() }).unwrap();
     core.update_memo(m.id, MemoInput::default()).unwrap();

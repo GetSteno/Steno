@@ -250,6 +250,14 @@ describe('titleLabel', () => {
     const label = titleLabel('Point\nbudget');
     expect(scanReferences(`[${label}](steno:note/1)`)).toHaveLength(1);
   });
+
+  it('makes a reference of any title the core gives, cut to 240 characters (#1155)', () => {
+    // The longest the core gives (`MAX_LABEL_CHARS`, `core/links.rs`), of 4-byte characters and
+    // characters the label escapes: a 3,000-byte action title picked in `@` still makes a reference.
+    for (const title of [`${'😀'.repeat(239)}…`, `${'[]'.repeat(119)}x…`]) {
+      expect(scanReferences(`[${titleLabel(title)}](steno:action/2026-03-12-1000-point-budget-cygne/41)`), title).toHaveLength(1);
+    }
+  });
 });
 
 describe('reference chips', () => {
@@ -446,15 +454,15 @@ describe('chips refresh', () => {
     await vi.advanceTimersByTimeAsync(200);
     expect(resolve).toHaveBeenCalledTimes(1);
     // The note's own body save.
-    emitMemos({ id: 1, change: 'body', memo: summary(1) });
+    emitMemos({ id: 1, change: 'body', memo: summary(1), write_id: null });
     await vi.advanceTimersByTimeAsync(200);
     expect(resolve).toHaveBeenCalledTimes(1);
     // Another note changed (it may be a cited one): the chips ask again.
-    emitMemos({ id: 2, change: 'meta', memo: summary(2) });
+    emitMemos({ id: 2, change: 'meta', memo: summary(2), write_id: null });
     await vi.advanceTimersByTimeAsync(200);
     expect(resolve).toHaveBeenCalledTimes(2);
     // Several notes changed at once.
-    emitMemos({ id: null, change: 'meta', memo: null });
+    emitMemos({ id: null, change: 'meta', memo: null, write_id: null });
     await vi.advanceTimersByTimeAsync(200);
     expect(resolve).toHaveBeenCalledTimes(3);
     await unmount(c);

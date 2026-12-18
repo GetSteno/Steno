@@ -130,7 +130,8 @@ impl Db {
                     params![id, r.context.trim(), now],
                 )?;
             }
-            // A note may already cite an action or a decision of this id (`links::spread`).
+            // `new_meeting_id` gives no id a note cites, so this flags nothing today; it keeps the
+            // rule that every write runs the spread (`links::spread`).
             let flagged = confidential && !super::links::spread(t)?.is_empty();
             Ok((id, flagged))
         })
@@ -264,6 +265,46 @@ mod tests {
         assert!(db.insert_imported_recording(&r).is_err());
         let _ = db.delete_meeting(&id).unwrap();
         assert_eq!(db.origin_meeting("file", "made-up-1").unwrap(), None);
+    }
+
+    /// Importing the same recording again rebuilds the same id: once the meeting is deleted, an id a
+    /// note still cites through one of its actions or decisions is not given again, or the
+    /// reference would point at the new meeting's action.
+    #[test]
+    fn a_reimport_never_takes_an_id_a_note_cites_through_an_action_or_a_decision() {
+        use crate::db::memos::NewMemo;
+        let db = Db::open_in_memory().unwrap();
+        let cite = |body: &str| {
+            db.insert_memo(&NewMemo { title: "Suivi", body, project_id: None, confidential: false, source: "typed" }).unwrap().id
+        };
+        let r = recording();
+        let first = db.insert_imported_recording(&r).unwrap().0;
+        let actions = [crate::model::NewAction { text: "Relancer le fournisseur".into(), ..Default::default() }];
+        db.replace_decisions_actions(&first, &["Garder le lot deux".into()], &actions).unwrap();
+        let action = db.actions(&first).unwrap()[0].id;
+        let decision = db.decisions(&first).unwrap()[0].id;
+        let by_action = cite(&format!("Voir [la relance](steno:action/{first}/{action})"));
+        let _ = db.delete_meeting(&first).unwrap();
+        let second = db.insert_imported_recording(&r).unwrap().0;
+        assert_eq!(second, format!("{first}-2"), "cited through an action");
+
+        db.delete_memo(by_action).unwrap();
+        let _ = db.delete_meeting(&second).unwrap();
+        cite(&format!("Voir [le choix](steno:decision/{first}/{decision})"));
+        assert_eq!(db.insert_imported_recording(&r).unwrap().0, format!("{first}-2"), "cited through a decision");
+
+        // A citation of another id that starts the same (`…-hublot-2/…`) leaves this one free.
+        let other = Db::open_in_memory().unwrap();
+        other
+            .insert_memo(&NewMemo {
+                title: "Suivi",
+                body: &format!("[A](steno:action/{first}-2/1) [B](steno:decision/{first}x/1)"),
+                project_id: None,
+                confidential: false,
+                source: "typed",
+            })
+            .unwrap();
+        assert_eq!(other.insert_imported_recording(&r).unwrap().0, first);
     }
 
     #[test]

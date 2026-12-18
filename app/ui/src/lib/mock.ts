@@ -1781,7 +1781,7 @@ export function createMockBackend(): Backend {
         created_at: now, updated_at: now,
       };
       memos.push(m);
-      emit('steno://memos', { id: m.id, change: 'body', memo: summaryOf(m), write_id: null });
+      emit('steno://memos', { id: m.id, change: 'body', memo: summaryOf(m), write_id: typeof a.writeId === 'number' ? a.writeId : null });
       return clone(m);
     },
     update_memo: (a) => {

@@ -396,6 +396,102 @@ fn exact_matches_beat_typos_beyond_the_window() {
     assert_eq!((found[0].title.as_str(), found[0].target.clone()), ("Budjet", exact.id.to_string()));
 }
 
+/// `count` recent meetings (2026), each with a titled extract, an action and a decision that all say
+/// « budget », written in one statement each.
+fn recent_meetings(core: &Core, count: usize) {
+    let sql = format!(
+        "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < {count}) \
+         INSERT INTO meetings (id, title, started_at, status) \
+           SELECT printf('2026-06-01-1000-point-budget-%d', i), printf('Point budget %d', i), \
+                  strftime('%Y-%m-%dT%H:%M:%SZ', '2026-06-01', printf('+%d minutes', i)), 'done' FROM n; \
+         INSERT INTO extracts (meeting_id, title, created_at, updated_at) \
+           SELECT id, 'Le budget ' || id, started_at, started_at FROM meetings WHERE id LIKE '2026-06-01-%'; \
+         INSERT INTO actions (meeting_id, text) SELECT id, 'Relire le budget ' || id FROM meetings WHERE id LIKE '2026-06-01-%'; \
+         INSERT INTO decisions (meeting_id, text) SELECT id, 'Geler le budget ' || id FROM meetings WHERE id LIKE '2026-06-01-%';"
+    );
+    core.db().with(|c| c.execute_batch(&sql)).unwrap();
+}
+
+/// `[[` and `@` find an old target past thousands of more recent ones of its kind (#1155): the
+/// database filters by the query before it keeps the most recent. Nothing typed shows the most
+/// recent, at most the limit.
+#[test]
+fn old_targets_are_found_past_thousands_of_recent_ones() {
+    let core = core();
+    const OLD: &str = "2020-01-06-0900-depot";
+    meeting_on(&core, OLD, "Bail du dépôt", "2020-01-06T09:00:00+01:00", None);
+    meeting_on(&core, "2020-01-07-0900-reunion", "x", "2020-01-07T09:00:00+01:00", None);
+    core.db().with(|c| c.execute("UPDATE meetings SET title=NULL WHERE id='2020-01-07-0900-reunion'", [])).unwrap();
+    let s = say(&core, OLD, "Inès Garnier", "Le propriétaire veut renégocier le loyer.");
+    let titled = core.create_extract(OLD, &[s.id], None, Some("Le bail")).unwrap().id;
+    let untitled = core.create_extract(OLD, &[s.id], None, None).unwrap().id;
+    let actions = [NewAction { text: "Signer le bail".into(), ..Default::default() }];
+    core.db().replace_decisions_actions(OLD, &["Renouveler le bail".into()], &actions).unwrap();
+    let action = format!("{OLD}/{}", core.db().actions(OLD).unwrap()[0].id);
+    let decision = format!("{OLD}/{}", core.db().decisions(OLD).unwrap()[0].id);
+    recent_meetings(&core, 5_100);
+
+    let found = find(&core, "bail", None, None, Some(50));
+    let got: Vec<(LinkKind, String)> = found.iter().map(|t| (t.kind, t.target.clone())).collect();
+    assert_eq!(got.len(), 4, "{got:?}");
+    for want in [
+        (LinkKind::Meeting, OLD.to_string()),
+        (LinkKind::Extract, titled.to_string()),
+        (LinkKind::Action, action),
+        (LinkKind::Decision, decision),
+    ] {
+        assert!(got.contains(&want), "{want:?} in {got:?}");
+    }
+    // With a typo; an untitled extract by its first sentence; an untitled meeting by its fallback.
+    assert_eq!(find(&core, "baill", Some(&[LinkKind::Meeting]), None, None)[0].target, OLD);
+    let by_sentence = find(&core, "renegocier loyer", Some(&[LinkKind::Extract]), None, None);
+    assert_eq!(by_sentence.iter().map(|t| t.target.clone()).collect::<Vec<_>>(), [untitled.to_string()]);
+    let untitled_meeting = find(&core, "reunion", Some(&[LinkKind::Meeting]), None, None);
+    assert_eq!(titles(&untitled_meeting), [(LinkKind::Meeting, "Réunion")]);
+
+    // Nothing typed: the most recent of every kind, at most the limit.
+    let recent = find(&core, "", Some(&[LinkKind::Meeting, LinkKind::Action]), None, Some(4));
+    assert_eq!(
+        titles(&recent),
+        [
+            (LinkKind::Meeting, "Point budget 5100"),
+            (LinkKind::Action, "Relire le budget 2026-06-01-1000-point-budget-5100"),
+            (LinkKind::Meeting, "Point budget 5099"),
+            (LinkKind::Action, "Relire le budget 2026-06-01-1000-point-budget-5099"),
+        ]
+    );
+}
+
+/// An action's text has no length limit, but a reference's label does (1,000 bytes, both
+/// scanners): a long title is cut, picked or refreshed, so the reference written is one, and a
+/// note citing a confidential meeting's action becomes confidential (#1155).
+#[test]
+fn a_long_title_still_makes_a_reference() {
+    let core = core();
+    meeting(&core, BUDGET, "Point budget");
+    // 3,000 bytes, with characters the label escapes.
+    let long = format!("Relire [v2] {}", "é".repeat(1_500));
+    core.db()
+        .replace_decisions_actions(BUDGET, std::slice::from_ref(&long), &[NewAction { text: long.clone(), ..Default::default() }])
+        .unwrap();
+    core.set_confidential(BUDGET, true).unwrap();
+    for kind in [LinkKind::Action, LinkKind::Decision] {
+        let picked = &find(&core, "relire", Some(&[kind]), None, None)[0];
+        assert_eq!(picked.title.chars().count(), super::links::MAX_LABEL_CHARS, "{kind:?}");
+        assert!(picked.title.ends_with('…') && long.starts_with(picked.title.trim_end_matches('…')), "{kind:?}");
+        let refreshed = resolve(&core, &[(kind, &picked.target)])[0].title.clone().unwrap();
+        assert_eq!(refreshed, picked.title, "{kind:?}");
+
+        let label = crate::inbound::links::escape_label(&picked.title);
+        assert!(label.len() <= 1_000, "{kind:?}: {} bytes", label.len());
+        let body = format!("Voir [{label}](steno:{}/{})", kind.as_str(), picked.target);
+        let refs = crate::inbound::links::references(&body);
+        assert_eq!(refs.len(), 1, "{kind:?}");
+        assert_eq!((refs[0].link.kind, refs[0].label.as_str()), (kind, picked.title.as_str()));
+        assert!(note(&core, &body).confidential, "{kind:?}");
+    }
+}
+
 #[test]
 fn every_kind_is_offered_with_its_title() {
     let core = core();
@@ -903,7 +999,8 @@ fn every_write_leaves_nothing_to_spread() {
     closed(&core, "a template imported as a confidential project");
     let options = ProjectImportOptions { target: ProjectTarget::New, confidential: true, update: false };
     let imported = core.import_project_file(&project_file, None, &options).unwrap();
-    assert_eq!(imported.meetings[0].meeting_id, nova_here);
+    // A note cites an action of the id it would have had: it takes another one.
+    assert_eq!(imported.meetings[0].meeting_id, format!("{nova_here}-2"));
     closed(&core, "a shared project imported confidential");
     core.create_project("Porte").unwrap();
     closed(&core, "a public project created");
@@ -955,9 +1052,10 @@ fn every_write_leaves_nothing_to_spread() {
     core.merge_projects(merged, template).unwrap();
     closed(&core, "a project merged into a confidential one");
 
-    // A shared meeting imported confidential, whose actions notes already cite.
+    // A shared meeting imported confidential, whose id notes already cite in action addresses: it
+    // takes another id.
     let outcome = core.import_meeting_file(&meeting_file, None, &ImportOptions { confidential: true, ..Default::default() }).unwrap();
-    assert_eq!(outcome.meeting_id, atlas_here);
+    assert_eq!(outcome.meeting_id, format!("{atlas_here}-2"));
     closed(&core, "a shared meeting imported confidential");
 
     // A meeting created confidential (as listening starts in a confidential project), whose
@@ -967,7 +1065,8 @@ fn every_write_leaves_nothing_to_spread() {
     core.db().insert_meeting(&Meeting { id: "m-new".into(), confidential: true, ..template_meeting }).unwrap();
     closed(&core, "a meeting created confidential");
 
-    // A recording imported confidential, whose actions a note already cites.
+    // A recording imported confidential, whose id a note already cites in a decision address: it
+    // takes another id, and no note is flagged.
     let recording = crate::db::ImportedRecording {
         title: "Atelier Hublot".into(),
         started_at: "2026-10-05T14:00:00+02:00[Europe/Paris]".parse().unwrap(),
@@ -978,8 +1077,7 @@ fn every_write_leaves_nothing_to_spread() {
     };
     let recorded_here = Db::open_in_memory().unwrap().insert_imported_recording(&recording).unwrap().0;
     cite(&core, &format!("decision/{recorded_here}/1"));
-    // The cited note was made confidential: the import says so (the core tells the lists).
-    assert_eq!(core.db().insert_imported_recording(&recording).unwrap(), (recorded_here, true));
+    assert_eq!(core.db().insert_imported_recording(&recording).unwrap(), (format!("{recorded_here}-2"), false));
     closed(&core, "a recording imported confidential");
 
     // Everything that cites confidential content ended up confidential.
