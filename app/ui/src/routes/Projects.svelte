@@ -149,7 +149,7 @@
             <div class="scard">
               <div class="grow">
                 <p class="sname ellipsis">{s.name}</p>
-                <p class="small faint">{tn(s.meetings.length, '{n} réunion', '{n} réunions')} · {relDay(s.meetings[0].started_at)}{#if s.project_id} · {t('projet existant')}{/if}</p>
+                <p class="small faint">{tn(s.meetings.length, '{n} réunion', '{n} réunions')} · {relDay(s.meetings[0].started_at)}{#if s.project_id}{' · '}{t('projet existant')}{/if}</p>
               </div>
               <button class="btn sm" onclick={() => (reviewing = s)}>{s.project_id ? t('Ajouter') : t('Créer')}</button>
               <button class="btn ghost sm icon" onclick={() => dismiss(s)} title={t('Ne plus proposer')} aria-label={t('Ne plus proposer « {name} »', { name: s.name })}><Icon name="x" size={13} /></button>
