@@ -218,17 +218,40 @@ fn check_folder(name: &str, folder: &Path, latest: i64) {
 
         // The project, from the version that brought projects.
         let projects = api.call("list_projects", serde_json::json!({}));
-        let had_projects = rusqlite::Connection::open(folder.join("steno.db"))
-            .unwrap()
-            .query_row("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'projects'", [], |r| r.get::<_, i64>(0))
-            .unwrap()
-            == 1;
-        if had_projects {
+        let had_table = |table: &str| {
+            rusqlite::Connection::open(folder.join("steno.db"))
+                .unwrap()
+                .query_row("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = ?1", [table], |r| r.get::<_, i64>(0))
+                .unwrap()
+                == 1
+        };
+        if had_table("projects") {
             let p = &projects[0];
             assert_eq!((p["name"].as_str(), p["meeting_count"].as_i64()), (Some("Brindille"), Some(1)), "{name}: {projects}");
             assert_eq!(daily["project_id"], p["id"], "{name}");
         } else {
             assert_eq!(projects, serde_json::json!([]), "{name}");
+        }
+
+        // Notes outside meetings, from the version that brought them: their project, tag,
+        // references and confidentiality (taken from the confidential meeting one of them cites).
+        let page = api.call("list_memo_summaries", serde_json::json!({}));
+        if had_table("memos") {
+            let memos = page["memos"].as_array().unwrap();
+            let find =
+                |title: &str| memos.iter().find(|m| m["title"] == title).unwrap_or_else(|| panic!("{name}: no note {title}: {page}"));
+            let carnet = find("Carnet Brindille");
+            assert_eq!(carnet["confidential"], false, "{name}");
+            assert_eq!(carnet["project_id"], projects[0]["id"], "{name}");
+            assert_eq!(carnet["tags"], serde_json::json!(["suivi"]), "{name}");
+            assert_eq!(find("Budget à revoir")["confidential"], true, "{name}: citing a confidential meeting");
+            let memo = api.call("get_memo", serde_json::json!({ "id": carnet["id"] }));
+            let body = memo["body"].as_str().unwrap();
+            assert!(body.contains(&format!("](steno:meeting/{id})")) && body.contains("](steno:person/marie)"), "{name}: {body}");
+            let found = api.call("list_memo_summaries", serde_json::json!({ "filter": { "query": "verrou" } }));
+            assert_eq!(texts(&found["memos"], "title"), ["Carnet Brindille"], "{name}: {found}");
+        } else {
+            assert_eq!(page["total"], 0, "{name}: {page}");
         }
 
         // The user's settings (`team-settings.toml`), not today's defaults.

@@ -89,6 +89,16 @@ for tag in "$@"; do
     project=$(api create_project '{"name":"Brindille"}' | python3 -c 'import json, sys; print(json.load(sys.stdin)["id"])')
     api set_meeting_project "{\"meetingId\":\"$daily\",\"projectId\":$project}" >/dev/null
   fi
+  # Notes outside meetings, from the version that brought them (v1.2.0): one in the project,
+  # tagged, citing the daily and a person; one citing the confidential meeting, which makes
+  # it confidential.
+  if has_table memos; then
+    memo_id() { python3 -c 'import json, sys; print(json.load(sys.stdin)["id"])'; }
+    body="Suite du [Daily CYGNE](steno:meeting/$daily) : voir avec [Marie](steno:person/marie) pour la reprise.\n\n- [ ] Relire le verrou de créneau"
+    memo=$(api create_memo "{\"title\":\"Carnet Brindille\",\"body\":\"$body\",\"projectId\":$project}" | memo_id)
+    api set_memo_tags "{\"id\":$memo,\"tags\":[\"suivi\"]}" >/dev/null
+    api create_memo "{\"title\":\"Budget à revoir\",\"body\":\"Chiffres du [point budget](steno:meeting/$other).\"}" >/dev/null
+  fi
   kill "$server"
   wait "$server" 2>/dev/null || true
   server=""
