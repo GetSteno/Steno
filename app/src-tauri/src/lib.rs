@@ -237,7 +237,15 @@ fn wind_down_and(app: &tauri::AppHandle, grace: std::time::Duration, end: impl F
     let a = app.clone();
     tauri::async_runtime::spawn(async move {
         let core = a.try_state::<AppState>().map(|st| st.core.clone());
-        wind_down_then(core, grace, || end(&a)).await;
+        // The notes being typed are saved while the core winds down (#1124): it still takes
+        // writes until the app exits.
+        let notes = {
+            let a = a.clone();
+            tauri::async_runtime::spawn(async move { quit::save_open_notes(&a).await })
+        };
+        wind_down_then(core, grace, || ()).await;
+        let _ = notes.await;
+        end(&a);
     });
 }
 
@@ -746,6 +754,7 @@ pub fn run() {
             commands::save_export,
             commands::print_window,
             commands::set_unsaved_changes,
+            commands::notes_saved,
             commands::open_main,
             commands::pause_meeting,
             commands::resume_meeting,

@@ -617,6 +617,8 @@ export const api = {
   printWindow: () => call<null>('print_window'),
   /** App: the window is not destroyed while hidden with changes the user has not saved. */
   setUnsavedChanges: (on: boolean) => call<null>('set_unsaved_changes', { on }),
+  /** Answer to `steno://quitting`: the open notes are saved, the app may quit. */
+  notesSaved: () => call<null>('notes_saved'),
   pauseMeeting: () => call<null>('pause_meeting'),
   resumeMeeting: () => call<null>('resume_meeting'),
 

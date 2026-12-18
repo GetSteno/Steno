@@ -1711,6 +1711,7 @@ type RecordingImport = { id: string; file_name: string; title: string;
 | `doctor` | — | `DoctorItem[]` |
 | `delete_all_data` | — | `null` (deletes the meetings, projects, repositories, connectors, `backups/`, `runs/`, temporary audio, empties `logs/`, then `VACUUM` + `wal_checkpoint(TRUNCATE)`; settings kept; refused, before anything is deleted, while a meeting is being listened to: "stop listening before deleting everything"; error if another process keeps the WAL from being emptied) |
 | `set_unsaved_changes` | `on: boolean` | `null` (app, main window: its page has changes not saved yet, Settings; while it does, the window is not destroyed when left hidden; outside the app: nothing) |
+| `notes_saved` | — | `null` (app, main window: its answer to `steno://quitting`, once its open notes are saved; outside the app: nothing) |
 | `log_ui_error` | `message` | `null` (written to logs/steno.log) |
 | `get_permissions` | — | `{ microphone, system_audio, accessibility, calendar: "granted" \| "denied" \| "unknown", available: boolean, platform, sound_server, session, global_shortcuts, app_command }` (asks the sidecar for the state again; `available` = sidecar started; system fields, optional: `platform` `macos \| linux \| windows \| other`, `sound_server` (« pipewire … », « pulseaudio 16.1 »…), `session` `x11 \| wayland`, `global_shortcuts` (registered global shortcuts), `app_command` (the app's command for desktop shortcuts, runtime key `app_shortcuts`)) |
 | `request_permission` | `kind: "microphone" \| "system_audio" \| "accessibility" \| "calendar"` | `null` (macOS prompt shown by the sidecar; no effect if already answered) |
@@ -2254,6 +2255,7 @@ unzipped; the archive itself has no manifest.
 | `steno://report` | `{ meeting_id: string, version: number }` |
 | `steno://meetings` | `null` (the list changed) |
 | `steno://stop-prompt` | `null`: the user stopped listening and the window after a stop waits (`take_stop_prompt`); the interface also asks when it starts |
+| `steno://quitting` | `null`: the app is quitting or restarting (« Quitter Sténo », ⌘Q, a restart after an update). Sent to the main window only, which saves its open notes at once and answers with `notes_saved`; the app waits for that answer while the core winds down, 2 s at most. Not sent on Dock → Quit, logout or a Mac restart, which end the app without asking it |
 | `steno://update` | `UpdateStatus` (new version, installation in progress, finished or failed) |
 | `steno://navigate` | `{ route: string }` (e.g. `"/meetings/<id>?tab=requests&request=<rid>"`; the meeting page is one document: `tab=report`, `tab=notes` and `tab=requests` scroll to that section, `tab=transcript` opens the transcript panel; the values are unchanged, and `tab=transcript&at=<RFC 3339 time>` opens it at the first sentence said at or after that time) |
 | `steno://settings` | `Settings` (settings saved: every window and the native menu follow the language, wake word and shortcuts; an open Settings screen shows them, keeping the fields being edited) |

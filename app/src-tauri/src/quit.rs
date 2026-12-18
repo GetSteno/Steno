@@ -6,14 +6,52 @@
 //! logout and Mac restart still go through `RunEvent::Exit`: the meeting left live is closed
 //! at its last sentence at the next start.
 
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
-use tauri::{AppHandle, Manager};
+use std::time::Duration;
+use tauri::{AppHandle, Emitter, Manager};
 
 /// Id of the app menu's Quit item (macOS): distinct from the tray menu's `quit`.
 pub(crate) const APP_MENU_QUIT: &str = "app-quit";
 
 /// The confirmation is on screen: a second "Quit" does not open another one.
 static ASKING: AtomicBool = AtomicBool::new(false);
+
+/// Sent to the main window when the app quits or restarts: it saves its open notes, then answers
+/// with `notes_saved` (#1124).
+pub(crate) const QUITTING: &str = "steno://quitting";
+
+/// Longest wait for that answer. Saving a 1 MiB note takes under 300 ms; a window that does not
+/// answer (still loading, its page stuck) only delays quitting by this much.
+const NOTES_SAVE_GRACE: Duration = Duration::from_secs(2);
+
+/// Where `notes_saved` sends the main window's answer, while a quit waits for it.
+static NOTES_SAVED: Mutex<Option<tokio::sync::oneshot::Sender<()>>> = Mutex::new(None);
+
+/// Asks the main window to save the notes being typed, then waits for its answer, for
+/// `NOTES_SAVE_GRACE` at most. Without a main window (destroyed once left hidden), there is
+/// nothing to save. The core still takes writes while it winds down: this runs alongside.
+pub(crate) async fn save_open_notes(app: &AppHandle) {
+    if app.get_webview_window("main").is_none() {
+        return;
+    }
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    *NOTES_SAVED.lock().unwrap_or_else(|e| e.into_inner()) = Some(tx);
+    if let Err(e) = app.emit_to("main", QUITTING, ()) {
+        tracing::warn!("quit: main window not told to save its notes: {e}");
+        return;
+    }
+    if tokio::time::timeout(NOTES_SAVE_GRACE, rx).await.is_err() {
+        tracing::warn!("quit: the main window did not save its notes within {NOTES_SAVE_GRACE:?}");
+    }
+}
+
+/// The main window's answer to `steno://quitting`: its notes are saved.
+pub(crate) fn notes_saved() {
+    if let Some(tx) = NOTES_SAVED.lock().unwrap_or_else(|e| e.into_inner()).take() {
+        let _ = tx.send(());
+    }
+}
 
 /// The app menu's Quit item, relabelled with the tray menu (settings language).
 #[cfg(target_os = "macos")]
@@ -131,6 +169,19 @@ mod tests {
         assert_eq!((fr_ok.as_str(), fr_cancel.as_str()), ("Arrêter et quitter", "Annuler"));
         assert_eq!((en_ok.as_str(), en_cancel.as_str()), ("Stop and quit", "Cancel"));
         assert_eq!((quit_label("fr").as_str(), quit_label("en").as_str()), ("Quitter Sténo", "Quit Sténo"));
+    }
+
+    /// A quit waits for the main window's answer, and only for the quit under way.
+    #[test]
+    fn notes_saved_answers_the_quit_waiting_for_it() {
+        notes_saved();
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        *NOTES_SAVED.lock().unwrap() = Some(tx);
+        notes_saved();
+        assert!(rx.blocking_recv().is_ok());
+        // A second answer finds no quit waiting.
+        notes_saved();
+        assert!(NOTES_SAVED.lock().unwrap().is_none());
     }
 
     /// Only a live meeting asks first; a database that cannot be read counts as one.

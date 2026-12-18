@@ -1233,6 +1233,8 @@ export type EventMap = {
   'steno://opened-files': null;
   /** The user stopped listening: the window after the stop waits (`take_stop_prompt`). */
   'steno://stop-prompt': null;
+  /** Sent to the main window when the app quits or restarts: it saves its open notes, then calls `notes_saved`. */
+  'steno://quitting': null;
   /** Sent to the island window (macOS): expanded or not, and the camera notch it merges with (points). */
   'steno://island': { expanded: boolean; notch?: { width: number; height: number } | null };
 };

@@ -349,7 +349,7 @@ propose un message à coller dans le chat de l'appel. Détails dans
   Windows, ou le bouton) laisse un étroit rail d’icônes (recherche, nouvelle note, sections,
   écoute) au lieu de la masquer.
 - **Notes hors réunion** : la section « Notes » (deuxième dans la barre latérale, après « Aujourd’hui ») garde ce qui
-  n'est pas une réunion : un titre, un texte Markdown enregistré au fil de la frappe et mis en forme sur place
+  n'est pas une réunion : un titre, un texte Markdown enregistré au fil de la frappe (et quand vous quittez ou redémarrez Sténo) et mis en forme sur place
   (aperçu en direct), avec une barre de mise en forme, ⌘B / ⌘I / ⌘K / ⌘E (Ctrl sous Linux et Windows), des
   listes qui continuent avec Entrée et un menu `/`, vos
   étiquettes (la même liste que pour les réunions), un projet facultatif et un interrupteur
