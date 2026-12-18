@@ -64,7 +64,8 @@ tag or the latest `main`.
   checked first), is refused.
 - **"Delete everything"** (Settings → Privacy) deletes every meeting (transcript, speakers,
   notes, requests, summaries and their versions, decisions, actions, context, attached
-  documents, participants), every project, the saved repositories and detected connectors,
+  documents, participants), every note outside meetings (with its tags and references), every
+  project, the saved repositories and detected connectors,
   the pending jobs, the dismissed project suggestions, the automatic exports
   (`<folder>/<meeting id>.md` in the automatic export folder), the backups (`backups/`: daily and
   pre-migration copies), the agents' working folders (`runs/`), the temporary audio and the kept meeting audio (`audio/`), and

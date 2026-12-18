@@ -72,6 +72,16 @@ describe('mock memos', () => {
     expect(events).toBe(4);
   });
 
+  it('« Tout supprimer » deletes the notes too, and the notes lists read again', async () => {
+    const b = fresh();
+    const events: MemosChanged[] = [];
+    await b.listen('steno://memos', (e) => events.push(e));
+    await b.invoke('delete_all_data');
+    expect(events).toEqual([expect.objectContaining({ id: null, memo: null })]);
+    expect((await b.invoke<MemoPage>('list_memo_summaries', { filter: { limit: 50 } })).total).toBe(0);
+    expect(await b.invoke<TagCount[]>('list_tags')).toEqual([]);
+  });
+
   it('refuses a too long title or text with the core messages', async () => {
     const b = fresh();
     expect(await refuses(b.invoke('create_memo', { title: 'é'.repeat(501) }))).toBe('Titre de la note trop long (plus de 500 caractères).');
