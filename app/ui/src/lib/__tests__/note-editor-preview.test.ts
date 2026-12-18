@@ -476,7 +476,9 @@ describe('live preview', () => {
     }
     runs.sort((a, b) => a - b);
     expect(runs[2]).toBeLessThan(5);
-  });
+    // The budget is the median above. Building and parsing the 1 MiB line before it is not timed,
+    // and takes over 5 s (Vitest's default) on the Windows CI runner.
+  }, 30_000);
 });
 
 describe('parseToEnd without requestIdleCallback (WebKit: macOS and Linux)', () => {
