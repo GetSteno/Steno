@@ -485,12 +485,14 @@ describe('live preview', () => {
     // One made-up line of sentences with references and markup: nothing may read it whole, so a
     // 3 KB range costs about the same in a 64 KiB line and in a 1 MiB one. Compared with the
     // smaller line rather than a fixed time, which a slow CI runner (Windows) went past: reading the
-    // whole line would cost about 16 times more.
+    // whole line would cost about 16 times more. Parsed as the editor does (`noteMarkdown`): stock
+    // markdown makes the line one paragraph of tens of thousands of nodes, and finding the range
+    // among them grows with the line (about 5 times slower at 1 MiB on the Windows runner).
     const sentence =
       'Relevé du **jardin** partagé, voir [Réunion de quartier](steno:meeting/m7) et [Liste](steno:note/12), puis `arroser`. ';
     const decorate = (bytes: number, at: number) => {
       const doc = sentence.repeat(Math.ceil(bytes / sentence.length));
-      let state = EditorState.create({ doc, extensions: [markdown({ base: markdownLanguage })] });
+      let state = EditorState.create({ doc, extensions: [noteMarkdown] });
       expect(state.doc.lines).toBe(1);
       ensureSyntaxTree(state, at + 3_000, 10_000);
       state = state.update({}).state;
