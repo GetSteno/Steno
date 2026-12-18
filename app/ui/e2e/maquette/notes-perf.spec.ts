@@ -1,7 +1,10 @@
 // Notes performance (issue #1111), against the fake backend (mock.ts): with 5,000 notes and one
-// 1 MiB note, typing in the big note stays smooth and its save costs one small call. The big note
+// 1 MiB note, typing in the big note stays smooth and each save costs one small call. The big note
 // is tried on many short lines and on a single line, where a scan of the whole line would show.
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test } from '@playwright/test';
+
+// MEMO_SAVE_MAX_WAIT_MS in src/lib/memos.ts: the longest a save waits while typing goes on.
+const MEMO_SAVE_MAX_WAIT_MS = 5_000;
 
 type Mock = {
   seedMemos(n: number, opts?: { bigBytes?: number; bigSingleLine?: boolean }): { bigId: number | null };
@@ -12,9 +15,6 @@ type Mock = {
 };
 type Perf = { long: number[]; keyDelays: number[] };
 
-const callCount = (page: Page, cmd: string) =>
-  page.evaluate((c) => (window as unknown as { __stenoMock: Mock }).__stenoMock.callCount(c), cmd);
-
 // 200 made-up characters, with nothing that opens a menu (`/`, `[[`, `@`).
 const TYPED = (
   'Arroser les bacs du fond avant midi, puis ranger la cabane et noter les graines qui manquent. ' +
@@ -24,7 +24,7 @@ const TYPED = (
 for (const bigSingleLine of [false, true])
   for (const middle of [false, true]) {
     const shape = `${bigSingleLine ? 'on a single line' : 'on many lines'}, typed ${middle ? 'in its middle' : 'at its start'}`;
-    test(`5,000 notes and a 1 MiB note ${shape} stay responsive while typing, and one save costs one small call`, async ({ page }) => {
+    test(`5,000 notes and a 1 MiB note ${shape} stay responsive while typing, and each save costs one small call`, async ({ page }) => {
       test.setTimeout(60_000);
       expect(TYPED).toHaveLength(200);
       await page.goto('/#/notes');
@@ -74,8 +74,21 @@ for (const bigSingleLine of [false, true])
       });
       await page.evaluate(() => (window as unknown as { __stenoMock: Mock }).__stenoMock.resetCounts());
 
+      const typingStart = Date.now();
       await page.keyboard.type(TYPED, { delay: 15 });
-      await expect.poll(() => callCount(page, 'update_memo'), { timeout: 5_000 }).toBe(1);
+      const typingMs = Date.now() - typingStart;
+      // The whole text typed reaches the note (a save waits at most MEMO_SAVE_MAX_WAIT_MS while
+      // typing goes on, so a slow machine saves once more on the way).
+      await expect
+        .poll(
+          () =>
+            page.evaluate(
+              ([id, typed]) => (window as unknown as { __stenoMock: Mock }).__stenoMock.memoBody(id).includes(typed),
+              [bigId!, TYPED] as const,
+            ),
+          { timeout: 10_000 },
+        )
+        .toBe(true);
       // Any call the save would bring after it.
       await page.waitForTimeout(500);
 
@@ -94,16 +107,18 @@ for (const bigSingleLine of [false, true])
       console.log(
         `[notes-perf ${shape}] long tasks: ${JSON.stringify(perf.long.map(Math.round))}; ` +
           `keydowns of 16 ms or more: ${perf.keyDelays.length}, waiting 16 ms or more: ${perf.keyDelays.filter((d) => d >= 16).length} ` +
-          `(longest wait ${Math.round(Math.max(0, ...perf.keyDelays))} ms); calls: ${JSON.stringify(counts)}`,
+          `(longest wait ${Math.round(Math.max(0, ...perf.keyDelays))} ms); calls: ${JSON.stringify(counts)}; typing ${typingMs} ms`,
       );
       expect(perf.long.filter((d) => d > 50)).toEqual([]);
       // p95 of 200 keys under 16 ms: at most 10 keydowns waited 16 ms or more.
       expect(perf.keyDelays.filter((d) => d >= 16).length).toBeLessThanOrEqual(10);
-      expect(counts.update).toBe(1);
+      // One save at the end, plus one for each MEMO_SAVE_MAX_WAIT_MS the typing lasted.
+      expect(counts.update).toBeGreaterThanOrEqual(1);
+      expect(counts.update).toBeLessThanOrEqual(1 + Math.floor(typingMs / MEMO_SAVE_MAX_WAIT_MS));
       expect(counts.get).toBe(0);
-      // The save patches the big note's row in place: no list is read again.
+      // Each save patches the big note's row in place: no list is read again.
       expect(counts.lists).toBe(0);
-      expect(counts.bytes).toBeLessThan(100_000);
+      expect(counts.bytes).toBeLessThan(100_000 * counts.update);
       // The save went through: the note holds the text typed, and is still 1 MiB.
       const saved = await page.evaluate(
         ([id, typed]) => {
