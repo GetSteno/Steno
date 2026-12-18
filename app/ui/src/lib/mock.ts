@@ -1800,8 +1800,11 @@ export function createMockBackend(): Backend {
   /** `links::reindex_links`: the references of `body` for the note `id`, flagged from their
    * targets, else (a target gone) from the note's previous row `have`, else from the last flag
    * seen; and whether a row was added, removed or changed. */
+  /** Test helper behind `mockApi.referenceChars`: characters given to the full reference scanner. */
+  let referenceChars = 0;
   const indexLinks = (id: number, body: string, have: Map<string, MemoLinkRow> | undefined) => {
     const rows = new Map<string, MemoLinkRow>();
+    referenceChars += body.length;
     for (const { ref } of scanReferences(body)) {
       const key = linkRowKey(ref.kind, ref.target);
       if (rows.has(key)) continue;
@@ -3944,6 +3947,11 @@ export function createMockBackend(): Backend {
     resetCounts(): void {
       invoked.clear();
       answered = 0;
+      referenceChars = 0;
+    },
+    /** Test helper: characters of note bodies the full reference scanner read since the last reset (`resetCounts`). */
+    referenceChars(): number {
+      return referenceChars;
     },
     /** Test helper: bytes of JSON answered by the mock since the last reset (`JSON.stringify(result).length`). */
     responseBytes(): number {
