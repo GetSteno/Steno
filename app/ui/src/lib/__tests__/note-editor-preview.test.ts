@@ -41,6 +41,22 @@ function makeUnfocused(doc: string, cursor: number, openLink: (url: string) => v
   return view;
 }
 
+/**
+ * Best time of each job over `runs` turns, the two measured one after the other in alternating
+ * order. A pause of the machine slows one run of one job; a real slowdown slows every run.
+ */
+function bestOfEach(a: () => void, b: () => void, runs = 15): [number, number] {
+  const best = [Infinity, Infinity];
+  for (let i = 0; i < runs; i++) {
+    for (const k of i % 2 ? [1, 0] : [0, 1]) {
+      const start = performance.now();
+      (k ? b : a)();
+      best[k] = Math.min(best[k], performance.now() - start);
+    }
+  }
+  return [best[0], best[1]];
+}
+
 const lines = (v: EditorView) => [...v.contentDOM.querySelectorAll<HTMLElement>('.cm-line')];
 
 function mousedown(el: Element) {
@@ -209,24 +225,16 @@ describe('live preview', () => {
       '> Une citation `en code` pour finir.',
       '',
     ].join('\n');
-    const median = (bytes: number, at: number) => {
+    const decorate = (bytes: number, at: number) => {
       const parts: string[] = [];
       for (let size = 0; size < bytes; size += block.length + 1) parts.push(block);
       let state = EditorState.create({ doc: parts.join('\n'), extensions: [markdown({ base: markdownLanguage })] });
       expect(state.doc.length).toBeGreaterThanOrEqual(bytes);
       ensureSyntaxTree(state, at + 3_000, 10_000);
       state = state.update({}).state;
-      const runs: number[] = [];
-      for (let i = 0; i < 5; i++) {
-        const start = performance.now();
-        previewDecorations(state, [{ from: at, to: at + 3_000 }]);
-        runs.push(performance.now() - start);
-      }
-      runs.sort((a, b) => a - b);
-      return runs[2];
+      return () => void previewDecorations(state, [{ from: at, to: at + 3_000 }]);
     };
-    const small = median(64 * 1024, 30_000);
-    const big = median(1024 * 1024, 500_000);
+    const [small, big] = bestOfEach(decorate(64 * 1024, 30_000), decorate(1024 * 1024, 500_000));
     expect(big, `1 MiB ${big} ms, 64 KiB ${small} ms`).toBeLessThanOrEqual(2 * small + 1);
   }, 30_000);
 
@@ -333,7 +341,7 @@ describe('live preview', () => {
       // Only the paragraph's cut around the key is parsed again, so the cost does not grow with the
       // note (a full reparse of 1 MiB takes 75 to 110 ms). Compared with a 64 KiB note rather than
       // a fixed time, which a slow CI runner (Windows) went past.
-      const median = (bytes: number) => {
+      const typeKeys = (bytes: number) => {
         const lines: string[] = [];
         for (let size = 0, i = 0; size < bytes; i++) {
           lines.push(`Relevé ${i} du carnet : arrosage, semis et outils du jardin partagé.`);
@@ -343,19 +351,20 @@ describe('live preview', () => {
         expect(ensureSyntaxTree(state, state.doc.length, 10_000)).not.toBeNull();
         state = state.update({}).state;
         const from = at(bytes);
-        const runs: number[] = [];
-        for (let i = 0; i < 9; i++) {
-          const start = performance.now();
+        let i = 0;
+        let complete = true;
+        const key = () => {
           state = state.update({ changes: { from: from + i, insert: i % 3 === 1 ? '\n' : 'x' } }).state;
-          runs.push(performance.now() - start);
+          i++;
           // Still complete: the next keys reuse it too.
-          expect(syntaxTree(state).length).toBe(state.doc.length);
-        }
-        runs.sort((a, b) => a - b);
-        return runs[4];
+          complete &&= syntaxTree(state).length === state.doc.length;
+        };
+        return { key, complete: () => complete };
       };
-      const small = median(64 * 1024);
-      const big = median(1024 * 1024);
+      const smallNote = typeKeys(64 * 1024);
+      const bigNote = typeKeys(1024 * 1024);
+      const [small, big] = bestOfEach(smallNote.key, bigNote.key);
+      expect(smallNote.complete() && bigNote.complete()).toBe(true);
       expect(big, `1 MiB ${big} ms, 64 KiB ${small} ms`).toBeLessThanOrEqual(2 * small + 1);
     }, 30_000);
 
@@ -479,23 +488,15 @@ describe('live preview', () => {
     // whole line would cost about 16 times more.
     const sentence =
       'Relevé du **jardin** partagé, voir [Réunion de quartier](steno:meeting/m7) et [Liste](steno:note/12), puis `arroser`. ';
-    const median = (bytes: number, at: number) => {
+    const decorate = (bytes: number, at: number) => {
       const doc = sentence.repeat(Math.ceil(bytes / sentence.length));
       let state = EditorState.create({ doc, extensions: [markdown({ base: markdownLanguage })] });
       expect(state.doc.lines).toBe(1);
       ensureSyntaxTree(state, at + 3_000, 10_000);
       state = state.update({}).state;
-      const runs: number[] = [];
-      for (let i = 0; i < 5; i++) {
-        const start = performance.now();
-        previewDecorations(state, [{ from: at, to: at + 3_000 }]);
-        runs.push(performance.now() - start);
-      }
-      runs.sort((a, b) => a - b);
-      return runs[2];
+      return () => void previewDecorations(state, [{ from: at, to: at + 3_000 }]);
     };
-    const small = median(64 * 1024, 30_000);
-    const big = median(1024 * 1024, 500_000);
+    const [small, big] = bestOfEach(decorate(64 * 1024, 30_000), decorate(1024 * 1024, 500_000));
     expect(big, `1 MiB ${big} ms, 64 KiB ${small} ms`).toBeLessThanOrEqual(2 * small + 1);
     // Building and parsing the 1 MiB line is not timed, and takes over 5 s (Vitest's default) on
     // the Windows CI runner.
