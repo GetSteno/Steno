@@ -10,6 +10,9 @@ pub(crate) fn whole(x: f64) -> u64 {
 }
 
 /// Minuscules, sans accents, ponctuation remplacée par des espaces, espaces fusionnés.
+///
+/// Ported to TypeScript in `app/ui/src/lib/editor/linkMatch.ts` (`linkKey`), which must give the
+/// same key: a change here changes it there too.
 pub(crate) fn normalize(s: &str) -> String {
     normalize_keep(s, "")
 }

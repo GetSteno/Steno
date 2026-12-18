@@ -2,6 +2,9 @@
 //! start of a word of the title, compared without case, accents and punctuation
 //! (`text::normalize`), with one typo tolerated in one word of 4 characters or more. Written by
 //! hand: no dependency.
+//!
+//! Ported to TypeScript in `app/ui/src/lib/editor/linkMatch.ts`, which narrows the core's last
+//! answer as the user types (#1111): a change here changes it there too.
 
 use crate::text::normalize;
 
