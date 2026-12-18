@@ -385,6 +385,23 @@ describe('Notes list', () => {
     expect(new Set(titles()).size).toBe(100);
   });
 
+  it('the end of the list reached while a filter is being read asks for no page of the old list', async () => {
+    let release: (p: MemoPage) => void = () => {};
+    mocks.listMemoSummaries.mockImplementation(async (f: MemoFilter = {}) => (f.projectId && !f.after ? new Promise<MemoPage>((r) => (release = r)) : paged(f)));
+    await open();
+    expect(titles()).toHaveLength(50);
+    choose(target.querySelector<HTMLSelectElement>('select[aria-label="Projet"]')!, '1');
+    await settle();
+    // The old list is still shown and its end comes into view while the project's list is read.
+    reachEnd();
+    await settle();
+    expect(afterCalls()).toHaveLength(0);
+    const filtered = many.slice(0, 3).map((m) => ({ ...m, project_id: 1 }));
+    release({ memos: filtered, next: null, total: 3 });
+    await settle();
+    expect(titles()).toEqual(filtered.map((m) => m.title));
+  });
+
   it('arrow keys on « Afficher les notes plus anciennes »: up opens the last row, down stays', async () => {
     mocks.listMemoSummaries.mockImplementation(async (f?: MemoFilter) => paged(f));
     await open();

@@ -35,6 +35,8 @@
   let loading = $state(true);
   let resultsStatus = $state('');
   let seq = 0;
+  /** A list is being read: until it lands, the rows shown belong to the previous query. */
+  let listing = false;
 
   const filtered = $derived(!!query.trim() || project !== 'all' || !!tag);
   const selected = $derived(router.route.parts[1]);
@@ -79,6 +81,7 @@
   let shown: { filter: MemoFilter; ranked: boolean } = { filter: {}, ranked: false };
   async function load(announceResult = false) {
     const my = ++seq;
+    listing = true;
     // A page read for the previous list is dropped (`my !== seq`): the new list asks for its own.
     more = null;
     const f = filter();
@@ -97,7 +100,7 @@
     } catch (e) {
       if (my === seq) toastError(e);
     } finally {
-      if (my === seq) loading = false;
+      if (my === seq) loading = listing = false;
     }
   }
   const loadSoon = debounce(() => load(true), 180);
@@ -107,7 +110,9 @@
   /** Reads the next page and adds it after the rows already shown. */
   function loadMore(): Promise<void> {
     if (more) return more;
-    if (!next || !list.length) return Promise.resolve();
+    // The rows shown and `shown` still answer the previous query: their next page would be added
+    // to the new list. The new list's own end asks again once it is shown.
+    if (listing || !next || !list.length) return Promise.resolve();
     const my = seq;
     // After the last row shown rather than the core's cursor: a patch may have moved that row up,
     // and a note between the two would then never be shown.
