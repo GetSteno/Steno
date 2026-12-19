@@ -1193,18 +1193,18 @@ test.describe('thème sombre', () => {
   test('suit le réglage du système', async ({ page }) => {
     await open(page, '/meetings/daily-cygne');
     const bg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
-    expect(bg).toBe('rgb(23, 25, 31)');
+    expect(bg).toBe('rgb(20, 27, 24)');
     const text = await page.evaluate(() => getComputedStyle(document.body).color);
-    expect(text).toBe('rgb(236, 235, 231)');
+    expect(text).toBe('rgb(234, 240, 236)');
     const surface = await page.getByRole('region', { name: 'Détail de la réunion' }).evaluate((el) => getComputedStyle(el).backgroundColor);
-    expect(surface).toBe('rgb(30, 33, 41)');
+    expect(surface).toBe('rgb(26, 35, 31)');
   });
 
   test('clair par défaut', async ({ browser }) => {
     const ctx = await browser.newContext({ colorScheme: 'light' });
     const page = await ctx.newPage();
     await page.goto(test.info().project.use.baseURL + '/#/meetings');
-    await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(247, 246, 243)');
+    await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(251, 252, 249)');
     await ctx.close();
   });
 });

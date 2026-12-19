@@ -181,8 +181,8 @@ test.describe('dark appearance', () => {
     await expect(page.getByRole('option', { name: 'Titre 1' })).toBeVisible();
     const tip = page.locator('.cm-tooltip');
     // The app's dark surface, not CodeMirror's default light one (rgb(245, 245, 245)).
-    await expect(tip).toHaveCSS('background-color', 'rgb(30, 33, 41)');
-    await expect(tip.locator('li[aria-selected]')).toHaveCSS('color', 'rgb(236, 235, 231)');
+    await expect(tip).toHaveCSS('background-color', 'rgb(26, 35, 31)');
+    await expect(tip.locator('li[aria-selected]')).toHaveCSS('color', 'rgb(234, 240, 236)');
     await page.emulateMedia({ reducedMotion: 'reduce', colorScheme: 'dark' });
     await page.addStyleTag({ content: '.shell::before { display: none !important; }' });
     const { violations } = await new AxeBuilder({ page })

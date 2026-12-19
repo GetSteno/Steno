@@ -1,19 +1,17 @@
-// Sténo's logo and the app icons (`profile.app_icon`). The logo is a pen nib drawn as a line with a
-// sound wave in its middle (after assets/logo.jpg). `Logo.svelte` draws it, and
-// `app/ui/scripts/app-icons.mjs` renders each icon to `app/src-tauri/icons/variants/<id>.png`, the
-// images the app puts in the Dock (macOS) or on its windows (Linux). The ids match `APP_ICONS` in
+// App logo and icon variants (`profile.app_icon`). The mark is two open pages framing a
+// fountain-pen nib in negative space. `Logo.svelte` draws it, and `app/ui/scripts/app-icons.mjs`
+// renders each variant to `app/src-tauri/icons/variants/<id>.png`, the images the app puts in the
+// Dock (macOS) or on its windows (Linux). The ids match `APP_ICONS` in
 // `crates/steno-core/src/settings/mod.rs`. Erasable TypeScript only: the script imports this file
 // with Node's type stripping.
 
-/** The nib, in a 100 × 100 box: outline, slit, breather hole, wave. */
-export const NIB_PATHS = [
-  'M50 20.4 L68.5 51.8 C64 58 59.5 68 59.5 79.7 L40.5 79.7 C40.5 68 36 58 31.5 51.8 Z',
-  'M50 20.4 V47.9 M50 52.6 V69.4',
-  'M38.5 48.4 V53.8 M41.8 43.7 V58.5 M45.2 38 V64.2 M54.8 38 V64.2 M58.2 43.7 V58.5 M61.5 48.4 V53.8',
-] as const;
-export const NIB_HOLE = { cx: 50, cy: 50.25, r: 2.35 } as const;
-/** Stroke width of the nib on an icon tile, in the 100 × 100 box. */
-export const TILE_STROKE = 1.4;
+/** The mark, in a 100 × 100 box: left page/petal, right page/petal, and nib slit + breather hole. */
+export const MARK_LEFT =
+  'M19.5 19.5 C34.5 20.5 44.8 28.4 48.4 39.6 C47 47.2 43.4 55.4 39.5 63 C42.8 68 45.2 73.5 45.8 80.5 C30.2 80.2 19.5 70.6 19.5 55 Z';
+export const MARK_RIGHT =
+  'M80.5 19.5 C65.5 20.5 55.2 28.4 51.6 39.6 C53 47.2 56.6 55.4 60.5 63 C57.2 68 54.8 73.5 54.2 80.5 C69.8 80.2 80.5 70.6 80.5 55 Z';
+export const MARK_CENTER =
+  'M49.55 41.8 L50.45 41.8 L51.0 60.4 A2.65 2.65 0 1 1 49.0 60.4 Z';
 
 export type AppIcon =
   | 'classic' | 'paper' | 'ocean' | 'lagoon' | 'forest' | 'olive' | 'sand' | 'terracotta' | 'peony' | 'dusk'
@@ -29,16 +27,18 @@ export interface AppIconStyle {
   /** Tile gradient, top to bottom. */
   top: string;
   bottom: string;
-  /** Colour of the nib: 4.5:1 or more against every part of the tile (`app-icons.test.ts`). */
+  /** Primary mark colour: 4.5:1 or more against every part of the tile (`app-icons.test.ts`). */
   stroke: string;
+  /** Optional subtle second tone for the right petal (also 4.5:1 or more against the tile). */
+  stroke2?: string;
   /** Hairline around a light tile, so it keeps its shape on a light Dock or desktop. */
   edge?: string;
 }
 
 /** Each icon, the app bundle's own first. */
 export const APP_ICONS: readonly AppIconStyle[] = [
-  { id: 'classic', label: 'Sténo', top: '#2b3140', bottom: '#1c202b', stroke: '#f1f0ec' },
-  { id: 'paper', label: 'Papier', top: '#fbf9f4', bottom: '#e9e5db', stroke: '#1f2433', edge: '#cfc9bc' },
+  { id: 'classic', label: 'Sténo', top: '#f4f7f2', bottom: '#dde8df', stroke: '#135842', stroke2: '#1d7055', edge: '#c6d6ca' },
+  { id: 'paper', label: 'Papier', top: '#f3e6cc', bottom: '#d8c39e', stroke: '#1f2433', edge: '#cbb690' },
   { id: 'ocean', label: 'Océan', top: '#1f6396', bottom: '#103e66', stroke: '#f1f0ec' },
   { id: 'lagoon', label: 'Lagon', top: '#167370', bottom: '#0b4847', stroke: '#f1f0ec' },
   { id: 'forest', label: 'Forêt', top: '#2c7a32', bottom: '#14481a', stroke: '#f1f0ec' },
