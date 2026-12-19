@@ -451,6 +451,52 @@
       "outputs": []
     }
   ],
+  "Backlink": [
+    {
+      "confidential": false,
+      "memo_id": 4,
+      "snippet": "Revoir le Point budget avec Inès",
+      "title": "Suivi Cygne",
+      "updated_at": "2026-03-02T09:00:00+01:00"
+    },
+    {
+      "confidential": true,
+      "memo_id": 4,
+      "snippet": "",
+      "title": "Note confidentielle",
+      "updated_at": "2026-03-02T09:00:00+01:00"
+    }
+  ],
+  "BacklinkPage": [
+    {
+      "backlinks": [
+        {
+          "confidential": false,
+          "memo_id": 4,
+          "snippet": "Revoir le Point budget avec Inès",
+          "title": "Suivi Cygne",
+          "updated_at": "2026-03-02T09:00:00+01:00"
+        },
+        {
+          "confidential": true,
+          "memo_id": 4,
+          "snippet": "",
+          "title": "Note confidentielle",
+          "updated_at": "2026-03-02T09:00:00+01:00"
+        }
+      ],
+      "next": {
+        "id": 1,
+        "updated_at": "2026-03-02T09:00:00+01:00"
+      },
+      "total": 3
+    },
+    {
+      "backlinks": [],
+      "next": null,
+      "total": 0
+    }
+  ],
   "BulkOutcome<number>": [
     {
       "deleted": [
@@ -709,6 +755,7 @@
     {
       "change": "meta",
       "id": 1,
+      "links_changed": false,
       "memo": {
         "confidential": true,
         "created_at": "2026-03-02T09:00:00+01:00",
@@ -729,6 +776,7 @@
     {
       "change": "body",
       "id": 1,
+      "links_changed": true,
       "memo": {
         "confidential": true,
         "created_at": "2026-03-02T09:00:00+01:00",
@@ -749,12 +797,14 @@
     {
       "change": "deleted",
       "id": 1,
+      "links_changed": false,
       "memo": null,
       "write_id": null
     },
     {
       "change": "meta",
       "id": null,
+      "links_changed": false,
       "memo": null,
       "write_id": null
     }
@@ -1948,6 +1998,7 @@
     {
       "change": "body",
       "id": 1,
+      "links_changed": false,
       "memo": {
         "confidential": true,
         "created_at": "2026-03-02T09:00:00+01:00",
@@ -1968,6 +2019,7 @@
     {
       "change": "meta",
       "id": null,
+      "links_changed": false,
       "memo": null,
       "write_id": null
     }

@@ -14,7 +14,7 @@ import type {
   AgentCapabilities, LocalModelStatus, ImportOutcome, OpenedMeetingFile, SharePreview, BulkOutcome,
   ProjectFilePreview, ProjectFileExport, ProjectImportOutcome, MergeOutcome,
   ShareSelection, SelectionShare, SelectionArchive, SavedSelectionArchive, ArchivePreview, ArchiveImportOutcome, Extract,
-  RecordingImport, RecordingPreview, TranscriptPreview, TranscriptImported, TranscriptBatchPreview, TranscriptBatchOutcome, Chapter, ExtractSuggestion, TagCount, Person, PersonSummary, Memo, MemoFilter, MemoPage, MemoSummary, MemosChanged, LinkKind, LinkTarget, LinkRef, ResolvedLink,
+  RecordingImport, RecordingPreview, TranscriptPreview, TranscriptImported, TranscriptBatchPreview, TranscriptBatchOutcome, Chapter, ExtractSuggestion, TagCount, Person, PersonSummary, Memo, MemoFilter, MemoPage, MemoSummary, MemosChanged, MemoCursor, LinkKind, LinkTarget, LinkRef, ResolvedLink, BacklinkPage,
 } from './types';
 import { normalizeLiveState, normalizeSettings } from './listening';
 import { ApiError, apiError } from './errors';
@@ -154,7 +154,7 @@ export function httpBackend(base = '', token = httpToken()): Backend {
       if (subs.get(name)?.size) backend.invoke(cmd).then((s) => dispatch(name, s)).catch(() => {});
     }
     dispatch('steno://meetings', null);
-    if (subs.get('steno://memos')?.size) dispatch('steno://memos', { id: null, change: 'meta', memo: null, write_id: null } satisfies MemosChanged);
+    if (subs.get('steno://memos')?.size) dispatch('steno://memos', { id: null, change: 'meta', memo: null, write_id: null, links_changed: false } satisfies MemosChanged);
     reconnectHooks.forEach((cb) => {
       try {
         cb();
@@ -432,6 +432,11 @@ export const api = {
   resolveLinks: (links: LinkRef[]) => call<ResolvedLink[]>('resolve_links', { links }),
   /** The note as Markdown. */
   exportMemo: (id: number) => call<string>('export_memo', { id }),
+  /**
+   * The notes that cite a note, a meeting (its actions, decisions and extracts too), a person (merged spellings too),
+   * a project or an extract (« Cité dans », #1094): 20 by default, 100 at most; `next` is the `cursor` of the next page.
+   */
+  listBacklinks: (q: { kind: LinkKind; target: string; limit?: number; cursor?: MemoCursor }) => call<BacklinkPage>('list_backlinks', q),
   /** A person's page (#1035): their meetings, open actions and decisions; null when no meeting holds that name. */
   getPerson: (key: string) => call<Person | null>('get_person', { key }),
   /** The people whose name contains `query`, most recently met first (at most 20). */

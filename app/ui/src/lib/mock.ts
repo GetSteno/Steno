@@ -13,8 +13,10 @@ import type {
   LeftOutMeeting, ProjectFileExport, ProjectFilePreview, ProjectImportOutcome, MergeCandidate, MergeOutcome,
   ArchiveFileOutcome, ArchiveFilePreview, ArchiveImportOutcome, ArchivePreview, SelectionArchive, SelectionShare, Extract,
   RecordingImport, RecordingPreview, TranscriptPreview, TranscriptImported, TranscriptBatchPreview, TranscriptBatchItem, TranscriptBatchOutcome, MeetingOrigin, Chapter, ExtractSuggestion, Person, PersonRef, PersonSummary, TagCount,
-  LinkKind, LinkRef, LinkTarget, ResolvedLink,
+  LinkKind, LinkRef, LinkTarget, ResolvedLink, Backlink, BacklinkPage, MemoCursor,
 } from './types';
+import type { ScannedReference } from './references';
+import { backlinkSnippet } from './backlinks';
 import type { PersonRole } from './people';
 import {
   LIVE_SCRIPT, TEAMS_TITLE, defaultSettings, iso, nextIds, seedAgents, seedAudioDevices, seedConnectors,
@@ -106,7 +108,7 @@ const BANNED_VARIANTS: Record<string, string> = {
 };
 
 /** `steno://memos` when several notes changed at once (a project change): the lists read again. */
-const MANY_MEMOS: MemosChanged = { id: null, change: 'meta', memo: null, write_id: null };
+const MANY_MEMOS: MemosChanged = { id: null, change: 'meta', memo: null, write_id: null, links_changed: false };
 
 export function createMockBackend(): Backend {
   const listeners = new Map<string, Set<(p: unknown) => void>>();
@@ -1992,6 +1994,32 @@ export function createMockBackend(): Backend {
     return `cette note cite du contenu confidentiel : ${shown.join(', ')}`;
   };
 
+  /** The `kind/target` of every reference a body holds (`memo_links`): a small scan of `[label](steno:…)`, as `mayCiteSecret`. */
+  const citedKeys = (body: string) => new Set([...body.matchAll(/\[(?:\\.|[^\]\\])*\]\(steno:([a-z]+)\/([^)\s]+)\)/g)].map((m) => `${m[1]}/${m[2]}`));
+  /**
+   * What « Cité dans » gathers for `target`, as the core (`list_backlinks`): a note's citers but itself; a meeting's,
+   * its actions', decisions' and current extracts'; a person's under any spelling merged into them; anything else's.
+   */
+  const backlinkScope = (target: LinkRef): ((r: LinkRef, m: Memo) => boolean) => {
+    switch (target.kind) {
+      case 'note':
+        return (r, m) => r.kind === 'note' && r.target === target.target && m.id !== Number(target.target);
+      case 'meeting': {
+        const held = new Set(extracts.filter((x) => x.meeting_id === target.target).map((x) => String(x.id)));
+        return (r) =>
+          (r.kind === 'meeting' && r.target === target.target) ||
+          ((r.kind === 'action' || r.kind === 'decision') && r.target.startsWith(`${target.target}/`)) ||
+          (r.kind === 'extract' && held.has(r.target));
+      }
+      case 'person': {
+        const person = personRoot(personKey(target.target));
+        return (r) => r.kind === 'person' && person !== '' && personRoot(personKey(r.target)) === person;
+      }
+      default:
+        return (r) => r.kind === target.kind && r.target === target.target;
+    }
+  };
+
   const handlers: Record<string, (a: Args) => unknown> = {
     list_memos: (a) => {
       const f = (a.filter ?? {}) as MemoFilter;
@@ -2042,7 +2070,7 @@ export function createMockBackend(): Backend {
       memoLinks.set(id, { body, rows });
       // As the core: a confidential note flags the notes that already cited its id (typed ahead).
       const flagged = m.confidential ? spread() : [];
-      emit('steno://memos', { id: m.id, change: 'body', memo: summaryOf(m), write_id: typeof a.writeId === 'number' ? a.writeId : null });
+      emit('steno://memos', { id: m.id, change: 'body', memo: summaryOf(m), write_id: typeof a.writeId === 'number' ? a.writeId : null, links_changed: citedKeys(body).size > 0 });
       if (flagged.some((f) => f !== id)) emit('steno://memos', MANY_MEMOS);
       return clone(m);
     },
@@ -2080,6 +2108,9 @@ export function createMockBackend(): Backend {
         }
         confidential = Boolean(a.confidential);
       }
+      // As the core: what the note cites changed (a reference added or removed).
+      const [was, now] = bodyChanged ? [citedKeys(m.body), citedKeys(body)] : [new Set<string>(), new Set<string>()];
+      const citesChanged = was.size !== now.size || [...now].some((k) => !was.has(k));
       Object.assign(m, { title, body, project_id, confidential });
       memoLinks.set(m.id, { body, rows });
       const becameSecret = (!before.confidential && confidential) || (!before.secret && (confidential || projectConfidential(project_id)));
@@ -2088,7 +2119,10 @@ export function createMockBackend(): Backend {
       if (changed) {
         // One revision more than the one the change was made on, whatever the spread raised (as the core).
         Object.assign(m, { updated_at: iso(new Date()), revision: before.revision + 1 });
-        emit('steno://memos', { id: m.id, change: bodyChanged ? 'body' : 'meta', memo: summaryOf(m), write_id: typeof a.writeId === 'number' ? a.writeId : null });
+        emit('steno://memos', {
+          id: m.id, change: bodyChanged ? 'body' : 'meta', memo: summaryOf(m), write_id: typeof a.writeId === 'number' ? a.writeId : null,
+          links_changed: citesChanged,
+        });
       }
       if (flagged.some((f) => f !== m.id)) emit('steno://memos', MANY_MEMOS);
       return summaryOf(m);
@@ -2098,7 +2132,7 @@ export function createMockBackend(): Backend {
       memos = memos.filter((x) => x !== m);
       memoLinks.delete(m.id);
       searchIndex.delete(m.id);
-      emit('steno://memos', { id: m.id, change: 'deleted', memo: null, write_id: null });
+      emit('steno://memos', { id: m.id, change: 'deleted', memo: null, write_id: null, links_changed: false });
       return null;
     },
     set_memo_tags: (a) => {
@@ -2109,7 +2143,7 @@ export function createMockBackend(): Backend {
       m.tags = sortTags(tags.map(memoSpelled));
       m.updated_at = iso(new Date());
       m.revision++;
-      emit('steno://memos', { id: m.id, change: 'meta', memo: summaryOf(m), write_id: null });
+      emit('steno://memos', { id: m.id, change: 'meta', memo: summaryOf(m), write_id: null, links_changed: false });
       return clone(m.tags);
     },
     find_link_targets: (a) => clone(findLinkTargets(a)),
@@ -2125,6 +2159,38 @@ export function createMockBackend(): Backend {
       }
       if (links.length > MAX_RESOLVED_LINKS) throw `trop de références à la fois (${MAX_RESOLVED_LINKS} au plus)`;
       return clone(links.map((r) => resolveLink(r as LinkRef)));
+    },
+    list_backlinks: async (a): Promise<BacklinkPage> => {
+      // Read here, not at the top: `./references` imports `./extracts`, which imports `./api`, which imports this module.
+      const { formatAddress, parseAddress, scanReferences } = await import('./references');
+      const ref = { kind: a.kind as LinkKind, target: typeof a.target === 'string' ? a.target : '' };
+      const parsed = parseAddress(formatAddress(ref));
+      if (!parsed || parsed.kind !== ref.kind || parsed.target !== ref.target) throw 'Référence invalide.';
+      const limit = Math.min(Math.max(typeof a.limit === 'number' ? a.limit : 20, 1), 100);
+      const cites = backlinkScope(ref);
+      // Each citing note with the reference of the scope the core would pick (the least `kind/target`).
+      const found: { m: Memo; r: ScannedReference }[] = [];
+      for (const m of memos) {
+        let best: ScannedReference | null = null;
+        for (const r of scanReferences(m.body)) {
+          if (!cites(r.ref, m)) continue;
+          if (!best || `${r.ref.kind}\u001f${r.ref.target}` < `${best.ref.kind}\u001f${best.ref.target}`) best = r;
+        }
+        if (best) found.push({ m, r: best });
+      }
+      found.sort((x, y) => Date.parse(y.m.updated_at) - Date.parse(x.m.updated_at) || y.m.id - x.m.id);
+      const after = a.cursor as MemoCursor | undefined;
+      const kept = new Set(afterCursor(found.map((f) => f.m), after));
+      const rest = found.filter((f) => kept.has(f.m));
+      const page = rest.slice(0, limit);
+      const last = page[page.length - 1];
+      const en = settings.profile.language === 'en';
+      const backlinks: Backlink[] = page.map(({ m, r }) => {
+        const first = summaryOf(m).first_line.trim();
+        const title = m.confidential && !m.title.trim() ? (en ? 'Confidential note' : 'Note confidentielle') : m.title.trim() || first || datedNoteTitle(m.created_at, en);
+        return { memo_id: m.id, title, confidential: m.confidential, updated_at: m.updated_at, snippet: m.confidential ? '' : backlinkSnippet(m.body, r) };
+      });
+      return { backlinks, next: rest.length > limit && last ? { updated_at: last.m.updated_at, id: last.m.id } : null, total: found.length };
     },
     export_memo: (a) => {
       const m = findMemo(a.id);

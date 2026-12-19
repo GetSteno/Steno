@@ -363,6 +363,12 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
   text, struck through, and a new meeting, planned or imported, never takes its address. "Update
   titles" in the note's menu rewrites the labels to the current titles; nothing else ever rewrites
   them.
+  "Cited in" lists the notes that cite what you are looking at, most recently changed first, with
+  the line that cites it: at the bottom of a note, under a meeting's summary (notes citing the
+  meeting, its actions, decisions or extracts), on a person's page (under every spelling merged into
+  them) and in a project's Notes tab; each extract of a meeting shows how many notes cite it. A
+  confidential note is listed by its title only. The list stays on this computer: neither `steno
+  mcp` nor the agent sees it.
 - **Sténo in your agent**: a skill and the MCP server installed in one click in Claude Code,
   Codex… ("*rewrite yesterday's summary as a client email*", "*what are my open actions?*",
   "*where does project Cygne stand?*", "*stick to project Cygne*").

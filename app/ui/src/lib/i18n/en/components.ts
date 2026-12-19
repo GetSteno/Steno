@@ -527,5 +527,10 @@ const en: Record<string, string> = {
   'Voir dans la transcription : {text}': 'Show in the transcript: {text}',
   'Écouter le passage': 'Play the passage',
   'Écouter le passage : {text}': 'Play the passage: {text}',
+  // « Cité dans » (#1094)
+  'Cité dans': 'Cited in',
+  'Cité dans {n} note': 'Cited in {n} note',
+  'Cité dans {n} notes': 'Cited in {n} notes',
+  'Afficher plus': 'Show more',
 };
 export default en;

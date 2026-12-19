@@ -103,26 +103,26 @@ impl Core {
         if title.is_empty() && body.trim().is_empty() {
             bail!("la note est vide");
         }
-        let (memo, flagged_others) = self.inner.db.insert_memo_flagging(&NewMemo {
+        let inserted = self.inner.db.insert_memo_flagging(&NewMemo {
             title: &title,
             body: &body,
             project_id: input.project_id.flatten(),
             confidential: input.confidential.unwrap_or(false),
             source: "typed",
         })?;
-        self.emit_memo(memo.id, MemoChangeKind::Body, write_id);
-        if flagged_others {
+        self.emit_memo(inserted.memo.id, MemoChangeKind::Body, write_id, inserted.cites);
+        if inserted.flagged_others {
             self.inner.emit(CoreEvent::Memos(MemosChanged::many()));
         }
-        Ok(memo)
+        Ok(inserted.memo)
     }
 
     /// Tells the lists that the note `id` changed (`steno://memos`), with its summary as stored
-    /// now and the writer's `write_id`; that several notes did if it cannot be read (deleted
-    /// meanwhile).
-    fn emit_memo(&self, id: i64, change: MemoChangeKind, write_id: Option<i64>) {
+    /// now, the writer's `write_id` and whether what it cites changed; that several notes did if
+    /// it cannot be read (deleted meanwhile).
+    fn emit_memo(&self, id: i64, change: MemoChangeKind, write_id: Option<i64>, links_changed: bool) {
         let changed = match self.inner.db.memo_summary(id) {
-            Ok(Some(memo)) => MemosChanged { write_id, ..MemosChanged::one(memo, change) },
+            Ok(Some(memo)) => MemosChanged { write_id, links_changed, ..MemosChanged::one(memo, change) },
             Ok(None) => MemosChanged::many(),
             Err(e) => {
                 tracing::warn!("cannot read note {id} for steno://memos: {e:#}");
@@ -167,7 +167,8 @@ impl Core {
         let (summary, write) = self.inner.db.update_memo(id, &change)?;
         if write.changed {
             let kind = if write.body_changed { MemoChangeKind::Body } else { MemoChangeKind::Meta };
-            self.inner.emit(CoreEvent::Memos(MemosChanged { write_id, ..MemosChanged::one(summary.clone(), kind) }));
+            let links_changed = write.links_changed;
+            self.inner.emit(CoreEvent::Memos(MemosChanged { write_id, links_changed, ..MemosChanged::one(summary.clone(), kind) }));
         }
         if write.flagged_others {
             self.inner.emit(CoreEvent::Memos(MemosChanged::many()));
@@ -201,7 +202,7 @@ impl Core {
     pub fn set_memo_tags(&self, id: i64, tags: &[String]) -> Result<Vec<String>> {
         let tags = inbound::tags::checked_memo(tags)?;
         let saved = self.inner.db.set_memo_tags(id, &tags)?;
-        self.emit_memo(id, MemoChangeKind::Meta, None);
+        self.emit_memo(id, MemoChangeKind::Meta, None, false);
         Ok(saved)
     }
 

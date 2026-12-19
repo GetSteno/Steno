@@ -580,7 +580,10 @@ fn each_write_says_what_changed() {
     assert!(memo_events(&mut rx).is_empty(), "no-op update");
 
     core.delete_memo(m.id).unwrap();
-    assert_eq!(memo_events(&mut rx), [MemosChanged { id: Some(m.id), change: MemoChangeKind::Deleted, memo: None, write_id: None }]);
+    assert_eq!(
+        memo_events(&mut rx),
+        [MemosChanged { id: Some(m.id), change: MemoChangeKind::Deleted, memo: None, write_id: None, links_changed: false }]
+    );
 }
 
 #[test]
@@ -595,7 +598,36 @@ fn a_save_that_flags_other_notes_also_says_many() {
         .update_memo(b.id, MemoInput { body: Some(format!("Voir [Salaires](steno:note/{})", secret.id)), ..Default::default() })
         .unwrap();
     assert!(up.confidential && core.memo(a.id).unwrap().confidential);
-    assert_eq!(memo_events(&mut rx), [MemosChanged::one(up, MemoChangeKind::Body), MemosChanged::many()]);
+    assert_eq!(
+        memo_events(&mut rx),
+        [MemosChanged { links_changed: true, ..MemosChanged::one(up, MemoChangeKind::Body) }, MemosChanged::many()]
+    );
+}
+
+/// `links_changed` says when what a note cites changed (#1094): a « Cité dans » list reads again
+/// then, never at a save that only changes the text around the references.
+#[test]
+fn a_write_says_when_what_the_note_cites_changed() {
+    let core = core();
+    let target = core.create_memo(input("Plan", "Trois écrans")).unwrap();
+    let mut rx = core.subscribe();
+    let links_changed =
+        |rx: &mut tokio::sync::broadcast::Receiver<CoreEvent>| -> Vec<bool> { memo_events(rx).iter().map(|e| e.links_changed).collect() };
+    let cite = format!("[Plan](steno:note/{})", target.id);
+    let m = core.create_memo(input("Suivi", &format!("Voir {cite}"))).unwrap();
+    assert_eq!(links_changed(&mut rx), [true], "a new note that cites");
+    core.create_memo(input("Autre", "Rien")).unwrap();
+    assert_eq!(links_changed(&mut rx), [false], "a new note that cites nothing");
+    core.update_memo(m.id, MemoInput { body: Some(format!("Revoir {cite} demain")), ..Default::default() }).unwrap();
+    assert_eq!(links_changed(&mut rx), [false], "the text around the reference");
+    core.update_memo(m.id, MemoInput { title: Some("Suivi 2".into()), ..Default::default() }).unwrap();
+    assert_eq!(links_changed(&mut rx), [false], "the title");
+    core.update_memo(m.id, MemoInput { body: Some(format!("{cite} et [Cygne](steno:project/7)")), ..Default::default() }).unwrap();
+    assert_eq!(links_changed(&mut rx), [true], "a reference added");
+    core.update_memo(m.id, MemoInput { body: Some("Plus rien".into()), ..Default::default() }).unwrap();
+    assert_eq!(links_changed(&mut rx), [true], "references removed");
+    core.set_memo_tags(m.id, &["Budget".to_string()]).unwrap();
+    assert_eq!(links_changed(&mut rx), [false], "tags");
 }
 
 #[test]

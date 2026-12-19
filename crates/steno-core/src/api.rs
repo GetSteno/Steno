@@ -3,7 +3,9 @@
 //! tests e2e et du développement sans Tauri). L'app Tauri expose les mêmes commandes, typées.
 
 use crate::core::{Core, MemoInput};
-use crate::model::{ActionFilter, LinkKind, LinkRef, MeetingFilter, MemoFilter, Repo, RequestScope, TestAgentResult, WakeDetect, WakeText};
+use crate::model::{
+    ActionFilter, LinkKind, LinkRef, MeetingFilter, MemoCursor, MemoFilter, Repo, RequestScope, TestAgentResult, WakeDetect, WakeText,
+};
 use crate::settings::Settings;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -41,6 +43,7 @@ pub const COMMANDS: &[&str] = &[
     "set_memo_tags",
     "find_link_targets",
     "resolve_links",
+    "list_backlinks",
     "get_person",
     "find_people",
     "merge_people",
@@ -446,6 +449,10 @@ async fn run(core: &Core, cmd: &str, args: Value) -> Result<Value, ApiError> {
             let links: Vec<LinkRef> = crate::inbound::list::bounded(v, 500)
                 .map_err(|m: serde_json::Error| ApiError::InvalidArgument(format!("argument « links » invalide : {m}")))?;
             ok(core.resolve_links(&links).map_err(e)?)
+        }
+        "list_backlinks" => {
+            let link = LinkRef { kind: a.get("kind")?, target: a.s("target")? };
+            ok(core.list_backlinks(&link, a.opt("limit")?, a.opt::<MemoCursor>("cursor")?.as_ref()).map_err(e)?)
         }
         "get_person" => ok(core.person(&a.s("key")?).map_err(e)?),
         "find_people" => ok(core.find_people(&a.s("query")?).map_err(e)?),
@@ -981,6 +988,31 @@ mod tests {
         assert!(err.to_string().contains("trop de références à la fois"), "{err}");
         let ok: Vec<Value> = (0..500).map(|i| json!({ "kind": "note", "target": (i + 1).to_string() })).collect();
         assert_eq!(dispatch(&core, "resolve_links", json!({ "links": ok })).await.unwrap().as_array().map(Vec::len), Some(500));
+    }
+
+    /// `list_backlinks` pages with the `next` it gave as `cursor`, and refuses an invalid target.
+    #[tokio::test]
+    async fn list_backlinks_pages_with_its_cursor() {
+        let core = Core::new(crate::Db::open_in_memory().unwrap(), Default::default()).unwrap();
+        let plan = dispatch(&core, "create_memo", json!({ "title": "Plan", "body": "Trois écrans" })).await.unwrap();
+        for i in 0..3 {
+            let body = format!("Voir [Plan](steno:note/{})", plan["id"]);
+            dispatch(&core, "create_memo", json!({ "title": format!("Suivi {i}"), "body": body })).await.unwrap();
+        }
+        let target = plan["id"].to_string();
+        let first = dispatch(&core, "list_backlinks", json!({ "kind": "note", "target": target, "limit": 2 })).await.unwrap();
+        assert_eq!((first["total"].clone(), first["backlinks"].as_array().map(Vec::len)), (json!(3), Some(2)));
+        assert_eq!(
+            (first["backlinks"][0]["title"].clone(), first["backlinks"][0]["snippet"].clone()),
+            (json!("Suivi 2"), json!("Voir Plan"))
+        );
+        let next = first["next"].clone();
+        let rest =
+            dispatch(&core, "list_backlinks", json!({ "kind": "note", "target": target, "limit": 2, "cursor": next })).await.unwrap();
+        assert_eq!(rest["backlinks"][0]["title"], "Suivi 0");
+        assert_eq!(rest["next"], Value::Null);
+        let err = dispatch(&core, "list_backlinks", json!({ "kind": "note", "target": "x" })).await.unwrap_err();
+        assert!(err.to_string().contains("référence invalide"), "{err}");
     }
 
     /// A note's `projectId`: absent leaves the project, `null` takes the note out of it.

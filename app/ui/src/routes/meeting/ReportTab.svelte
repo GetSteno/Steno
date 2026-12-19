@@ -12,6 +12,7 @@
   import { reportLang } from '../../lib/contentLang.svelte';
   import Markdown from '../../lib/components/Markdown.svelte';
   import Icon from '../../lib/components/Icon.svelte';
+  import Backlinks from '../../lib/components/Backlinks.svelte';
   import AgentLogo from '../../lib/components/AgentLogo.svelte';
   import SourceLinks from '../../lib/components/SourceLinks.svelte';
   import { decisionItems, hasSource, matchDecisions } from '../../lib/sources';
@@ -616,9 +617,11 @@
       </section>
     {/if}
   {/if}
+  <div class="cited"><Backlinks kind="meeting" target={m.id} level={3} /></div>
 </div>
 
 <style>
+  .cited { margin-top: 22px; }
   .wrap { padding: 0 32px 56px; max-width: calc(72ch + 64px); font-size: var(--fs-body); }
   .toolbar {
     /* Wraps when the transcript panel leaves the document narrow. */

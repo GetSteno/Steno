@@ -601,6 +601,7 @@ pub fn run() {
             commands::set_memo_tags,
             commands::find_link_targets,
             commands::resolve_links,
+            commands::list_backlinks,
             commands::tag_meetings,
             commands::list_tags,
             commands::get_person,

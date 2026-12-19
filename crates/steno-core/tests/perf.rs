@@ -724,3 +724,83 @@ fn fifty_thousand_notes_stay_fast() {
         core.update_memo(id, MemoInput { confidential: Some(true), ..Default::default() }).unwrap()
     });
 }
+
+// ------------------------------------------------------------------ « Cité dans » (#1094)
+
+/// « Cité dans » reads a page of citing notes from the `(kind, target)` index, and only the bodies
+/// of that page, around their reference, in the database: a project cited by 5,000 notes of 4 KB
+/// and 20 of 1 MiB (the most recent, cited at their end), a meeting whose 1,000 actions are each
+/// cited, and a person cited under three merged spellings.
+#[test]
+#[ignore]
+fn backlinks_of_a_project_a_meeting_and_a_person() {
+    use steno_core::core::{Core, MemoInput};
+    use steno_core::model::{LinkKind, LinkRef, NewAction};
+    let dir = tempfile::tempdir().unwrap();
+    let core = Core::new(Db::open(&dir.path().join("perf.db")).unwrap(), Default::default()).unwrap();
+    let project = core.create_project("Cygne").unwrap().project.id;
+    let meeting = "2026-03-12-1000-point-budget";
+    core.db()
+        .insert_meeting(&Meeting {
+            id: meeting.into(),
+            title: Some("Point budget".into()),
+            title_source: None,
+            started_at: "2026-03-12T10:00:00+01:00".into(),
+            ended_at: None,
+            status: "done".into(),
+            confidential: false,
+            agent_provider: None,
+            agent_session_id: None,
+            correlation: None,
+            call_app: None,
+            project_id: None,
+        })
+        .unwrap();
+    let spellings = ["Inès Garnier", "Inès G", "I Garnier"];
+    let mut actions: Vec<NewAction> = (0..1000).map(|i| NewAction { owner: None, text: format!("Relire le lot {i}"), due: None }).collect();
+    actions.extend(spellings.iter().map(|s| NewAction { owner: Some((*s).into()), text: "Prévenir".into(), due: None }));
+    core.db().replace_decisions_actions(meeting, &[], &actions).unwrap();
+    let action_ids: Vec<i64> = core.db().actions(meeting).unwrap().iter().map(|a| a.id).collect();
+    core.merge_people("ines garnier", "ines g").unwrap();
+    core.merge_people("ines garnier", "i garnier").unwrap();
+
+    let t = Instant::now();
+    let mut rng = Rng(7);
+    let create = |body: String| core.create_memo(MemoInput { body: Some(body), ..Default::default() }).unwrap().id;
+    for n in 0..5000usize {
+        let person = spellings[n % 3];
+        let mut body = format!(
+            "Point {n} : [Cygne](steno:project/{project}), [lot](steno:action/{meeting}/{}) et [{person}](steno:person/{}).\n",
+            action_ids[n % 1000],
+            person.replace(' ', "%20").replace('è', "%C3%A8"),
+        );
+        pad_with_words(&mut body, 4_000, &mut rng);
+        create(body);
+    }
+    for _ in 0..20 {
+        let mut body = String::new();
+        pad_with_words(&mut body, 1_040_000, &mut rng);
+        body.push_str(&format!("Enfin, voir [Cygne](steno:project/{project}).\n"));
+        create(body);
+    }
+    eprintln!("fill: {:?} (5,000 notes of 4 KB, 20 of 1 MiB)", t.elapsed());
+
+    let list = |kind: LinkKind, target: &str| core.list_backlinks(&LinkRef { kind, target: target.into() }, None, None).unwrap();
+    // About 80 ms on a recent Mac (20 bodies of 1 MiB searched by `instr`, about 4 ms each); a CI
+    // runner is about four times slower. The budget catches reading every citing body (5,020 of
+    // them), not noise.
+    let page = best_of("« Cité dans » of a project, first page (20 notes of 1 MiB)", 1_000, 3, || {
+        list(LinkKind::Project, &project.to_string())
+    });
+    assert_eq!((page.total, page.backlinks.len()), (5020, 20));
+    assert!(page.backlinks.iter().all(|b| b.snippet == "Enfin, voir Cygne."), "{:?}", page.backlinks[0].snippet);
+    let next = page.next.clone();
+    let second = best_of("« Cité dans » of a project, second page (4 KB notes)", 300, 3, || {
+        core.list_backlinks(&LinkRef { kind: LinkKind::Project, target: project.to_string() }, Some(100), next.as_ref()).unwrap()
+    });
+    assert_eq!(second.backlinks.len(), 100);
+    let page = best_of("« Cité dans » of a meeting with 1,000 cited actions", 300, 3, || list(LinkKind::Meeting, meeting));
+    assert_eq!(page.total, 5000);
+    let page = best_of("« Cité dans » of a person under three merged spellings", 300, 3, || list(LinkKind::Person, "ines garnier"));
+    assert_eq!(page.total, 5000);
+}

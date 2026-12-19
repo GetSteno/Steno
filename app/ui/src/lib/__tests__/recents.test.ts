@@ -72,7 +72,7 @@ describe('initRecentMemos', () => {
     expect(mocks.listMemoSummaries).toHaveBeenCalledWith({ limit: 6 });
 
     const saved = { ...memo(7, '2026-11-27T09:00:00Z'), title: 'Plan revu' };
-    emit({ id: 7, change: 'body', memo: saved, write_id: null });
+    emit({ id: 7, change: 'body', memo: saved, write_id: null, links_changed: false });
     await settle();
     expect(recents.memos[0].id).toBe(7);
     expect(recents.memos[0].title).toBe('Plan revu');
@@ -80,14 +80,14 @@ describe('initRecentMemos', () => {
     expect(mocks.listMemoSummaries).toHaveBeenCalledTimes(1);
 
     // A shown note deleted from a full list: the note that takes its place is not loaded.
-    emit({ id: 9, change: 'deleted', memo: null, write_id: null });
+    emit({ id: 9, change: 'deleted', memo: null, write_id: null, links_changed: false });
     await settle();
     expect(mocks.listMemoSummaries).toHaveBeenCalledTimes(2);
   });
 
   it('a new note joins a list shorter than 6 without a call', async () => {
     const recents = await start([memo(2, '2026-11-26T10:00:00Z'), memo(1, '2026-11-25T10:00:00Z')]);
-    emit({ id: 3, change: 'body', memo: memo(3, '2026-11-20T10:00:00Z'), write_id: null });
+    emit({ id: 3, change: 'body', memo: memo(3, '2026-11-20T10:00:00Z'), write_id: null, links_changed: false });
     await settle();
     expect(recents.memos.map((m) => m.id)).toEqual([2, 1, 3]);
     expect(mocks.listMemoSummaries).toHaveBeenCalledTimes(1);
@@ -96,7 +96,7 @@ describe('initRecentMemos', () => {
   it('several notes changed at once read the list again', async () => {
     const recents = await start([memo(1, '2026-11-25T10:00:00Z')]);
     mocks.listMemoSummaries.mockResolvedValue(page([memo(1, '2026-11-25T10:00:00Z'), memo(4, '2026-11-24T10:00:00Z')]));
-    emit({ id: null, change: 'meta', memo: null, write_id: null });
+    emit({ id: null, change: 'meta', memo: null, write_id: null, links_changed: false });
     await settle();
     expect(mocks.listMemoSummaries).toHaveBeenCalledTimes(2);
     expect(recents.memos.map((m) => m.id)).toEqual([1, 4]);
@@ -107,12 +107,12 @@ describe('initRecentMemos', () => {
     // A burst asks for the list again; the core reads it before the next save lands.
     let answer!: (p: MemoPage) => void;
     mocks.listMemoSummaries.mockReturnValueOnce(new Promise<MemoPage>((r) => (answer = r)));
-    emit({ id: null, change: 'meta', memo: null, write_id: null });
+    emit({ id: null, change: 'meta', memo: null, write_id: null, links_changed: false });
     await settle();
     expect(mocks.listMemoSummaries).toHaveBeenCalledTimes(2);
     // The save's event comes first and patches the row…
     const saved = { ...memo(1, '2026-11-26T11:00:00Z'), title: 'Plan revu' };
-    emit({ id: 1, change: 'body', memo: saved, write_id: null });
+    emit({ id: 1, change: 'body', memo: saved, write_id: null, links_changed: false });
     await settle();
     expect(recents.memos.map((m) => m.title)).toEqual(['Plan revu', 'n2']);
     // …then the late list, read before the save, lands: the saved row stays.

@@ -11,6 +11,7 @@
   import { extractLabel, extractMenu, extractRoute, extractTimes, sentenceSpeaker } from '../extracts';
   import Menu from './Menu.svelte';
   import Icon from './Icon.svelte';
+  import Backlinks from './Backlinks.svelte';
 
   let {
     extracts,
@@ -60,6 +61,7 @@
       {:else}
         <p class="faint small">{t('Ce passage n’est plus dans la transcription.')}</p>
       {/if}
+      <Backlinks kind="extract" target={String(e.id)} compact />
     </li>
   {/each}
 </ul>

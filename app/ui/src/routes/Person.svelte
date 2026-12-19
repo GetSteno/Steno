@@ -10,6 +10,7 @@
   import { dayLabel, debounce, longDate, shortDate, time } from '../lib/format';
   import { confirmDialog, toast, toastError } from '../lib/ui.svelte';
   import Icon from '../lib/components/Icon.svelte';
+  import Backlinks from '../lib/components/Backlinks.svelte';
   import { isOverdue } from '../lib/group';
   import { initial } from '../lib/components/speakers';
   import { PERSON_ROLE } from '../lib/people';
@@ -260,6 +261,8 @@
           <p class="faint small none">{t('Aucune décision dans ces réunions.')}</p>
         {/if}
       </section>
+
+      <Backlinks kind="person" target={person.key} />
 
       <p class="faint tiny about">
         {t('Réuni sur cet ordinateur à partir des invités du calendrier, des intervenants nommés et des responsables d’actions de vos réunions. Rien n’est envoyé, aucune IA n’est appelée.')}

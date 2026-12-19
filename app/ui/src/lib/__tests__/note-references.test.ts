@@ -503,15 +503,15 @@ describe('chips refresh', () => {
     await vi.advanceTimersByTimeAsync(200);
     expect(resolve).toHaveBeenCalledTimes(1);
     // The note's own body save.
-    emitMemos({ id: 1, change: 'body', memo: summary(1), write_id: null });
+    emitMemos({ id: 1, change: 'body', memo: summary(1), write_id: null, links_changed: false });
     await vi.advanceTimersByTimeAsync(200);
     expect(resolve).toHaveBeenCalledTimes(1);
     // Another note changed (it may be a cited one): the chips ask again.
-    emitMemos({ id: 2, change: 'meta', memo: summary(2), write_id: null });
+    emitMemos({ id: 2, change: 'meta', memo: summary(2), write_id: null, links_changed: false });
     await vi.advanceTimersByTimeAsync(200);
     expect(resolve).toHaveBeenCalledTimes(2);
     // Several notes changed at once.
-    emitMemos({ id: null, change: 'meta', memo: null, write_id: null });
+    emitMemos({ id: null, change: 'meta', memo: null, write_id: null, links_changed: false });
     await vi.advanceTimersByTimeAsync(200);
     expect(resolve).toHaveBeenCalledTimes(3);
     await unmount(c);

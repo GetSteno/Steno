@@ -20,7 +20,7 @@ const MAX_PERSON_CHARS: usize = 200;
 const MAX_FOUND: usize = 20;
 
 /// The key a name is compared by: lowercase, without accents, punctuation as spaces.
-fn name_key(name: &str) -> String {
+pub(super) fn name_key(name: &str) -> String {
     normalize(name)
 }
 
