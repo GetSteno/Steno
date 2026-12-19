@@ -41,6 +41,14 @@ pub const COMMANDS: &[&str] = &[
     "update_memo",
     "delete_memo",
     "set_memo_tags",
+    "list_memo_files",
+    "add_memo_file",
+    "add_memo_file_path",
+    "delete_memo_file",
+    "save_memo_file",
+    "open_memo_file",
+    "save_memo_archive",
+    "memo_files_usage",
     "find_link_targets",
     "resolve_links",
     "list_backlinks",
@@ -439,6 +447,20 @@ async fn run(core: &Core, cmd: &str, args: Value) -> Result<Value, ApiError> {
         "update_memo" => ok(core.update_memo_as(a.get("id")?, a.memo_input()?, a.opt("baseRevision")?, a.opt("writeId")?).map_err(e)?),
         "delete_memo" => ok(core.delete_memo(a.get("id")?).map_err(e)?),
         "set_memo_tags" => ok(core.set_memo_tags(a.get("id")?, &a.get::<Vec<String>>("tags")?).map_err(e)?),
+        "list_memo_files" => ok(core.list_memo_files(a.get("memoId")?).map_err(e)?),
+        "add_memo_file" => {
+            // Decoding, hashing, extracting the text and writing the file take a while: off the runtime.
+            let (c, memo_id, name, data) = (core.clone(), a.get("memoId")?, a.s("name")?, a.s("dataBase64")?);
+            ok(blocking(move || c.add_memo_file(memo_id, &name, &data)).await?.map_err(e)?)
+        }
+        "delete_memo_file" => {
+            let (c, id) = (core.clone(), a.get("id")?);
+            ok(blocking(move || c.delete_memo_file(id)).await?.map_err(e)?)
+        }
+        "memo_files_usage" => {
+            let c = core.clone();
+            ok(blocking(move || c.memo_files_usage()).await?.map_err(e)?)
+        }
         "find_link_targets" => {
             let kinds = a.opt::<Vec<LinkKind>>("kinds")?;
             ok(core.find_link_targets(&a.s("query")?, kinds.as_deref(), a.opt("projectId")?, a.opt("limit")?).map_err(e)?)
@@ -670,6 +692,10 @@ async fn run(core: &Core, cmd: &str, args: Value) -> Result<Value, ApiError> {
         // Save dialog, printing and showing the main window: app only (the web UI downloads
         // the file, calls `window.print()` or navigates by itself). An extract's audio is never
         // sent through the API (D-004): only the app's "Save as…" window writes it.
+        // Attachments: a dropped file's path, the "Save as…" window and the system's default app
+        // are the app's; the web UI uploads with `add_memo_file` and downloads from
+        // `/api/files/<id>`.
+        "add_memo_file_path" | "save_memo_file" | "open_memo_file" | "save_memo_archive" => ok(Value::Null),
         "save_export"
         | "save_meeting_file"
         | "save_selection_archive"

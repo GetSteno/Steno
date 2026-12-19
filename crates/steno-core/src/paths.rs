@@ -133,6 +133,17 @@ pub(crate) fn audio_dir() -> PathBuf {
     home().join("audio")
 }
 
+/// Files attached to notes (#1095), each named by the SHA-256 of its content.
+pub(crate) fn files_dir() -> PathBuf {
+    home().join("files")
+}
+
+/// Temporary copies of attached files opened in another app, one private folder each, removed
+/// when Sténo quits (and by the cleanup at its next start after a crash).
+pub(crate) fn opened_files_dir() -> PathBuf {
+    cache_dir().join("opened")
+}
+
 pub(crate) fn backups_dir() -> PathBuf {
     home().join("backups")
 }

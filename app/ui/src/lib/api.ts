@@ -14,7 +14,7 @@ import type {
   AgentCapabilities, LocalModelStatus, ImportOutcome, OpenedMeetingFile, SharePreview, BulkOutcome,
   ProjectFilePreview, ProjectFileExport, ProjectImportOutcome, MergeOutcome,
   ShareSelection, SelectionShare, SelectionArchive, SavedSelectionArchive, ArchivePreview, ArchiveImportOutcome, Extract,
-  RecordingImport, RecordingPreview, TranscriptPreview, TranscriptImported, TranscriptBatchPreview, TranscriptBatchOutcome, Chapter, ExtractSuggestion, TagCount, Person, PersonSummary, Memo, MemoFilter, MemoPage, MemoSummary, MemosChanged, MemoCursor, LinkKind, LinkTarget, LinkRef, ResolvedLink, BacklinkPage,
+  RecordingImport, RecordingPreview, TranscriptPreview, TranscriptImported, TranscriptBatchPreview, TranscriptBatchOutcome, Chapter, ExtractSuggestion, TagCount, Person, PersonSummary, Memo, MemoFile, MemoFilesUsage, MemoFilter, MemoPage, MemoSummary, MemosChanged, MemoCursor, LinkKind, LinkTarget, LinkRef, ResolvedLink, BacklinkPage,
 } from './types';
 import { normalizeLiveState, normalizeSettings } from './listening';
 import { ApiError, apiError } from './errors';
@@ -437,6 +437,22 @@ export const api = {
    * a project or an extract (« Cité dans », #1094): 20 by default, 100 at most; `next` is the `cursor` of the next page.
    */
   listBacklinks: (q: { kind: LinkKind; target: string; limit?: number; cursor?: MemoCursor }) => call<BacklinkPage>('list_backlinks', q),
+  /** The files attached to a note (#1095), in the order they were added. */
+  listMemoFiles: (memoId: number) => call<MemoFile[]>('list_memo_files', { memoId }),
+  /** Attaches a file (content in base64, 20 MB at most) to a note that already has an id. */
+  addMemoFile: (memoId: number, name: string, dataBase64: string) => call<MemoFile>('add_memo_file', { memoId, name, dataBase64 }),
+  /** Attaches a file dropped on the note, by its path (app only: null under `steno serve`). */
+  addMemoFilePath: (memoId: number, path: string) => call<MemoFile | null>('add_memo_file_path', { memoId, path }),
+  /** Deletes an attachment; its file goes at once when no other attachment has the same content. */
+  deleteMemoFile: (id: number) => call<null>('delete_memo_file', { id }),
+  /** "Save as…" window, then a copy of the attachment: where it was written, null if cancelled (or outside the app). */
+  saveMemoFile: (id: number) => call<string | null>('save_memo_file', { id }),
+  /** Opens a document or a media file in the system's default app (app only); other files are refused: save them. */
+  openMemoFile: (id: number) => call<null>('open_memo_file', { id }),
+  /** "Save as…" window, then the note and its attachments as a `.zip`: where it was written, null if cancelled (or outside the app). */
+  saveMemoArchive: (id: number) => call<string | null>('save_memo_archive', { id }),
+  /** Space the attached files take on disk. */
+  memoFilesUsage: () => call<MemoFilesUsage>('memo_files_usage'),
   /** A person's page (#1035): their meetings, open actions and decisions; null when no meeting holds that name. */
   getPerson: (key: string) => call<Person | null>('get_person', { key }),
   /** The people whose name contains `query`, most recently met first (at most 20). */

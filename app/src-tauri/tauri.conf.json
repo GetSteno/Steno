@@ -59,8 +59,8 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' stenoaudio: http://stenoaudio.localhost; connect-src 'self' ipc: http://ipc.localhost",
-      "devCsp": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost ws://localhost:5173 ws://127.0.0.1:5173",
+      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: stenofile: http://stenofile.localhost; media-src 'self' stenoaudio: http://stenoaudio.localhost; connect-src 'self' ipc: http://ipc.localhost",
+      "devCsp": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: stenofile: http://stenofile.localhost; connect-src 'self' ipc: http://ipc.localhost ws://localhost:5173 ws://127.0.0.1:5173",
       "freezePrototype": true
     }
   },

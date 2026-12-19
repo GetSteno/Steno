@@ -50,6 +50,7 @@ impl Db {
                 "meeting_tags",
                 "memo_links",
                 "memo_tags",
+                "memo_files",
                 "memos",
                 "person_merges",
                 "project_shares",
@@ -66,6 +67,7 @@ impl Db {
             t.execute("INSERT INTO notes_fts(notes_fts) VALUES ('rebuild')", [])?;
             t.execute("INSERT INTO extracts_fts(extracts_fts) VALUES ('rebuild')", [])?;
             t.execute("INSERT INTO memos_fts(memos_fts) VALUES ('rebuild')", [])?;
+            t.execute("INSERT INTO memo_files_fts(memo_files_fts) VALUES ('rebuild')", [])?;
             Ok(ids)
         })
     }

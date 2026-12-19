@@ -12,6 +12,7 @@ mod links;
 mod maintenance;
 mod meeting_audio;
 mod meetings;
+pub(crate) mod memo_files;
 mod memo_lines;
 mod plain_line;
 pub(crate) use plain_line::plain_line;
@@ -97,6 +98,7 @@ pub(crate) const MIGRATIONS: &[&str] = &[
     include_str!("migrations/035_memo_bodies.sql"),
     include_str!("migrations/036_memo_updated_instant.sql"),
     include_str!("migrations/037_memo_revision.sql"),
+    include_str!("migrations/038_memo_files.sql"),
 ];
 
 fn migrations() -> Migrations<'static> {

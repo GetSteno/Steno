@@ -321,13 +321,14 @@ pub(crate) fn run_once(inner: &Inner) -> Vec<(String, anyhow::Error)> {
         backups_outdated(&inner.db);
     }
     type Step = fn(&Inner) -> Result<()>;
-    let steps: [(&str, Step); 5] = [
+    let steps: [(&str, Step); 6] = [
         ("backup refresh", refresh_backups_if_outdated),
         ("backup pruning", prune_old_backups),
         ("daily backup", daily_backup),
         // Before the cleanup: an audio still to keep is encoded while its recording is there.
         ("kept audio", crate::meeting_audio::maintain),
         ("audio cleanup", clean_audio),
+        ("attachment cleanup", crate::memo_files::sweep),
     ];
     for (step, run) in steps {
         if let Err(e) = run(inner) {

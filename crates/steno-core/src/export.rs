@@ -187,6 +187,13 @@ pub(crate) fn dated_note_title(created_at: &str, lang: &str) -> String {
 /// date>`, a line with its project and its tags (`#tag`) when it has any, a blank line, then the
 /// body as typed. A confidential note is exported like any other: the user asked for it.
 pub(crate) fn memo_markdown(db: &Db, id: i64, lang: &str) -> Result<String> {
+    memo_markdown_with_files(db, id, lang, None)
+}
+
+/// [`memo_markdown`], the note's references to its own attached files written as relative links
+/// to the paths `files` gives (an archive's `files/<name>`), or as text without it
+/// ([`render_memo_files`]).
+pub(crate) fn memo_markdown_with_files(db: &Db, id: i64, lang: &str, files: Option<&HashMap<i64, String>>) -> Result<String> {
     let m = db.memo(id)?.context("note introuvable")?;
     let mut out = format!("# {}\n\n", memo_title(&m, lang));
     let mut info: Vec<String> = Vec::new();
@@ -200,11 +207,51 @@ pub(crate) fn memo_markdown(db: &Db, id: i64, lang: &str) -> Result<String> {
         out.push_str(&info.join(" · "));
         out.push_str("\n\n");
     }
-    out.push_str(&render_memo_body(db, &m.body, lang, LinkRendering::Export, !m.confidential)?);
+    let body = render_memo_files(db, m.id, &m.body, lang, LinkRendering::Export, files)?;
+    out.push_str(&render_memo_body(db, &body, lang, LinkRendering::Export, !m.confidential)?);
     if !out.ends_with('\n') {
         out.push('\n');
     }
     Ok(out)
+}
+
+/// A note's body with its references to attached files (`steno:file/<id>`) rendered for `to`; the
+/// rest is unchanged. Only the files of note `memo_id` resolve (the owner check: ids are global,
+/// and a public note citing a confidential note's file must show nothing of it); any other reads
+/// as missing. A file of the note: its label (its name when the label is empty), or with `links`
+/// (an archive), a link (an embed stays one) to the path `links` gives it. A missing file: its
+/// label, followed by « (supprimé) » / "(deleted)" in an export. Never the file's content.
+pub fn render_memo_files(
+    db: &Db,
+    memo_id: i64,
+    body: &str,
+    lang: &str,
+    to: LinkRendering,
+    links: Option<&HashMap<i64, String>>,
+) -> Result<String> {
+    use crate::inbound::links;
+    let refs = links::file_references(body);
+    if refs.is_empty() {
+        return Ok(body.to_string());
+    }
+    let mut ids: Vec<i64> = refs.iter().map(|r| r.link).collect();
+    ids.sort_unstable();
+    ids.dedup();
+    let owned = db.owned_memo_files(memo_id, &ids)?;
+    Ok(links::rewrite_file_references(body, |r| {
+        let label = r.label.as_str();
+        match (owned.get(&r.link), to) {
+            (Some((file, _)), _) => {
+                let text = if label.trim().is_empty() { file.name.as_str() } else { label };
+                match links.and_then(|l| l.get(&r.link)) {
+                    Some(path) => format!("{}[{}]({path})", if r.embed { "!" } else { "" }, links::escape_label(text)),
+                    None => text.to_string(),
+                }
+            }
+            (None, LinkRendering::Export) => format!("{label} ({})", crate::i18n::tr(lang, "supprimé", "deleted")),
+            (None, LinkRendering::Mcp) => label.to_string(),
+        }
+    }))
 }
 
 /// Where a note's references are rendered: a file the user asked for, or what an agent reads.

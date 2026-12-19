@@ -631,9 +631,17 @@ pub struct SearchHit {
     /// The extract an `extract` hit is; `None` for the other kinds.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub extract_id: Option<i64>,
-    /// The note a `memo` hit is (its `meeting_id` is then empty); `None` for the other kinds.
+    /// The note a `memo` hit is (its `meeting_id` is then empty), or the note a `memo_file` hit's
+    /// file is attached to; `None` for the other kinds.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub memo_id: Option<i64>,
+    /// The attached file a `memo_file` hit is (its text or its name matched); `None` for the other
+    /// kinds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file_id: Option<i64>,
+    /// That file's name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file_name: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -974,6 +982,34 @@ pub struct Memo {
     /// Raised by every write that changes the title, the body, the project, the confidentiality or
     /// the tags (#1152): `update_memo` refuses a change made on an older one (`baseRevision`).
     pub revision: i64,
+}
+
+/// A file attached to a note (`memo_files`, #1095): what the interface lists of it, never its
+/// content (served by the app's `stenofile:` scheme and `steno serve`'s `/api/files/<id>`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MemoFile {
+    pub id: i64,
+    pub memo_id: i64,
+    /// The file's name as given, cleaned (`inbound::file_name::checked`).
+    pub name: String,
+    /// The media type Sténo found: an image type only when the content is one.
+    pub mime: String,
+    /// Bytes.
+    pub size: i64,
+    /// RFC 3339, local offset.
+    pub added_at: String,
+    /// Whether the file is shown in the note (PNG, JPEG, GIF or WebP, read from its content); any
+    /// other file is only served as a download.
+    pub inline: bool,
+}
+
+/// Space the files attached to notes take on disk (`files/` in the data folder): each content once.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct MemoFilesUsage {
+    /// Files stored (a content attached several times counts once).
+    pub files: u64,
+    /// Their size, in bytes.
+    pub bytes: u64,
 }
 
 /// Which memos to list ([`crate::Db::list_memos`]); everything unset keeps every memo.

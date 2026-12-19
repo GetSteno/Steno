@@ -578,6 +578,8 @@ impl Core {
     /// once the tracked work is over; returns at once (callable from a thread without an async
     /// runtime, such as Tauri's exit handler).
     pub fn shutdown(&self) {
+        // The copies of attached files opened in other apps (#1095): never left behind.
+        crate::memo_files::remove_own_opened_copies();
         self.inner.send_live(LiveCmd::Shutdown);
         self.inner.shutdown.cancel();
         self.inner.tasks.close();
@@ -689,6 +691,8 @@ impl Core {
         let _ = std::fs::remove_dir_all(crate::paths::runs_dir());
         let _ = std::fs::remove_dir_all(crate::paths::cache_dir());
         let _ = std::fs::remove_dir_all(crate::paths::audio_dir());
+        // The files attached to notes, and their opened copies (in the cache, removed above too).
+        let attachments = crate::memo_files::remove_all();
         // Dismissed project suggestions are meeting titles.
         let suggestions = self.inner.db.delete_runtime(projects::DISMISSED_KEY);
         let files = erase_backups_and_logs();
@@ -698,7 +702,7 @@ impl Core {
         self.inner.emit(CoreEvent::MeetingsChanged);
         // The notes outside meetings went too: their lists read again.
         self.inner.emit(CoreEvent::Memos(crate::events::MemosChanged::many()));
-        suggestions.and(files).and(vacuum)
+        suggestions.and(attachments).and(files).and(vacuum)
     }
 
     /// Exécute toutes les tâches en attente (CLI quand l'app ne tourne pas).

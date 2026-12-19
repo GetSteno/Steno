@@ -473,9 +473,12 @@ impl Db {
         })
     }
 
-    /// Deletes a memo (its tags go with it). `false` when it did not exist.
+    /// Deletes a memo (its tags and its attachments' rows go with it; their files stay on disk until
+    /// the next cleanup: the core deletes notes with [`Db::delete_memo_with_files`]). `false` when
+    /// it did not exist.
+    #[cfg(test)]
     pub(crate) fn delete_memo(&self, id: i64) -> Result<bool> {
-        Ok(self.with(|c| c.execute("DELETE FROM memos WHERE id=?1", [id]))? > 0)
+        Ok(self.delete_memo_with_files(id)?.is_some())
     }
 
     /// The notes the full-text query `q` (already built by `fts_query`) matches, best first, as
@@ -503,6 +506,8 @@ impl Db {
                     segment_id: None,
                     extract_id: None,
                     memo_id: Some(r.get(0)?),
+                    file_id: None,
+                    file_name: None,
                 })
             })?;
             rows.collect::<rusqlite::Result<Vec<_>>>()

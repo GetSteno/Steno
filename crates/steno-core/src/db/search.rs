@@ -42,7 +42,8 @@ impl Db {
     // ---------------------------------------------------------------- recherche
 
     /// Full-text search in transcripts and meeting notes (asides excluded) and summaries, plus the
-    /// user's extracts (`extract` hits) and notes outside meetings (`memo` hits, last), for the user
+    /// user's extracts (`extract` hits), notes outside meetings (`memo` hits) and the files attached
+    /// to them (`memo_file` hits, last), for the user
     /// themselves: confidential meetings and confidential notes included. For the user's own
     /// interface only, never for an agent or `steno mcp` (they use [`Db::search_public`] and
     /// [`Db::search_relevant`], which never return notes outside meetings).
@@ -68,6 +69,9 @@ impl Db {
         // The user's own notes outside meetings, confidential ones included: this is the only
         // search that reads them.
         hits.extend(self.search_memos(&q, limit, project_id, tag.as_deref())?);
+        // The text and names of the files attached to them, from their own index: hits under their
+        // note, never mixed into the notes' index that `list_memo_summaries { query }` reads.
+        hits.extend(self.search_memo_files(&q, limit, project_id, tag.as_deref())?);
         Ok(hits)
     }
 
@@ -130,6 +134,8 @@ impl Db {
                     segment_id: Some(r.get(5)?),
                     extract_id: None,
                     memo_id: None,
+                    file_id: None,
+                    file_name: None,
                 })
             })?;
             for h in rows {
@@ -154,6 +160,8 @@ impl Db {
                     segment_id: None,
                     extract_id: None,
                     memo_id: None,
+                    file_id: None,
+                    file_name: None,
                 })
             })?;
             for h in rows {
@@ -177,6 +185,8 @@ impl Db {
                     segment_id: None,
                     extract_id: None,
                     memo_id: None,
+                    file_id: None,
+                    file_name: None,
                 })
             })?;
             for h in rows {

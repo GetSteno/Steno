@@ -1156,6 +1156,17 @@ fn update(full: bool) -> UpdateStatus {
     }
 }
 
+/// The files attached to notes (#1095).
+fn attachment_samples() -> Value {
+    json!({
+        "MemoFile": json!([
+            MemoFile { id: 7, memo_id: 1, name: "plan.png".into(), mime: "image/png".into(), size: 48_213, added_at: AT.into(), inline: true },
+            MemoFile { id: 8, memo_id: 1, name: "devis.pdf".into(), mime: "application/pdf".into(), size: 0, added_at: AT.into(), inline: false },
+        ]),
+        "MemoFilesUsage": json!([MemoFilesUsage { files: 2, bytes: 48_213 }, MemoFilesUsage::default()]),
+    })
+}
+
 /// Every sample, keyed by its type in `types.ts`.
 fn samples() -> Value {
     let summary = |full: bool| MeetingSummary {
@@ -1168,7 +1179,7 @@ fn samples() -> Value {
     };
     // One hit per kind, each with the fields its kind gives (`model::SearchHit`), and a bare one.
     let hit = |kind: &str| SearchHit {
-        meeting_id: if kind == "memo" { String::new() } else { "m1".into() },
+        meeting_id: if matches!(kind, "memo" | "memo_file") { String::new() } else { "m1".into() },
         title: (kind != "bare").then(|| "Point Nova".into()),
         started_at: AT.into(),
         kind: if kind == "bare" { "report".into() } else { kind.into() },
@@ -1176,7 +1187,9 @@ fn samples() -> Value {
         ts: (kind == "segment").then(|| AT.into()),
         segment_id: matches!(kind, "segment" | "extract").then_some(1),
         extract_id: (kind == "extract").then_some(3),
-        memo_id: (kind == "memo").then_some(5),
+        memo_id: matches!(kind, "memo" | "memo_file").then_some(5),
+        file_id: (kind == "memo_file").then_some(7),
+        file_name: (kind == "memo_file").then(|| "devis.pdf".into()),
     };
     let connector = Connector {
         id: 1,
@@ -1288,7 +1301,7 @@ fn samples() -> Value {
         "Request": pair(request(true), request(false)),
         "MeetingDetail": pair(detail(true), detail(false)),
         "MeetingContext": pair(context(true), context(false)),
-        "SearchHit": json!([hit("segment"), hit("extract"), hit("memo"), hit("bare")]),
+        "SearchHit": json!([hit("segment"), hit("extract"), hit("memo"), hit("memo_file"), hit("bare")]),
         "Action": pair(action(true), action(false)),
         "ItemSource": pair(item_source(true), item_source(false)),
         "Decision": pair(decision(true), decision(false)),
@@ -1304,7 +1317,7 @@ fn samples() -> Value {
         "Settings": pair(settings(true), settings(false)),
     });
     let mut all = event_samples();
-    for group in [meetings, nested_samples(), sharing_samples(), system_samples()] {
+    for group in [meetings, nested_samples(), sharing_samples(), system_samples(), attachment_samples()] {
         for (name, values) in group.as_object().unwrap() {
             assert!(all.insert(name.clone(), values.clone()).is_none(), "{name} is sampled twice");
         }

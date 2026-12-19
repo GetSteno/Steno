@@ -10,6 +10,7 @@ mod app_icon;
 mod audio_stream;
 mod autostart;
 mod commands;
+mod file_stream;
 mod island;
 mod notify;
 mod off_main;
@@ -542,6 +543,7 @@ pub fn run() {
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         // Kept meeting audio, for the main window's player (D-004).
         .register_asynchronous_uri_scheme_protocol(audio_stream::SCHEME, audio_stream::handle)
+        .register_asynchronous_uri_scheme_protocol(file_stream::SCHEME, file_stream::handle)
         .setup(|app| {
             if let Err(e) = setup(app) {
                 startup_failed(app.handle(), &e);
@@ -600,6 +602,14 @@ pub fn run() {
             commands::delete_memo,
             commands::set_memo_tags,
             commands::find_link_targets,
+            commands::list_memo_files,
+            commands::add_memo_file,
+            commands::add_memo_file_path,
+            commands::delete_memo_file,
+            commands::save_memo_file,
+            commands::open_memo_file,
+            commands::save_memo_archive,
+            commands::memo_files_usage,
             commands::resolve_links,
             commands::list_backlinks,
             commands::tag_meetings,

@@ -8,7 +8,9 @@
 //!   `password_required`) ;
 //! - `GET /api/events` : flux SSE, `event:` = nom de l'événement, `data:` = charge JSON ;
 //! - `GET /api/audio/<id>`: the kept audio of a meeting (D-004), for the interface's player, with
-//!   `Range` support.
+//!   `Range` support;
+//! - `GET /api/files/<id>`: a file attached to a note (#1095), images inline, anything else as a
+//!   download.
 //!
 //! Listens on 127.0.0.1 only. The `/api/*` routes only accept requests from the page served
 //! here (see `check_request`): a third-party web page open in the browser can neither call
@@ -242,6 +244,63 @@ async fn audio(State(core): State<Core>, Path(id): Path<String>, headers: Header
     }
 }
 
+/// Bytes read from an attached file at a time, each read on a blocking thread.
+const FILE_CHUNK: usize = 256 * 1024;
+
+/// A file attached to a note (#1095), for the interface only: `GET /api/files/<id>`, behind the
+/// API token like every `/api/*` route (an `<img>` passes the `token` query parameter). Only PNG,
+/// JPEG, GIF and WebP are served with their type, anything else as a download, every answer with
+/// `nosniff` and a sandboxing content security policy (`ServedFile::headers`): an HTML or SVG file
+/// never runs in the interface's origin. The file is streamed in chunks, read off the runtime and
+/// off the database connection. 404 for an unknown id.
+async fn file(State(core): State<Core>, Path(id): Path<String>) -> Response {
+    let not_found = || (StatusCode::NOT_FOUND, Json(json!({ "error": "pièce jointe introuvable" }))).into_response();
+    let failed = |e: String| (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": e }))).into_response();
+    let Some(id) = id.parse::<i64>().ok().filter(|n| *n > 0 && !id.starts_with('0') && !id.starts_with('+')) else { return not_found() };
+    let opened = tokio::task::spawn_blocking(move || -> Result<_> {
+        let Some(served) = core.memo_file_served(id)? else { return Ok(None) };
+        let reader = served.open()?;
+        Ok(Some((served, reader)))
+    })
+    .await;
+    let (served, reader) = match opened {
+        Ok(Ok(Some(found))) => found,
+        Ok(Ok(None)) => return not_found(),
+        Ok(Err(e)) => return failed(format!("{e:#}")),
+        Err(e) => return failed(e.to_string()),
+    };
+    file_response(&served, reader)
+}
+
+/// The answer for an attached file: `reader` (its content, already opened) streamed in chunks of
+/// `FILE_CHUNK` bytes, each read on a blocking thread, with `served`'s headers.
+fn file_response(served: &steno_core::memo_files::ServedFile, reader: std::io::Take<std::fs::File>) -> Response {
+    let chunks = futures_util::stream::unfold(Some(reader), |reader| async move {
+        let mut reader = reader?;
+        let read = tokio::task::spawn_blocking(move || {
+            let mut buf = vec![0u8; FILE_CHUNK];
+            let n = std::io::Read::read(&mut reader, &mut buf)?;
+            buf.truncate(n);
+            Ok::<_, std::io::Error>((buf, reader))
+        })
+        .await;
+        match read {
+            Ok(Ok((buf, _))) if buf.is_empty() => None,
+            Ok(Ok((buf, reader))) => Some((Ok(axum::body::Bytes::from(buf)), Some(reader))),
+            Ok(Err(e)) => Some((Err(e), None)),
+            Err(e) => Some((Err(std::io::Error::other(e)), None)),
+        }
+    });
+    let mut res = axum::body::Body::from_stream(chunks).into_response();
+    let h = res.headers_mut();
+    for (name, value) in served.headers() {
+        if let Ok(v) = header::HeaderValue::from_str(&value) {
+            h.insert(name, v);
+        }
+    }
+    res
+}
+
 /// Event stream; it ends when `ended` is cancelled (the server stops), since the core it
 /// listens to outlives the server.
 async fn events(State(core): State<Core>, ended: CancellationToken) -> Sse<impl Stream<Item = Result<Event, Infallible>>> {
@@ -262,6 +321,7 @@ pub(crate) fn router(core: Core, ui: Option<PathBuf>, port: u16, token: &str, st
         .route("/api/invoke/{cmd}", post(invoke).layer(DefaultBodyLimit::max(MAX_INVOKE_BODY)))
         .route("/api/events", get(move |core| events(core, streams.clone())))
         .route("/api/audio/{id}", get(audio))
+        .route("/api/files/{id}", get(file))
         .with_state(core)
         .route_layer(middleware::from_fn_with_state(access, guard));
     match ui {
@@ -545,6 +605,60 @@ mod tests {
         let answer = get(format!("/api/audio/m1?token={token}")).await;
         assert!(answer.starts_with("HTTP/1.1 404"), "{answer}");
         server.abort();
+    }
+
+    /// `GET /api/files/<id>` (#1095): behind the token like every `/api/*` route; an unknown or
+    /// malformed id is 404, and nothing else is read.
+    #[tokio::test]
+    async fn attached_files_need_the_token_and_a_known_id() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let token = "0123456789abcdef0123456789abcdef";
+        let core = Core::new(steno_core::db::Db::open_in_memory().unwrap(), Default::default()).unwrap();
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = tokio::spawn(async move { axum::serve(listener, router(core, None, port, token, CancellationToken::new())).await });
+        for (path, expected) in [
+            ("/api/files/7".to_string(), "HTTP/1.1 401"),
+            ("/api/files/7?token=wrong".to_string(), "HTTP/1.1 401"),
+            (format!("/api/files/7?token={token}"), "HTTP/1.1 404"),
+            (format!("/api/files/07?token={token}"), "HTTP/1.1 404"),
+            (format!("/api/files/-1?token={token}"), "HTTP/1.1 404"),
+            (format!("/api/files/..%2Fsteno.db?token={token}"), "HTTP/1.1 404"),
+        ] {
+            let mut page = tokio::net::TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+            let request = format!("GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n");
+            page.write_all(request.as_bytes()).await.unwrap();
+            let mut answer = Vec::new();
+            page.read_to_end(&mut answer).await.unwrap();
+            let answer = String::from_utf8_lossy(&answer).to_string();
+            assert!(answer.starts_with(expected), "{path}: {answer}");
+        }
+        server.abort();
+    }
+
+    /// An attached file is streamed whole, over several chunks, with the headers that keep it
+    /// from running in the interface's origin.
+    #[tokio::test]
+    async fn an_attached_file_is_streamed_with_its_safety_headers() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("stored");
+        let content: Vec<u8> = (0..FILE_CHUNK * 2 + 17).map(|i| u8::try_from(i % 251).unwrap()).collect();
+        std::fs::write(&path, &content).unwrap();
+        let served = steno_core::memo_files::ServedFile {
+            path: path.clone(),
+            size: content.len() as u64,
+            content_type: "application/octet-stream".into(),
+            disposition: "attachment; filename=\"page.html\"".into(),
+        };
+        let response = file_response(&served, served.open().unwrap());
+        assert_eq!(response.status(), StatusCode::OK);
+        let h = response.headers().clone();
+        assert_eq!(h["x-content-type-options"], "nosniff");
+        assert_eq!(h["content-security-policy"], "sandbox; default-src 'none'");
+        assert_eq!(h["content-type"], "application/octet-stream");
+        assert_eq!(h["content-disposition"], "attachment; filename=\"page.html\"");
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        assert_eq!(body.as_ref(), content.as_slice());
     }
 
     /// Starts `serve` on a free port with an in-memory core: its port, the sender that plays

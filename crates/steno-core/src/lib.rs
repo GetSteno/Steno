@@ -27,6 +27,7 @@ pub mod local_model;
 pub(crate) mod local_summary;
 pub(crate) mod maintenance;
 pub mod meeting_audio;
+pub mod memo_files;
 pub mod model;
 pub mod paths;
 pub mod permissions;

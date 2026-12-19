@@ -1917,6 +1917,36 @@
       "updated_at": "2026-03-02T09:00:00+01:00"
     }
   ],
+  "MemoFile": [
+    {
+      "added_at": "2026-03-02T09:00:00+01:00",
+      "id": 7,
+      "inline": true,
+      "memo_id": 1,
+      "mime": "image/png",
+      "name": "plan.png",
+      "size": 48213
+    },
+    {
+      "added_at": "2026-03-02T09:00:00+01:00",
+      "id": 8,
+      "inline": false,
+      "memo_id": 1,
+      "mime": "application/pdf",
+      "name": "devis.pdf",
+      "size": 0
+    }
+  ],
+  "MemoFilesUsage": [
+    {
+      "bytes": 48213,
+      "files": 2
+    },
+    {
+      "bytes": 0,
+      "files": 0
+    }
+  ],
   "MemoFilter": [
     {
       "after": {
@@ -3097,6 +3127,18 @@
     },
     {
       "kind": "memo",
+      "meeting_id": "",
+      "memo_id": 5,
+      "segment_id": null,
+      "snippet": "vendredi",
+      "started_at": "2026-03-02T09:00:00+01:00",
+      "title": "Point Nova",
+      "ts": null
+    },
+    {
+      "file_id": 7,
+      "file_name": "devis.pdf",
+      "kind": "memo_file",
       "meeting_id": "",
       "memo_id": 5,
       "segment_id": null,
