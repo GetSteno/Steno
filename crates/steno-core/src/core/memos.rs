@@ -103,15 +103,16 @@ impl Core {
         if title.is_empty() && body.trim().is_empty() {
             bail!("la note est vide");
         }
-        let (memo, flagged_others) = self.inner.db.insert_memo_flagging(&NewMemo {
+        let (memo, withdrawn) = self.inner.db.insert_memo_flagging(&NewMemo {
             title: &title,
             body: &body,
             project_id: input.project_id.flatten(),
             confidential: input.confidential.unwrap_or(false),
             source: "typed",
         })?;
+        self.inner.stop_runs(&withdrawn);
         self.emit_memo(memo.id, MemoChangeKind::Body, write_id);
-        if flagged_others {
+        if !withdrawn.memos.is_empty() {
             self.inner.emit(CoreEvent::Memos(MemosChanged::many()));
         }
         Ok(memo)
@@ -165,6 +166,8 @@ impl Core {
             base_revision,
         };
         let (summary, write) = self.inner.db.update_memo(id, &change)?;
+        // The runs about the notes it made confidential stop now (their jobs went with the change).
+        self.inner.stop_runs(&write.withdrawn);
         if write.changed {
             let kind = if write.body_changed { MemoChangeKind::Body } else { MemoChangeKind::Meta };
             self.inner.emit(CoreEvent::Memos(MemosChanged { write_id, ..MemosChanged::one(summary.clone(), kind) }));
@@ -175,18 +178,17 @@ impl Core {
         Ok(summary)
     }
 
-    /// Deletes a note and its tags, and marks the backups outdated (as deleting a meeting does):
-    /// within a minute none of them still holds the note, pre-migration copies included (#1150).
-    /// A note emptied and left by its editor is deleted here too, and its earlier text goes the
-    /// same way.
+    /// Deletes a note, its tags and its jobs, stops its runs, and marks the backups outdated (as
+    /// deleting a meeting does): within a minute none of them still holds the note, pre-migration
+    /// copies included (#1150). A note emptied and left by its editor is deleted here too, and its
+    /// earlier text goes the same way.
     ///
     /// # Errors
     ///
     /// Refused for an unknown note.
     pub fn delete_memo(&self, id: i64) -> Result<()> {
-        if !self.inner.db.delete_memo(id)? {
-            bail!("note introuvable");
-        }
+        let Some(withdrawn) = self.inner.db.delete_memo(id)? else { bail!("note introuvable") };
+        self.inner.stop_runs(&withdrawn);
         crate::maintenance::backups_outdated(&self.inner.db);
         self.inner.emit(CoreEvent::Memos(MemosChanged::deleted(id)));
         Ok(())
