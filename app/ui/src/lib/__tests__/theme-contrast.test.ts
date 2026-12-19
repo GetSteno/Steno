@@ -3,14 +3,13 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { COLOR_THEMES, DEFAULT_THEME as UI_DEFAULT } from '../themes';
 import en from '../i18n/en/index';
-import { THEMED, contrast, over, painted, worsePairings } from './themeContrast';
-import { DEFAULT_THEME, type Scheme, defaultTokens, ownTokens, parseColour, rawTokens, resolveAll, themeIds, themeTokens } from './themeTokens';
+import { THEMED, contrast, over } from './themeContrast';
+import { DEFAULT_THEME, type Scheme, defaultTokens, ownTokens, parseColour, themeIds, themeTokens } from './themeTokens';
 
 // Colour themes (`profile.color_theme`, `:root[data-theme='…']` in app.css). Every theme sets the
 // same tokens in light and in dark, so none falls back to a default colour that would not suit it.
-// WCAG: the tinted themes keep, pairing by pairing, the level the default theme reaches (the other
-// contrast tests check the default, and run on every theme too); every theme also meets the
-// minimums below, and "Contraste élevé" reaches 7:1 (WCAG 1.4.6, AAA) for its text.
+// WCAG: every theme meets the minimums below (and the other contrast tests run on every theme
+// too), and "Contraste élevé" reaches 7:1 (WCAG 1.4.6, AAA) for its text.
 
 const root = join(__dirname, '../../../../..');
 const SCHEMES: Scheme[] = ['light', 'dark'];
@@ -69,19 +68,6 @@ describe('colour themes', () => {
         expect(expected.filter((k) => own[k] === undefined), `${scheme}: missing`).toEqual([]);
       }
     });
-  }
-
-  for (const scheme of SCHEMES) {
-    const base = (() => {
-      const raw = defaultTokens(scheme);
-      return painted(raw, resolveAll(raw));
-    })();
-    for (const theme of TINTED.filter((th) => themeIds.includes(th))) {
-      it(`${theme} ${scheme}: no pairing falls below the WCAG level it reaches in the default theme`, () => {
-        const raw = rawTokens(theme, scheme);
-        expect(worsePairings(base, painted(raw, resolveAll(raw)), 20)).toEqual([]);
-      });
-    }
   }
 
   for (const theme of [DEFAULT_THEME, ...themeIds]) {

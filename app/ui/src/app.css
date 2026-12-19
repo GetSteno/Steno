@@ -32,34 +32,34 @@
   --noise: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .55 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
   --noise-opacity: 0.045;
 
-  --navy-1: #1f2433;
-  --navy-2: #171b26;
+  --navy-1: #123c2f;
+  --navy-2: #0e3126;
 
   /* Contenu */
-  --bg: #f7f6f3;
-  --bg-2: #f1f0ec;
+  --bg: #fbfcf9;
+  --bg-2: #f2f6f2;
   --surface: #ffffff;
-  --surface-2: #f3f2ef;
-  --surface-3: #ebeae6;
-  --text: #1b1f2a;
-  --text-2: #545a68;
-  --text-3: #6c7180;
-  --line: rgba(27, 31, 42, 0.08);
-  --line-strong: rgba(27, 31, 42, 0.14);
+  --surface-2: #f4f7f3;
+  --surface-3: #eff3ef;
+  --text: #15211c;
+  --text-2: #495952;
+  --text-3: #697570;
+  --line: rgba(21, 33, 28, 0.08);
+  --line-strong: rgba(21, 33, 28, 0.14);
   /* Text field outline: 3:1 or more on every background (WCAG 1.4.11). */
   --field-border: color-mix(in srgb, var(--text) 50%, transparent);
-  --hover: rgba(27, 31, 42, 0.045);
-  --selected: rgba(79, 94, 232, 0.08);
+  --hover: rgba(21, 33, 28, 0.045);
+  --selected: rgba(19, 88, 66, 0.08);
 
-  /* Accent unique (indigo tiré du bleu nuit) */
-  --accent: #4f5ee8;
-  --accent-hover: #4351dc;
+  /* Accent unique (forêt profonde, assorti au logo Sauge & Forêt) */
+  --accent: #135842;
+  --accent-hover: #0e4735;
   --accent-ink: #ffffff;
-  --accent-text: #4352d6;
-  --accent-soft: rgba(79, 94, 232, 0.09);
-  --accent-soft-2: rgba(79, 94, 232, 0.16);
-  --accent-line: rgba(79, 94, 232, 0.28);
-  --focus: #4f5ee8;
+  --accent-text: #104e3a;
+  --accent-soft: rgba(19, 88, 66, 0.09);
+  --accent-soft-2: rgba(19, 88, 66, 0.16);
+  --accent-line: rgba(19, 88, 66, 0.28);
+  --focus: #135842;
 
   /* Ancienne « marque » : boutons pleins sobres */
   --brand: var(--accent);
@@ -87,45 +87,45 @@
   --mark-line: #8f5108;
 
   /* Appel Teams détecté : mis en avant avec l'accent */
-  --offer-bg: linear-gradient(180deg, rgba(79, 94, 232, 0.075), rgba(79, 94, 232, 0.035));
-  --offer-line: rgba(79, 94, 232, 0.22);
-  --offer-ic-bg: rgba(79, 94, 232, 0.12);
-  --offer-ic: #4352d6;
+  --offer-bg: linear-gradient(180deg, rgba(19, 88, 66, 0.075), rgba(19, 88, 66, 0.035));
+  --offer-line: rgba(19, 88, 66, 0.22);
+  --offer-ic-bg: rgba(19, 88, 66, 0.12);
+  --offer-ic: #104e3a;
 
-  /* Barre latérale (identique dans les deux thèmes, un peu plus profonde en sombre).
-     Dégradé très doux, une lueur indigo à peine perceptible en haut. */
-  --side-glow: rgba(124, 137, 255, 0.075);
-  --side-1: #1f2433;
-  --side-2: #191d29;
-  --side-3: #161a24;
+  /* Barre latérale (forêt profonde, un peu plus sombre en mode nuit).
+     Dégradé très doux, une lueur sauge à peine perceptible en haut. */
+  --side-glow: rgba(114, 212, 174, 0.08);
+  --side-1: #123c2f;
+  --side-2: #0e3126;
+  --side-3: #0a271e;
   --side-bg:
     radial-gradient(120% 60% at 0% 0%, var(--side-glow), transparent 60%),
     linear-gradient(180deg, var(--side-1) 0%, var(--side-2) 55%, var(--side-3) 100%);
-  /* Aperçu flottant (mode réduit) : verre bleu nuit */
-  --peek-bg: rgba(30, 34, 48, 0.95);
+  /* Aperçu flottant (mode réduit) : verre forêt */
+  --peek-bg: rgba(14, 46, 36, 0.95);
   --peek-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.55), 0 2px 6px rgba(10, 12, 20, 0.18), 0 22px 60px -10px rgba(10, 12, 24, 0.6);
-  --side-text: rgba(236, 238, 245, 0.9);
-  --side-text-2: rgba(236, 238, 245, 0.56);
-  --side-text-3: rgba(236, 238, 245, 0.38);
-  --side-hover: rgba(255, 255, 255, 0.055);
-  --side-active: rgba(255, 255, 255, 0.1);
-  --side-line: rgba(255, 255, 255, 0.07);
-  --side-accent: #a9b2ff;
+  --side-text: rgba(236, 244, 240, 0.92);
+  --side-text-2: rgba(236, 244, 240, 0.62);
+  --side-text-3: rgba(236, 244, 240, 0.44);
+  --side-hover: rgba(255, 255, 255, 0.06);
+  --side-active: rgba(255, 255, 255, 0.11);
+  --side-line: rgba(255, 255, 255, 0.08);
+  --side-accent: #8dd6b8;
   /* Light text on an accent tint of the sidebar (update badge, counters), and the stronger accent
      of the first-run steps. */
-  --side-accent-text: #dfe3ff;
-  --side-accent-strong: #7d89ff;
+  --side-accent-text: #d7f2e6;
+  --side-accent-strong: #46b289;
   /* « Démarrer l'écoute » (sidebar): white label at 4.5:1 or more on every stop, at rest, on hover
      and pressed (start-button-contrast.test.ts). */
-  --start-1: #5767ee;
-  --start-2: #4351dc;
-  --start-hover-1: #4a59e2;
-  --start-hover-2: #3846cc;
-  --start-active-1: #4351dc;
-  --start-active-2: #333fc0;
+  --start-1: #1d7055;
+  --start-2: #135842;
+  --start-hover-1: #176149;
+  --start-hover-2: #0f4836;
+  --start-active-1: #135842;
+  --start-active-2: #0b3c2c;
 
   /* Intervenants : teintes stables, lisibles sur les deux thèmes */
-  --sp-me: #4f5ee8;
+  --sp-me: #135842;
   --sp-1: #0b7a7a;
   --sp-2: #b0571f;
   --sp-3: #8a4fc8;
@@ -144,28 +144,28 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #17191f;
-    --bg-2: #14161b;
-    --surface: #1e2129;
-    --surface-2: #252832;
-    --surface-3: #2c303b;
-    --text: #ecebe7;
-    --text-2: #a9adb8;
-    --text-3: #8a8f9c;
+    --bg: #141b18;
+    --bg-2: #111714;
+    --surface: #1a231f;
+    --surface-2: #212b26;
+    --surface-3: #26312c;
+    --text: #eaf0ec;
+    --text-2: #adbdb5;
+    --text-3: #86938c;
     --line: rgba(255, 255, 255, 0.07);
     --line-strong: rgba(255, 255, 255, 0.13);
     --field-border: rgba(255, 255, 255, 0.38);
     --hover: rgba(255, 255, 255, 0.045);
-    --selected: rgba(124, 137, 255, 0.12);
+    --selected: rgba(78, 151, 122, 0.14);
 
-    --accent: #5562ea;
-    --accent-hover: #4f5ce6; /* darker than --accent: white label at 4.5:1 on hover (WCAG 1.4.3) */
-    --accent-ink: #ffffff;
-    --accent-text: #9aa4ff;
-    --accent-soft: rgba(124, 137, 255, 0.11);
-    --accent-soft-2: rgba(124, 137, 255, 0.2);
-    --accent-line: rgba(124, 137, 255, 0.32);
-    --focus: #8d98ff;
+    --accent: #4e977a;
+    --accent-hover: #5aa587;
+    --accent-ink: #0c1914;
+    --accent-text: #7fd4b0;
+    --accent-soft: rgba(78, 151, 122, 0.13);
+    --accent-soft-2: rgba(78, 151, 122, 0.22);
+    --accent-line: rgba(78, 151, 122, 0.36);
+    --focus: #6ec4a0;
 
     --live: #ff6369;
     --live-solid: #d0393f; /* behind white text: 4.84:1 (WCAG 1.4.3) */
@@ -183,20 +183,20 @@
     --mark: rgba(255, 196, 61, 0.26);
     --mark-line: #ffc43d;
 
-    --offer-bg: linear-gradient(180deg, rgba(124, 137, 255, 0.1), rgba(124, 137, 255, 0.05));
-    --offer-line: rgba(124, 137, 255, 0.24);
-    --offer-ic-bg: rgba(124, 137, 255, 0.16);
-    --offer-ic: #aab3ff;
+    --offer-bg: linear-gradient(180deg, rgba(78, 151, 122, 0.12), rgba(78, 151, 122, 0.05));
+    --offer-line: rgba(78, 151, 122, 0.28);
+    --offer-ic-bg: rgba(78, 151, 122, 0.18);
+    --offer-ic: #8dd6b8;
 
-    --side-glow: rgba(124, 137, 255, 0.06);
-    --side-1: #1b1f2b;
-    --side-2: #161921;
-    --side-3: #121419;
+    --side-glow: rgba(110, 200, 164, 0.065);
+    --side-1: #0d1c17;
+    --side-2: #0a1612;
+    --side-3: #08120e;
     --side-line: rgba(255, 255, 255, 0.06);
-    --peek-bg: rgba(29, 32, 44, 0.95);
+    --peek-bg: rgba(13, 28, 23, 0.95);
     --peek-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.8), 0 2px 6px rgba(0, 0, 0, 0.3), 0 22px 60px -10px rgba(0, 0, 0, 0.75);
 
-    --sp-me: #9aa4ff;
+    --sp-me: #7fd4b0;
     --sp-1: #4fc7c7;
     --sp-2: #f0995e;
     --sp-3: #c49af2;

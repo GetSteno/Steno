@@ -22,8 +22,8 @@ export const COLOR_THEMES: readonly { id: ColorTheme; label: string; icon: AppIc
     label: 'Sténo',
     icon: 'classic',
     preview: {
-      light: { side: '#1f2433', bg: '#f7f6f3', surface: '#ffffff', line: '#dfe0e1', accent: '#4f5ee8' },
-      dark: { side: '#1b1f2b', bg: '#17191f', surface: '#1e2129', line: '#3b3e45', accent: '#5562ea' },
+      light: { side: '#123c2f', bg: '#fbfcf9', surface: '#ffffff', line: '#dee0df', accent: '#135842' },
+      dark: { side: '#0d1c17', bg: '#141b18', surface: '#1a231f', line: '#38403c', accent: '#4e977a' },
     },
   },
   {

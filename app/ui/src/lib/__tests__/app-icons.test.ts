@@ -77,10 +77,13 @@ describe('app icons', () => {
   });
 
   for (const icon of APP_ICONS) {
-    it(`${icon.id}: the nib reaches 4.5:1 on every part of the tile`, () => {
+    it(`${icon.id}: the mark reaches 4.5:1 on every part of the tile`, () => {
       const [top, bottom] = [hex(icon.top), hex(icon.bottom)];
       for (let t = 0; t <= 1.0001; t += 0.05) {
         expect(contrast(hex(icon.stroke), mix(top, bottom, t))).toBeGreaterThanOrEqual(4.5);
+        if (icon.stroke2) {
+          expect(contrast(hex(icon.stroke2), mix(top, bottom, t))).toBeGreaterThanOrEqual(4.5);
+        }
       }
     });
   }
