@@ -3,7 +3,10 @@
 use super::{CodedError, R, coded, e, er, main_window_only};
 use crate::AppState;
 use steno_core::core::MemoInput;
-use steno_core::model::{BacklinkPage, LinkKind, LinkRef, LinkTarget, Memo, MemoCursor, MemoFile, MemoFilesUsage, MemoFilter, MemoPage, MemoSummary, ResolvedLink};
+use steno_core::model::{
+    BacklinkPage, LinkKind, LinkRef, LinkTarget, Memo, MemoCursor, MemoFile, MemoFilesUsage, MemoFilter, MemoPage, MemoSummary,
+    ResolvedLink,
+};
 use tauri::{AppHandle, State};
 
 #[tauri::command(async)]
