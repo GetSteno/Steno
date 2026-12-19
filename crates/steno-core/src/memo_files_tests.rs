@@ -190,6 +190,20 @@ fn deleting_a_note_takes_its_attachments_and_their_files() {
     assert!(stored().is_empty());
 }
 
+/// Backdates a folder. Windows opens a folder only with `FILE_FLAG_BACKUP_SEMANTICS`, and
+/// needs write access to change its time.
+fn set_folder_modified(path: &std::path::Path, at: SystemTime) {
+    #[cfg(windows)]
+    let folder = {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
+        File::options().write(true).custom_flags(FILE_FLAG_BACKUP_SEMANTICS).open(path).unwrap()
+    };
+    #[cfg(not(windows))]
+    let folder = File::open(path).unwrap();
+    folder.set_modified(at).unwrap();
+}
+
 #[test]
 fn the_cleanup_removes_what_no_row_names_and_old_temporary_files() {
     let core = core();
@@ -209,7 +223,7 @@ fn the_cleanup_removes_what_no_row_names_and_old_temporary_files() {
     let opened = crate::paths::opened_files_dir();
     std::fs::create_dir_all(opened.join("ancienne")).unwrap();
     std::fs::create_dir_all(opened.join("recente")).unwrap();
-    File::open(opened.join("ancienne")).unwrap().set_modified(long_ago).unwrap();
+    set_folder_modified(&opened.join("ancienne"), long_ago);
     sweep(&core.inner).unwrap();
     assert_eq!(stored(), [sha256_hex(PNG)]);
     assert!(!old_temp.exists());
