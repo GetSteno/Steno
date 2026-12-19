@@ -192,7 +192,7 @@ fn deleting_a_note_takes_its_attachments_and_their_files() {
 
 /// Backdates a folder. Windows opens a folder only with `FILE_FLAG_BACKUP_SEMANTICS`, and
 /// needs write access to change its time.
-fn set_folder_modified(path: &std::path::Path, at: SystemTime) {
+fn set_folder_modified(path: &Path, at: SystemTime) {
     #[cfg(windows)]
     let folder = {
         use std::os::windows::fs::OpenOptionsExt;
